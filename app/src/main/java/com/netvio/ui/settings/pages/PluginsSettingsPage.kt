@@ -4,7 +4,6 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,23 +28,24 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import android.content.Intent
@@ -55,12 +55,17 @@ import com.netvio.core.addons.addonTransportBaseUrl
 import com.netvio.core.model.PluginManifest
 import com.netvio.ui.settings.PluginManagerViewModel
 import com.netvio.ui.settings.plugins.*
-import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.AppGlassTypography
+import com.netvio.ui.theme.AppTypography
+import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalReduceMotion
-import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.ShapeFull
+import com.netvio.ui.theme.ShapeL
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
 import com.netvio.ui.theme.rememberCenteredContentPadding
+import com.netvio.ui.theme.tabularNumbers
 import kotlinx.coroutines.launch
 import java.net.URLEncoder
 
@@ -164,7 +169,6 @@ fun PluginsSettingsPage(
     }
 
     val collapseFraction = (-collapseOffsetPx / maxCollapsePx).coerceIn(0f, 1f)
-    val currentCollapsibleHeight = maxCollapseHeight * (1f - collapseFraction)
 
     // Live filtering for scrapers tab (matching name, description, types, and language)
     val filteredScrapers = remember(installedPlugins, scraperSearchQuery) {
@@ -245,180 +249,179 @@ fun PluginsSettingsPage(
                 }
             }
 
-            // 2. Collapsible Header Area (Headline + 3-Column Summary + Segmented Bar)
-            if (collapseFraction < 0.99f) {
-                Box(
+            // 2. Collapsible Header Area (GPU-driven collapse without re-measuring inner text)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clipToBounds()
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        val visibleHeight = (placeable.height * (1f - collapseFraction)).toInt().coerceAtLeast(0)
+                        layout(placeable.width, visibleHeight) {
+                            if (visibleHeight > 0) {
+                                placeable.placeRelativeWithLayer(0, 0) {
+                                    alpha = 1f - collapseFraction
+                                    translationY = -(placeable.height * collapseFraction * 0.35f)
+                                }
+                            }
+                        }
+                    }
+                    .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Column(
                     modifier = Modifier
+                        .widthIn(max = Dimens.maxWideContentWidth)
                         .fillMaxWidth()
-                        .height(currentCollapsibleHeight)
-                        .clipToBounds()
-                        .alpha(1f - collapseFraction)
-                        .adaptiveHorizontalSafePadding(baseStart = 20.dp, baseEnd = 20.dp, includeRailClearance = false),
-                    contentAlignment = Alignment.TopCenter
+                        .padding(bottom = Dimens.spacing12),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing12)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = Dimens.maxWideContentWidth)
-                            .fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        // Headline: "Plugins" and "& addons" on two lines, 32sp medium
-                        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                            Text(
-                                text = "Plugins",
-                                style = TextStyle(
-                                    color = Color.White,
-                                    fontSize = 32.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    lineHeight = 36.sp,
-                                    letterSpacing = (-0.5).sp
-                                )
+                    // Headline: "Plugins" and "& addons" on two lines, 32sp medium
+                    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                        Text(
+                            text = "Plugins",
+                            style = AppTypography.displaySmall.copy(
+                                color = NetvioColors.TextWhite96,
+                                fontWeight = FontWeight.Medium,
+                                lineHeight = 36.sp,
+                                letterSpacing = (-0.5).sp
                             )
-                            Text(
-                                text = "& addons",
-                                style = TextStyle(
-                                    color = Color.White,
-                                    fontSize = 32.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    lineHeight = 36.sp,
-                                    letterSpacing = (-0.5).sp
-                                )
+                        )
+                        Text(
+                            text = "& addons",
+                            style = AppTypography.displaySmall.copy(
+                                color = NetvioColors.TextWhite96,
+                                fontWeight = FontWeight.Medium,
+                                lineHeight = 36.sp,
+                                letterSpacing = (-0.5).sp
                             )
-                        }
+                        )
+                    }
 
-                        // Summary Row: 3 equal columns with large 28sp numerals, 2dp segmented bar, and subtitle
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                    // Summary Row: 3 equal columns with large 28sp tabular numerals, 2dp segmented bar, and subtitle
+                    Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacing8)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            // Scrapers Column
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)
                             ) {
-                                // Scrapers Column
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = "${downloadedCount + disabledCount}",
-                                        style = TextStyle(
-                                            color = Color.White,
-                                            fontSize = 28.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
+                                Text(
+                                    text = "${downloadedCount + disabledCount}",
+                                    style = AppTypography.headlineMedium.copy(
+                                        color = NetvioColors.TextWhite96,
+                                        fontSize = 28.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ).tabularNumbers()
+                                )
+                                Text(
+                                    text = "Active scrapers",
+                                    style = AppTypography.labelSmall.copy(
+                                        color = NetvioColors.TextWhite45
                                     )
-                                    Text(
-                                        text = "SCRAPERS",
-                                        style = TextStyle(
-                                            color = PluginsGlassTokens.TextTertiary,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            letterSpacing = 1.1.sp
-                                        )
-                                    )
-                                }
-
-                                // Repositories Column
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = "${repositoryUrls.size}",
-                                        style = TextStyle(
-                                            color = Color.White,
-                                            fontSize = 28.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    )
-                                    Text(
-                                        text = "REPOSITORIES",
-                                        style = TextStyle(
-                                            color = PluginsGlassTokens.TextTertiary,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            letterSpacing = 1.1.sp
-                                        )
-                                    )
-                                }
-
-                                // Addons Column
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = "${addonsUiState.addons.size}",
-                                        style = TextStyle(
-                                            color = Color.White,
-                                            fontSize = 28.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    )
-                                    Text(
-                                        text = "ADDONS",
-                                        style = TextStyle(
-                                            color = PluginsGlassTokens.TextTertiary,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            letterSpacing = 1.1.sp
-                                        )
-                                    )
-                                }
+                                )
                             }
 
-                            // Full-width 2dp segmented bar
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(2.dp)
-                                    .clip(RoundedCornerShape(1.dp))
-                                    .background(PluginsGlassTokens.HairlineDivider)
+                            // Repositories Column
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)
                             ) {
-                                val total = (downloadedCount + disabledCount + notDownloadedCount).coerceAtLeast(1).toFloat()
-                                if (downloadedCount > 0) {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(downloadedCount / total)
-                                            .fillMaxHeight()
-                                            .background(Color.White.copy(alpha = 0.88f))
+                                Text(
+                                    text = "${repositoryUrls.size}",
+                                    style = AppTypography.headlineMedium.copy(
+                                        color = NetvioColors.TextWhite96,
+                                        fontSize = 28.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ).tabularNumbers()
+                                )
+                                Text(
+                                    text = "Linked repos",
+                                    style = AppTypography.labelSmall.copy(
+                                        color = NetvioColors.TextWhite45
                                     )
-                                }
-                                if (disabledCount > 0) {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(disabledCount / total)
-                                            .fillMaxHeight()
-                                            .background(Color.White.copy(alpha = 0.30f))
-                                    )
-                                }
-                                if (notDownloadedCount > 0) {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(notDownloadedCount / total)
-                                            .fillMaxHeight()
-                                            .background(Color.White.copy(alpha = 0.14f))
-                                    )
-                                }
+                                )
                             }
 
-                            // Subtitle
-                            Text(
-                                text = "$downloadedCount active · $disabledCount disabled · $notDownloadedCount available to install",
-                                style = TextStyle(
-                                    color = PluginsGlassTokens.TextSecondary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Normal
+                            // Addons Column
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)
+                            ) {
+                                Text(
+                                    text = "${addonsUiState.addons.size}",
+                                    style = AppTypography.headlineMedium.copy(
+                                        color = NetvioColors.TextWhite96,
+                                        fontSize = 28.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ).tabularNumbers()
                                 )
-                            )
+                                Text(
+                                    text = "Cloud addons",
+                                    style = AppTypography.labelSmall.copy(
+                                        color = NetvioColors.TextWhite45
+                                    )
+                                )
+                            }
                         }
+
+                        // Full-width 2dp segmented bar
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(Dimens.spacing2)
+                                .clip(RoundedCornerShape(1.dp))
+                                .background(NetvioColors.HairlineDivider)
+                        ) {
+                            val total = (downloadedCount + disabledCount + notDownloadedCount).coerceAtLeast(1).toFloat()
+                            if (downloadedCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(downloadedCount / total)
+                                        .fillMaxHeight()
+                                        .background(Color.White.copy(alpha = 0.88f))
+                                )
+                            }
+                            if (disabledCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(disabledCount / total)
+                                        .fillMaxHeight()
+                                        .background(Color.White.copy(alpha = 0.30f))
+                                )
+                            }
+                            if (notDownloadedCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(notDownloadedCount / total)
+                                        .fillMaxHeight()
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                )
+                            }
+                        }
+
+                        // Subtitle
+                        Text(
+                            text = "$downloadedCount active, $disabledCount disabled, $notDownloadedCount available",
+                            style = AppTypography.labelMedium.copy(
+                                color = NetvioColors.TextWhite72
+                            ).tabularNumbers()
+                        )
                     }
                 }
             }
 
-            // 3. Tab Row: Repositories / Addons / Scrapers with dynamic sliding white underline
+            // 3. Tab Row: Repositories / Addons / Scrapers with GPU sliding white underline
             HubTabRow(
                 pagerState = pagerState,
                 onSelectTab = { tab ->
-                    scope.launch { pagerState.animateScrollToPage(tab.ordinal) }
+                    scope.launch {
+                        if (reduceMotion) pagerState.scrollToPage(tab.ordinal)
+                        else pagerState.animateScrollToPage(tab.ordinal)
+                    }
                 },
                 reduceMotion = reduceMotion
             )
@@ -463,6 +466,13 @@ fun PluginsSettingsPage(
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Medium,
                                             letterSpacing = 1.1.sp
+                                        )
+                                    )
+                                    Text(
+                                        text = "Supports Netvio Official Plugins & Nuvio-compatible JS repositories. Tap Sync below for official curated sources.",
+                                        style = TextStyle(
+                                            color = PluginsGlassTokens.TextSecondary,
+                                            fontSize = 12.sp
                                         )
                                     )
 
@@ -606,52 +616,56 @@ fun PluginsSettingsPage(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "INSTALLED · ${repositoryUrls.size}",
-                                        style = TextStyle(
-                                            color = PluginsGlassTokens.TextTertiary,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            letterSpacing = 1.1.sp
-                                        )
+                                        text = "Installed (${repositoryUrls.size})",
+                                        style = AppGlassTypography.sectionLabel.copy(
+                                            color = NetvioColors.TextWhite45
+                                        ).tabularNumbers()
                                     )
 
                                     if (repositoryUrls.isNotEmpty()) {
                                         Box(
                                             modifier = Modifier
-                                                .height(28.dp)
-                                                .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
-                                                .background(PluginsGlassTokens.GlassFill)
-                                                .border(
-                                                    PluginsGlassTokens.HairlineWidth,
-                                                    PluginsGlassTokens.HairlineBorder,
-                                                    RoundedCornerShape(PluginsGlassTokens.RadiusPill)
-                                                )
+                                                .defaultMinSize(minHeight = Dimens.minTouchTarget)
                                                 .pluginsPressable(enabled = !isRefreshing, scaleDown = 0.98f) {
                                                     try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
                                                     statusDialogState = StatusDialogState.Installing
                                                     viewModel.updateAllReposAndAddons { success, msg ->
                                                         statusDialogState = if (success) StatusDialogState.Success(msg) else StatusDialogState.Error(msg)
                                                     }
-                                                }
-                                                .padding(horizontal = 10.dp),
+                                                },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            Box(
+                                                modifier = Modifier
+                                                    .height(Dimens.spacing32)
+                                                    .clip(ShapeFull)
+                                                    .background(NetvioColors.SurfaceLow)
+                                                    .border(
+                                                        Dimens.HairlineWidth,
+                                                        NetvioColors.HairlineBorder,
+                                                        ShapeFull
+                                                    )
+                                                    .padding(horizontal = Dimens.spacing12),
+                                                contentAlignment = Alignment.Center
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Sync,
-                                                    contentDescription = null,
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                                Text(
-                                                    text = "Update all",
-                                                    color = Color.White,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Medium
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Sync,
+                                                        contentDescription = null,
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                    Text(
+                                                        text = "Update all",
+                                                        style = AppTypography.labelSmall.copy(
+                                                            color = NetvioColors.TextWhite96,
+                                                            fontWeight = FontWeight.Medium
+                                                        )
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -714,55 +728,44 @@ fun PluginsSettingsPage(
                                                 val encoded = URLEncoder.encode(url, "UTF-8")
                                                 onNavigateToRepo?.invoke("settings/plugins/repo/$encoded")
                                             }
-                                            .padding(vertical = 12.dp),
+                                            .padding(vertical = Dimens.spacing8),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
                                     ) {
-                                        // 40dp glass tile with outline globe icon
-                                        Box(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .pluginsRowGlass(shape = RoundedCornerShape(PluginsGlassTokens.RadiusIcon)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Public,
-                                                contentDescription = null,
-                                                tint = Color.White.copy(alpha = 0.85f),
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = Icons.Outlined.Public,
+                                            contentDescription = null,
+                                            tint = NetvioColors.TextWhite82,
+                                            modifier = Modifier.size(Dimens.iconM)
+                                        )
 
                                         Column(
                                             modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                            verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)
                                         ) {
                                             Text(
                                                 text = repoName,
-                                                style = TextStyle(
-                                                    color = Color.White,
-                                                    fontSize = 15.sp,
+                                                style = AppTypography.bodyLarge.copy(
+                                                    color = NetvioColors.TextWhite96,
                                                     fontWeight = FontWeight.Medium
                                                 ),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = "${repoInfo?.plugins?.size ?: 0} scrapers · $host",
-                                                style = TextStyle(
-                                                    color = PluginsGlassTokens.TextSecondary,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Normal
-                                                ),
+                                                text = "${repoInfo?.plugins?.size ?: 0} scrapers — $host",
+                                                style = AppTypography.bodySmall.copy(
+                                                    color = NetvioColors.TextWhite54
+                                                ).tabularNumbers(),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
 
-                                        // Outline update / sync
+                                        // Outline update / sync (48dp touch target)
                                         Box(
                                             modifier = Modifier
-                                                .size(36.dp)
+                                                .size(Dimens.minTouchTarget)
                                                 .clip(CircleShape)
                                                 .pluginsPressable(scaleDown = 0.98f) {
                                                     try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
@@ -776,15 +779,15 @@ fun PluginsSettingsPage(
                                             Icon(
                                                 imageVector = Icons.Outlined.Sync,
                                                 contentDescription = "Update repository plugins",
-                                                tint = Color.White.copy(alpha = 0.70f),
-                                                modifier = Modifier.size(18.dp)
+                                                tint = NetvioColors.TextWhite72,
+                                                modifier = Modifier.size(Dimens.iconM)
                                             )
                                         }
 
-                                        // Outline trash
+                                        // Outline trash (48dp touch target)
                                         Box(
                                             modifier = Modifier
-                                                .size(36.dp)
+                                                .size(Dimens.minTouchTarget)
                                                 .clip(CircleShape)
                                                 .pluginsPressable(scaleDown = 0.98f) {
                                                     repoToDelete = url
@@ -794,8 +797,8 @@ fun PluginsSettingsPage(
                                             Icon(
                                                 imageVector = Icons.Outlined.Delete,
                                                 contentDescription = "Delete",
-                                                tint = PluginsGlassTokens.TextTertiary,
-                                                modifier = Modifier.size(18.dp)
+                                                tint = NetvioColors.TextWhite45,
+                                                modifier = Modifier.size(Dimens.iconM)
                                             )
                                         }
 
@@ -844,6 +847,13 @@ fun PluginsSettingsPage(
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Medium,
                                             letterSpacing = 1.1.sp
+                                        )
+                                    )
+                                    Text(
+                                        text = "Install any Stremio HTTP addon (manifest.json or stremio://) for additional Movies, Series, Anime, Debrid, and Torrent catalogs & streams.",
+                                        style = TextStyle(
+                                            color = PluginsGlassTokens.TextSecondary,
+                                            fontSize = 12.sp
                                         )
                                     )
 
@@ -927,52 +937,56 @@ fun PluginsSettingsPage(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "INSTALLED · ${addonsUiState.addons.size}",
-                                        style = TextStyle(
-                                            color = PluginsGlassTokens.TextTertiary,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            letterSpacing = 1.1.sp
-                                        )
+                                        text = "Installed (${addonsUiState.addons.size})",
+                                        style = AppGlassTypography.sectionLabel.copy(
+                                            color = NetvioColors.TextWhite45
+                                        ).tabularNumbers()
                                     )
 
                                     if (addonsUiState.addons.isNotEmpty()) {
                                         Box(
                                             modifier = Modifier
-                                                .height(28.dp)
-                                                .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
-                                                .background(PluginsGlassTokens.GlassFill)
-                                                .border(
-                                                    PluginsGlassTokens.HairlineWidth,
-                                                    PluginsGlassTokens.HairlineBorder,
-                                                    RoundedCornerShape(PluginsGlassTokens.RadiusPill)
-                                                )
+                                                .defaultMinSize(minHeight = Dimens.minTouchTarget)
                                                 .pluginsPressable(enabled = !isRefreshing, scaleDown = 0.98f) {
                                                     try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
                                                     statusDialogState = StatusDialogState.Installing
                                                     viewModel.updateAllAddons { success, msg ->
                                                         statusDialogState = if (success) StatusDialogState.Success(msg ?: "Addons updated") else StatusDialogState.Error(msg ?: "Failed to update addons")
                                                     }
-                                                }
-                                                .padding(horizontal = 10.dp),
+                                                },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            Box(
+                                                modifier = Modifier
+                                                    .height(Dimens.spacing32)
+                                                    .clip(ShapeFull)
+                                                    .background(NetvioColors.SurfaceLow)
+                                                    .border(
+                                                        Dimens.HairlineWidth,
+                                                        NetvioColors.HairlineBorder,
+                                                        ShapeFull
+                                                    )
+                                                    .padding(horizontal = Dimens.spacing12),
+                                                contentAlignment = Alignment.Center
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Sync,
-                                                    contentDescription = null,
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                                Text(
-                                                    text = "Update all",
-                                                    color = Color.White,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Medium
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Sync,
+                                                        contentDescription = null,
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                    Text(
+                                                        text = "Update all",
+                                                        style = AppTypography.labelSmall.copy(
+                                                            color = NetvioColors.TextWhite96,
+                                                            fontWeight = FontWeight.Medium
+                                                        )
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -1024,149 +1038,148 @@ fun PluginsSettingsPage(
                                     val isEnabled = addon.enabled
                                     val rowAlpha = if (isEnabled) 1f else 0.55f
 
-                                    Row(
+                                    Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .animateItem()
                                             .alpha(rowAlpha)
-                                            .padding(vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                            .padding(vertical = Dimens.spacing8),
+                                        verticalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                                     ) {
-                                        // 40dp glass tile with outline widgets icon
-                                        Box(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .pluginsRowGlass(shape = RoundedCornerShape(PluginsGlassTokens.RadiusIcon)),
-                                            contentAlignment = Alignment.Center
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.Widgets,
                                                 contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(20.dp)
+                                                tint = NetvioColors.TextWhite82,
+                                                modifier = Modifier.size(Dimens.iconM)
+                                            )
+
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+                                                ) {
+                                                    Text(
+                                                        text = addon.displayTitle,
+                                                        style = AppTypography.bodyLarge.copy(
+                                                            color = NetvioColors.TextWhite96,
+                                                            fontWeight = FontWeight.Medium
+                                                        ),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                    val vStr = "v${addon.manifest?.version ?: "1.0"}"
+                                                    Text(
+                                                        text = vStr,
+                                                        style = AppTypography.bodySmall.copy(
+                                                            color = NetvioColors.TextWhite54
+                                                        ).tabularNumbers(),
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                }
+
+                                                val desc = addon.manifest?.description
+                                                if (!desc.isNullOrBlank()) {
+                                                    Text(
+                                                        text = desc,
+                                                        style = AppTypography.bodySmall.copy(
+                                                            color = NetvioColors.TextWhite54
+                                                        ),
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+
+                                            // Toggle Switch (full opacity)
+                                            PluginsGlassToggle(
+                                                checked = isEnabled,
+                                                onCheckedChange = { viewModel.toggleAddon(addon.manifestUrl, it) },
+                                                modifier = Modifier.alpha(1f / rowAlpha)
                                             )
                                         }
 
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        // Secondary action row (48dp touch targets, never cramping addon title)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = Dimens.spacing32),
+                                            horizontalArrangement = Arrangement.End,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = addon.displayTitle,
-                                                    style = TextStyle(
-                                                        color = Color.White,
-                                                        fontSize = 15.sp,
-                                                        fontWeight = FontWeight.Medium
-                                                    ),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f, fill = false)
-                                                )
-                                                val vStr = "v${addon.manifest?.version ?: "1.0"}"
-                                                Text(
-                                                    text = vStr,
-                                                    style = TextStyle(
-                                                        color = PluginsGlassTokens.TextSecondary,
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.Normal
-                                                    ),
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
+                                            if (addon.manifest?.behaviorHints?.configurable == true) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(Dimens.minTouchTarget)
+                                                        .clip(CircleShape)
+                                                        .pluginsPressable(scaleDown = 0.98f) {
+                                                            try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
+                                                            val baseUrl = addonTransportBaseUrl(addon.manifestUrl)
+                                                            val query = addon.manifestUrl.substringAfter("?", "")
+                                                            val configUrl = if (query.isNotBlank()) "$baseUrl/configure?$query" else "$baseUrl/configure"
+                                                            try {
+                                                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(configUrl)).apply {
+                                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                                }
+                                                                context.startActivity(intent)
+                                                            } catch (e: Exception) {
+                                                                toastMessage = "Could not open configuration: ${e.message}"
+                                                            }
+                                                        },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Settings,
+                                                        contentDescription = "Configure Addon",
+                                                        tint = NetvioColors.TextWhite72,
+                                                        modifier = Modifier.size(Dimens.iconM)
+                                                    )
+                                                }
                                             }
 
-                                            val desc = addon.manifest?.description
-                                            if (!desc.isNullOrBlank()) {
-                                                Text(
-                                                    text = desc,
-                                                    style = TextStyle(
-                                                        color = PluginsGlassTokens.TextSecondary,
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.Normal
-                                                    ),
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-
-                                        // 44x26dp Toggle Switch (full opacity)
-                                        PluginsGlassToggle(
-                                            checked = isEnabled,
-                                            onCheckedChange = { viewModel.toggleAddon(addon.manifestUrl, it) },
-                                            modifier = Modifier.alpha(1f / rowAlpha)
-                                        )
-
-                                        // Configuration action if configurable
-                                        if (addon.manifest?.behaviorHints?.configurable == true) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(36.dp)
+                                                    .size(Dimens.minTouchTarget)
                                                     .clip(CircleShape)
                                                     .pluginsPressable(scaleDown = 0.98f) {
                                                         try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
-                                                        val baseUrl = addonTransportBaseUrl(addon.manifestUrl)
-                                                        val query = addon.manifestUrl.substringAfter("?", "")
-                                                        val configUrl = if (query.isNotBlank()) "$baseUrl/configure?$query" else "$baseUrl/configure"
-                                                        try {
-                                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(configUrl)).apply {
-                                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                            }
-                                                            context.startActivity(intent)
-                                                        } catch (e: Exception) {
-                                                            toastMessage = "Could not open configuration: ${e.message}"
-                                                        }
+                                                        viewModel.refreshAddon(addon.manifestUrl)
                                                     },
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Outlined.Settings,
-                                                    contentDescription = "Configure Addon",
-                                                    tint = Color.White.copy(alpha = 0.70f),
-                                                    modifier = Modifier.size(18.dp)
+                                                    imageVector = Icons.Outlined.Sync,
+                                                    contentDescription = "Update Addon",
+                                                    tint = NetvioColors.TextWhite72,
+                                                    modifier = Modifier.size(Dimens.iconM)
                                                 )
                                             }
-                                        }
 
-                                        // Outline update / sync
-                                        Box(
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .clip(CircleShape)
-                                                .pluginsPressable(scaleDown = 0.98f) {
-                                                    try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
-                                                    viewModel.refreshAddon(addon.manifestUrl)
-                                                },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Sync,
-                                                contentDescription = "Update Addon",
-                                                tint = Color.White.copy(alpha = 0.70f),
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-
-                                        // Outline trash
-                                        Box(
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .clip(CircleShape)
-                                                .pluginsPressable(scaleDown = 0.98f) {
-                                                    addonToDelete = addon
-                                                },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Delete,
-                                                contentDescription = "Uninstall Addon",
-                                                tint = PluginsGlassTokens.TextTertiary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(Dimens.minTouchTarget)
+                                                    .clip(CircleShape)
+                                                    .pluginsPressable(scaleDown = 0.98f) {
+                                                        addonToDelete = addon
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Delete,
+                                                    contentDescription = "Uninstall Addon",
+                                                    tint = NetvioColors.TextWhite45,
+                                                    modifier = Modifier.size(Dimens.iconM)
+                                                )
+                                            }
                                         }
                                     }
 
@@ -1196,12 +1209,12 @@ fun PluginsSettingsPage(
                             ),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            // 44dp Glass Search Field
+                            // 48dp Glass Search Field
                             item {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(44.dp)
+                                        .heightIn(min = Dimens.minTouchTarget)
                                         .clip(RoundedCornerShape(PluginsGlassTokens.RadiusInput))
                                         .background(PluginsGlassTokens.GlassFill)
                                         .border(
@@ -1209,38 +1222,36 @@ fun PluginsSettingsPage(
                                             PluginsGlassTokens.HairlineBorder,
                                             RoundedCornerShape(PluginsGlassTokens.RadiusInput)
                                         )
-                                        .padding(horizontal = 12.dp),
+                                        .padding(start = Dimens.spacing12, end = Dimens.spacing4),
                                     contentAlignment = Alignment.CenterStart
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Search,
                                             contentDescription = null,
-                                            tint = PluginsGlassTokens.TextTertiary,
-                                            modifier = Modifier.size(18.dp)
+                                            tint = NetvioColors.TextWhite45,
+                                            modifier = Modifier.size(Dimens.iconM)
                                         )
 
                                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                                             if (scraperSearchQuery.isEmpty()) {
                                                 Text(
                                                     text = "Search ${installedPlugins.size} scrapers",
-                                                    color = PluginsGlassTokens.TextTertiary,
-                                                    fontSize = 14.sp,
-                                                    fontWeight = FontWeight.Normal
+                                                    style = AppTypography.bodyMedium.copy(
+                                                        color = NetvioColors.TextWhite45
+                                                    ).tabularNumbers()
                                                 )
                                             }
                                             BasicTextField(
                                                 value = scraperSearchQuery,
                                                 onValueChange = { scraperSearchQuery = it },
                                                 singleLine = true,
-                                                textStyle = TextStyle(
-                                                    color = Color.White,
-                                                    fontSize = 14.sp,
-                                                    fontWeight = FontWeight.Normal
+                                                textStyle = AppTypography.bodyMedium.copy(
+                                                    color = NetvioColors.TextWhite96
                                                 ),
                                                 cursorBrush = SolidColor(Color.White),
                                                 modifier = Modifier.fillMaxWidth()
@@ -1250,7 +1261,7 @@ fun PluginsSettingsPage(
                                         if (scraperSearchQuery.isNotEmpty()) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(28.dp)
+                                                    .size(Dimens.minTouchTarget)
                                                     .clip(CircleShape)
                                                     .pluginsPressable(scaleDown = 0.98f) {
                                                         scraperSearchQuery = ""
@@ -1260,8 +1271,8 @@ fun PluginsSettingsPage(
                                                 Icon(
                                                     imageVector = Icons.Outlined.Close,
                                                     contentDescription = "Clear search",
-                                                    tint = PluginsGlassTokens.TextSecondary,
-                                                    modifier = Modifier.size(16.dp)
+                                                    tint = NetvioColors.TextWhite72,
+                                                    modifier = Modifier.size(Dimens.iconS)
                                                 )
                                             }
                                         }
@@ -1269,17 +1280,14 @@ fun PluginsSettingsPage(
                                 }
                             }
 
-                            // Section: INSTALLED · X
+                            // Section: Installed (X)
                             item {
-                                Spacer(modifier = Modifier.height(2.dp))
+                                Spacer(modifier = Modifier.height(Dimens.spacing2))
                                 Text(
-                                    text = "INSTALLED · ${filteredScrapers.size}",
-                                    style = TextStyle(
-                                        color = PluginsGlassTokens.TextTertiary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        letterSpacing = 1.1.sp
-                                    )
+                                    text = "Installed (${filteredScrapers.size})",
+                                    style = AppGlassTypography.sectionLabel.copy(
+                                        color = NetvioColors.TextWhite45
+                                    ).tabularNumbers()
                                 )
                             }
 
@@ -1358,80 +1366,73 @@ fun PluginsSettingsPage(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .animateItem()
                                             .alpha(rowAlpha)
-                                            .padding(vertical = 10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            .padding(vertical = Dimens.spacing8),
+                                        verticalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
                                         ) {
-                                            // 40dp glass tile with outline puzzle icon
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(40.dp)
-                                                    .pluginsRowGlass(shape = RoundedCornerShape(PluginsGlassTokens.RadiusIcon)),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Extension,
-                                                    contentDescription = null,
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
+                                            Icon(
+                                                imageVector = Icons.Outlined.Extension,
+                                                contentDescription = null,
+                                                tint = NetvioColors.TextWhite82,
+                                                modifier = Modifier.size(Dimens.iconM)
+                                            )
 
                                             Column(
                                                 modifier = Modifier.weight(1f),
-                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                                verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)
                                             ) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                                                 ) {
                                                     Text(
                                                         text = manifest.name,
-                                                        style = TextStyle(
-                                                            color = Color.White,
-                                                            fontSize = 15.sp,
+                                                        style = AppTypography.bodyLarge.copy(
+                                                            color = NetvioColors.TextWhite96,
                                                             fontWeight = FontWeight.Medium
                                                         ),
                                                         maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
                                                     )
                                                     val vStr = "v${manifest.versionName.ifBlank { manifest.version.toString() }}"
                                                     Text(
                                                         text = vStr,
-                                                        style = TextStyle(
-                                                            color = PluginsGlassTokens.TextSecondary,
-                                                            fontSize = 12.sp,
-                                                            fontWeight = FontWeight.Normal
-                                                        )
+                                                        style = AppTypography.bodySmall.copy(
+                                                            color = NetvioColors.TextWhite54
+                                                        ).tabularNumbers(),
+                                                        maxLines = 1,
+                                                        softWrap = false
                                                     )
                                                 }
 
                                                 Text(
-                                                    text = "English · Concurrent Scraper",
-                                                    style = TextStyle(
-                                                        color = PluginsGlassTokens.TextSecondary,
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.Normal
-                                                    )
+                                                    text = "English — Concurrent scraper",
+                                                    style = AppTypography.bodySmall.copy(
+                                                        color = NetvioColors.TextWhite54
+                                                    ),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
 
-                                            // 44x26dp Toggle Switch (full opacity)
+                                            // Toggle Switch (full opacity)
                                             PluginsGlassToggle(
                                                 checked = isEnabled,
                                                 onCheckedChange = { viewModel.togglePluginEnabled(manifest) },
                                                 modifier = Modifier.alpha(1f / rowAlpha)
                                             )
 
-                                            // Outline trash
+                                            // Outline trash (48dp touch target)
                                             Box(
                                                 modifier = Modifier
-                                                    .size(36.dp)
+                                                    .size(Dimens.minTouchTarget)
                                                     .clip(CircleShape)
                                                     .pluginsPressable(scaleDown = 0.98f) {
                                                         pluginToDelete = manifest
@@ -1441,8 +1442,8 @@ fun PluginsSettingsPage(
                                                 Icon(
                                                     imageVector = Icons.Outlined.Delete,
                                                     contentDescription = "Uninstall",
-                                                    tint = PluginsGlassTokens.TextTertiary,
-                                                    modifier = Modifier.size(18.dp)
+                                                    tint = NetvioColors.TextWhite45,
+                                                    modifier = Modifier.size(Dimens.iconM)
                                                 )
                                             }
                                         }
@@ -1450,14 +1451,12 @@ fun PluginsSettingsPage(
                                         if (manifest.description.isNotBlank()) {
                                             Text(
                                                 text = manifest.description,
-                                                style = TextStyle(
-                                                    color = PluginsGlassTokens.TextSecondary,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Normal
+                                                style = AppTypography.bodySmall.copy(
+                                                    color = NetvioColors.TextWhite54
                                                 ),
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.padding(start = 54.dp)
+                                                modifier = Modifier.padding(start = Dimens.spacing32)
                                             )
                                         }
 
@@ -1465,57 +1464,59 @@ fun PluginsSettingsPage(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(start = 54.dp),
+                                                .padding(start = Dimens.spacing32),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            // Test Control Pill (32dp tall, monochrome)
+                                            // Test Control Pill (48dp touch target wrapping 32dp pill)
                                             Box(
                                                 modifier = Modifier
-                                                    .height(32.dp)
-                                                    .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
-                                                    .background(PluginsGlassTokens.GlassFill)
-                                                    .border(
-                                                        PluginsGlassTokens.HairlineWidth,
-                                                        PluginsGlassTokens.HairlineBorder,
-                                                        RoundedCornerShape(PluginsGlassTokens.RadiusPill)
-                                                    )
+                                                    .defaultMinSize(minHeight = Dimens.minTouchTarget)
                                                     .pluginsPressable(enabled = !isTesting, scaleDown = 0.98f) {
                                                         try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
                                                         viewModel.testPlugin(manifest)
-                                                    }
-                                                    .padding(horizontal = 12.dp),
-                                                contentAlignment = Alignment.Center
+                                                    },
+                                                contentAlignment = Alignment.CenterStart
                                             ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .height(Dimens.spacing32)
+                                                        .clip(ShapeFull)
+                                                        .background(NetvioColors.SurfaceLow)
+                                                        .border(
+                                                            Dimens.HairlineWidth,
+                                                            NetvioColors.HairlineBorder,
+                                                            ShapeFull
+                                                        )
+                                                        .padding(horizontal = Dimens.spacing12),
+                                                    contentAlignment = Alignment.Center
                                                 ) {
-                                                    if (isTesting) {
-                                                        CircularProgressIndicator(
-                                                            modifier = Modifier.size(12.dp),
-                                                            strokeWidth = 2.dp,
-                                                            color = Color.White
-                                                        )
-                                                        Text(
-                                                            text = "Testing...",
-                                                            color = Color.White,
-                                                            fontSize = 12.sp,
-                                                            fontWeight = FontWeight.Medium
-                                                        )
-                                                    } else {
-                                                        Icon(
-                                                            imageVector = Icons.Outlined.Speed,
-                                                            contentDescription = null,
-                                                            tint = Color.White.copy(alpha = 0.70f),
-                                                            modifier = Modifier.size(14.dp)
-                                                        )
-                                                        Text(
-                                                            text = if (health != null) "Retest" else "Test",
-                                                            color = Color.White,
-                                                            fontSize = 12.sp,
-                                                            fontWeight = FontWeight.Medium
-                                                        )
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+                                                    ) {
+                                                        if (isTesting) {
+                                                            CircularProgressIndicator(
+                                                                modifier = Modifier.size(Dimens.iconXS),
+                                                                strokeWidth = 2.dp,
+                                                                color = Color.White
+                                                            )
+                                                            Text(
+                                                                text = "Testing...",
+                                                                style = AppTypography.labelMedium.copy(color = Color.White)
+                                                            )
+                                                        } else {
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.Speed,
+                                                                contentDescription = null,
+                                                                tint = NetvioColors.TextWhite72,
+                                                                modifier = Modifier.size(Dimens.iconS)
+                                                            )
+                                                            Text(
+                                                                text = if (health != null) "Retest" else "Test",
+                                                                style = AppTypography.labelMedium.copy(color = Color.White)
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1752,13 +1753,9 @@ private fun HubTabRow(
 ) {
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
-    // Initialize with calibrated defaults so underline renders with zero glitch on frame 0
-    val tabPositions = remember {
-        mutableStateMapOf<Int, Pair<Dp, Dp>>(
-            0 to (0.dp to 86.dp),
-            1 to (108.dp to 50.dp),
-            2 to (180.dp to 58.dp)
-        )
+    // Initialize with calibrated defaults in px so GPU underline renders cleanly on frame 0
+    val tabPositionsPx = remember {
+        mutableStateMapOf<Int, Pair<Float, Float>>()
     }
 
     val continuousPosition = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
@@ -1772,8 +1769,8 @@ private fun HubTabRow(
             modifier = Modifier
                 .widthIn(max = Dimens.maxWideContentWidth)
                 .fillMaxWidth()
-                .adaptiveHorizontalSafePadding(baseStart = 20.dp, baseEnd = 20.dp, includeRailClearance = false),
-            horizontalArrangement = Arrangement.spacedBy(22.dp),
+                .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing24),
             verticalAlignment = Alignment.CenterVertically
         ) {
             PluginsTab.entries.forEachIndexed { index, tab ->
@@ -1784,25 +1781,24 @@ private fun HubTabRow(
 
                 Box(
                     modifier = Modifier
+                        .heightIn(min = Dimens.minTouchTarget)
                         .onGloballyPositioned { coords ->
-                            val xDp = with(density) { coords.positionInParent().x.toDp() }
-                            val wDp = with(density) { coords.size.width.toDp() }
-                            if (wDp > 0.dp) {
-                                tabPositions[index] = xDp to wDp
+                            val xPx = coords.positionInParent().x
+                            val wPx = coords.size.width.toFloat()
+                            if (wPx > 0f) {
+                                tabPositionsPx[index] = xPx to wPx
                             }
                         }
                         .pluginsPressable(scaleDown = 0.98f) {
                             try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
                             onSelectTab(tab)
-                        }
-                        .padding(vertical = 10.dp),
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = tab.label,
-                        style = TextStyle(
+                        style = AppTypography.bodySmall.copy(
                             color = textColor,
-                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
                         )
                     )
@@ -1814,15 +1810,15 @@ private fun HubTabRow(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(2.dp)
+                .height(Dimens.spacing2)
         ) {
             // Full width hairline divider
             HorizontalDivider(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter),
-                thickness = PluginsGlassTokens.HairlineWidth,
-                color = PluginsGlassTokens.HairlineDivider
+                thickness = Dimens.HairlineWidth,
+                color = NetvioColors.HairlineDivider
             )
 
             // Inner container aligned identically to the centered tab row
@@ -1831,30 +1827,34 @@ private fun HubTabRow(
                     .align(Alignment.BottomCenter)
                     .widthIn(max = Dimens.maxWideContentWidth)
                     .fillMaxWidth()
-                    .adaptiveHorizontalSafePadding(baseStart = 20.dp, baseEnd = 20.dp, includeRailClearance = false)
+                    .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false)
             ) {
                 val baseIndex = continuousPosition.toInt().coerceIn(0, PluginsTab.entries.size - 1)
                 val nextIndex = (baseIndex + 1).coerceIn(0, PluginsTab.entries.size - 1)
-                val fraction = (continuousPosition - baseIndex).coerceIn(0f, 1f)
+                val fraction = if (reduceMotion) 0f else (continuousPosition - baseIndex).coerceIn(0f, 1f)
 
-                val baseTab = tabPositions[baseIndex]
-                val nextTab = tabPositions[nextIndex]
+                val baseTab = tabPositionsPx[baseIndex]
+                val nextTab = tabPositionsPx[nextIndex]
 
-                val targetOffset = if (baseTab != null && nextTab != null) {
-                    lerp(baseTab.first, nextTab.first, fraction)
-                } else baseTab?.first
+                val targetOffsetPx = if (baseTab != null && nextTab != null) {
+                    baseTab.first + (nextTab.first - baseTab.first) * fraction
+                } else baseTab?.first ?: 0f
 
-                val targetWidth = if (baseTab != null && nextTab != null) {
-                    lerp(baseTab.second, nextTab.second, fraction)
-                } else baseTab?.second
+                val targetWidthPx = if (baseTab != null && nextTab != null) {
+                    baseTab.second + (nextTab.second - baseTab.second) * fraction
+                } else baseTab?.second ?: 0f
 
-                if (targetOffset != null && targetWidth != null && targetWidth > 0.dp) {
+                if (targetWidthPx > 0f) {
                     Box(
                         modifier = Modifier
-                            .offset(x = targetOffset)
-                            .width(targetWidth)
-                            .height(2.dp)
-                            .clip(RoundedCornerShape(1.dp))
+                            .width(1.dp)
+                            .height(Dimens.spacing2)
+                            .graphicsLayer {
+                                val dpOnePx = with(density) { 1.dp.toPx() }.coerceAtLeast(1f)
+                                translationX = targetOffsetPx
+                                scaleX = targetWidthPx / dpOnePx
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                            }
                             .background(Color.White)
                     )
                 }
@@ -1871,41 +1871,37 @@ private fun P2pStreamPreferenceCard(
     modifier: Modifier = Modifier
 ) {
     val subtitle = when {
-        p2pEnabled -> "BitTorrent & magnet swarm sources active alongside direct URLs"
-        hasActiveDebrid -> "Swarm disabled · Direct HTTPS & Debrid-cached torrents only"
-        else -> "P2P disabled · Only direct HTTPS / HLS / DASH streams shown"
+        p2pEnabled -> "Streams torrents directly from peers (needs active seeds/Wi-Fi, or Debrid for instant speeds). Turn off for Direct servers only."
+        hasActiveDebrid -> "Peer swarm off — Direct HTTPS & Debrid-cached torrents only"
+        else -> "P2P off — Showing fast Direct HTTPS / HLS servers only"
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.04f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
-            .clickable { onToggle(!p2pEnabled) }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .clip(ShapeL)
+            .background(NetvioColors.SurfaceLow)
+            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeL)
+            .pluginsPressable(role = Role.Switch) { onToggle(!p2pEnabled) }
+            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)
         ) {
             Text(
                 text = "Allow P2P torrent streams",
-                style = TextStyle(
-                    color = Color.White,
-                    fontSize = 14.sp,
+                style = AppTypography.bodyMedium.copy(
+                    color = NetvioColors.TextWhite96,
                     fontWeight = FontWeight.Medium
                 )
             )
             Text(
                 text = subtitle,
-                style = TextStyle(
-                    color = PluginsGlassTokens.TextSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    fontWeight = FontWeight.Normal
+                style = AppTypography.bodySmall.copy(
+                    color = NetvioColors.TextWhite54
                 )
             )
         }

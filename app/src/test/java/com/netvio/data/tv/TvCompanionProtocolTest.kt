@@ -252,4 +252,69 @@ class TvCompanionProtocolTest {
             CastController.xmlEscape(raw)
         )
     }
+
+    @Test
+    fun parseQrPairUri_validUriWithOptionalName_succeeds() {
+        val uri = "euthopiar-tv://pair?host=192.168.1.42&port=47831&pin=123456&name=Living%20Room%20TV"
+        val parsed = TvPairUriParser.parse(uri)
+        assertEquals(
+            TvPairUriData(
+                host = "192.168.1.42",
+                port = 47831,
+                pin = "123456",
+                tvName = "Living Room TV"
+            ),
+            parsed
+        )
+    }
+
+    @Test
+    fun parseQrPairUri_defaultsPortWhenOmitted_andRejectsMalformedInputs() {
+        val minimal = TvPairUriParser.parse("euthopiar-tv://pair?host=10.0.0.15&pin=654321")
+        assertEquals(TvPairUriData(host = "10.0.0.15", port = 47831, pin = "654321", tvName = null), minimal)
+
+        assertNull(TvPairUriParser.parse(null))
+        assertNull(TvPairUriParser.parse("https://example.com/pair?host=10.0.0.15&pin=654321"))
+        assertNull(TvPairUriParser.parse("euthopiar-tv://other?host=10.0.0.15&pin=654321"))
+        assertNull(TvPairUriParser.parse("euthopiar-tv://pair?host=10.0.0.15&pin=12345"))
+        assertNull(TvPairUriParser.parse("euthopiar-tv://pair?pin=123456"))
+    }
+
+    @Test
+    fun udpAndInfoPackets_roundTripThroughJson() {
+        val probe = TvUdpProbePacket(nonce = "abc123")
+        val decodedProbe = json.decodeFromString<TvUdpProbePacket>(json.encodeToString(probe))
+        assertEquals(TvCompanionProtocol.UDP_DISCOVER_MAGIC, decodedProbe.magic)
+        assertEquals("abc123", decodedProbe.nonce)
+
+        val reply = TvUdpReplyPacket(
+            magic = TvCompanionProtocol.UDP_ANNOUNCE_MAGIC,
+            tvId = "tv-1",
+            tvName = "Studio TV",
+            port = 47831,
+            version = "0.6.0",
+            protocolVersion = TvCompanionProtocol.PROTOCOL_VERSION
+        )
+        val decodedReply = json.decodeFromString<TvUdpReplyPacket>(json.encodeToString(reply))
+        assertEquals(reply, decodedReply)
+
+        val info = TvInfoResponse(
+            ok = true,
+            tvId = "tv-1",
+            tvName = "Studio TV",
+            port = 47831,
+            appVersion = "0.6.0",
+            protocolVersion = TvCompanionProtocol.PROTOCOL_VERSION
+        )
+        assertEquals(info, json.decodeFromString<TvInfoResponse>(json.encodeToString(info)))
+    }
+
+    @Test
+    fun formatEpisodeTag_handlesNullZeroAndPositiveValues() {
+        assertEquals("S2 E4", TvCompanionProtocol.formatEpisodeTag(2, 4))
+        assertEquals("E12", TvCompanionProtocol.formatEpisodeTag(null, 12))
+        assertEquals("E12", TvCompanionProtocol.formatEpisodeTag(0, 12))
+        assertNull(TvCompanionProtocol.formatEpisodeTag(2, null))
+        assertNull(TvCompanionProtocol.formatEpisodeTag(2, 0))
+    }
 }

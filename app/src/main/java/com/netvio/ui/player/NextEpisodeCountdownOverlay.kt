@@ -1,10 +1,22 @@
 package com.netvio.ui.player
 
-import androidx.compose.animation.*
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -22,7 +34,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.HairlineWidth
+import com.netvio.ui.theme.LocalReduceMotion
 
 @Composable
 fun NextEpisodeCountdownOverlay(
@@ -33,17 +47,29 @@ fun NextEpisodeCountdownOverlay(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = LocalReduceMotion.current
+
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 2 },
-        exit = fadeOut(tween(250)) + slideOutVertically(tween(250)) { it / 2 },
+        enter = if (reduceMotion) {
+            fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
+        } else {
+            fadeIn(tween(PlayerTokens.ControlsShowDuration, easing = PlayerTokens.EaseOut)) +
+                slideInVertically(tween(PlayerTokens.ControlsShowDuration, easing = PlayerTokens.EaseOut)) { it / 3 }
+        },
+        exit = if (reduceMotion) {
+            fadeOut(tween(PlayerTokens.ReduceMotionFadeOutMs))
+        } else {
+            fadeOut(tween(PlayerTokens.ControlsHideDuration, easing = PlayerTokens.EaseIn)) +
+                slideOutVertically(tween(PlayerTokens.ControlsHideDuration, easing = PlayerTokens.EaseIn)) { it / 3 }
+        },
         modifier = modifier
     ) {
         Box(
             modifier = Modifier
                 .width(320.dp)
                 .videoOverlayGlass(PlayerTokens.RadiusMedium)
-                .padding(16.dp)
+                .padding(Dimens.spacing16)
         ) {
             Column {
                 Row(
@@ -54,7 +80,10 @@ fun NextEpisodeCountdownOverlay(
                     Text(
                         text = "Up next in ${countdownSeconds}s",
                         style = PlayerTokens.SheetSubtitle,
-                        color = Color.White.copy(alpha = 0.70f)
+                        color = NetvioColors.TextWhite72,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
 
                     Box(
@@ -69,21 +98,21 @@ fun NextEpisodeCountdownOverlay(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(24.dp)
+                                .size(Dimens.iconL)
                                 .videoOverlayGlass(CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Close,
                                 contentDescription = "Cancel",
-                                tint = Color.White.copy(alpha = 0.70f),
-                                modifier = Modifier.size(14.dp)
+                                tint = NetvioColors.TextWhite72,
+                                modifier = Modifier.size(Dimens.iconS)
                             )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing4))
 
                 Text(
                     text = nextEpisodeTitle,
@@ -93,17 +122,16 @@ fun NextEpisodeCountdownOverlay(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing16))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
-                    // Solid white primary pill with near-black label
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(40.dp)
+                            .height(Dimens.buttonHeight)
                             .clip(CircleShape)
                             .background(Color.White)
                             .playerPressable(
@@ -116,28 +144,30 @@ fun NextEpisodeCountdownOverlay(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = Dimens.spacing8)
                         ) {
                             Icon(
                                 imageVector = LucideIcons.Play,
                                 contentDescription = null,
                                 tint = PlayerTokens.LabelDark,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(Dimens.iconM)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(Dimens.spacing8))
                             Text(
                                 text = "Play now",
                                 color = PlayerTokens.LabelDark,
-                                style = AppTypography.labelMedium.copy(fontWeight = FontWeight.Medium)
+                                style = AppTypography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    // Glass cancel pill
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(40.dp)
+                            .height(Dimens.buttonHeight)
                             .videoOverlayGlass(CircleShape)
                             .playerPressable(
                                 role = Role.Button,
@@ -149,7 +179,9 @@ fun NextEpisodeCountdownOverlay(
                         Text(
                             text = "Cancel",
                             color = Color.White,
-                            style = AppTypography.labelMedium
+                            style = AppTypography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

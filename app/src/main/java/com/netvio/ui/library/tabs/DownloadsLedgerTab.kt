@@ -2,43 +2,34 @@ package com.netvio.ui.library.tabs
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import com.netvio.ui.icons.LucideIcons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,20 +43,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.netvio.download.DownloadItem
 import com.netvio.download.DownloadRepository
 import com.netvio.download.DownloadState
 import com.netvio.download.StorageStats
+import com.netvio.ui.icons.LucideIcons
 import com.netvio.ui.library.LibraryColors
 import com.netvio.ui.library.LibraryDimens
 import com.netvio.ui.library.LibraryTypography
@@ -75,16 +65,24 @@ import com.netvio.ui.library.components.LibraryHairlineDivider
 import com.netvio.ui.library.components.LibraryProgressBar
 import com.netvio.ui.library.components.SelectionIndicator
 import com.netvio.ui.library.sanitizeTitle
-import com.netvio.ui.theme.AppFontFamily
-import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.LocalNavigationLayout
 import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.LocalWindowDimensions
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.ShapeM
+import com.netvio.ui.theme.ShapeS
+import com.netvio.ui.theme.gpuStaggeredEntrance
 import com.netvio.ui.theme.pressable
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.LocalNavigationLayout
 import com.netvio.ui.theme.LocalWindowDimensions
 import com.netvio.ui.theme.rememberCenteredContentPadding
+import com.netvio.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
-import kotlinx.coroutines.delay
 import java.util.Locale
 
 @Composable
@@ -106,13 +104,14 @@ fun DownloadsLedgerTab(
 ) {
     val reduceMotion = LocalReduceMotion.current
     val expandedTvSeries = remember { mutableStateMapOf<String, Boolean>() }
+    val revealedKeys = remember { mutableSetOf<Any>() }
 
     val activeDownloads = remember(downloads) {
         downloads.filter {
             it.state == DownloadState.DOWNLOADING ||
-            it.state == DownloadState.QUEUED ||
-            it.state == DownloadState.PAUSED ||
-            it.state == DownloadState.FAILED
+                it.state == DownloadState.QUEUED ||
+                it.state == DownloadState.PAUSED ||
+                it.state == DownloadState.FAILED
         }
     }
 
@@ -156,7 +155,6 @@ fun DownloadsLedgerTab(
     val freeGb = (freeBytes / (1024.0 * 1024.0 * 1024.0)).toInt()
     val isStorageAlmostFull = hasReliableStorage && freeBytes in 0..(2L * 1024 * 1024 * 1024)
 
-    // Storage numeral count-up entrance animation (700ms ease-out)
     var hasAnimatedHero by remember { mutableStateOf(false) }
     val heroNumberAnim = remember { Animatable(if (reduceMotion) targetHeroNumber else 0f) }
 
@@ -168,8 +166,8 @@ fun DownloadsLedgerTab(
             heroNumberAnim.animateTo(
                 targetValue = targetHeroNumber,
                 animationSpec = tween(
-                    durationMillis = 260,
-                    easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+                    durationMillis = Motion.DurationEnter,
+                    easing = Motion.EaseOutQuint
                 )
             )
         } else {
@@ -181,431 +179,418 @@ fun DownloadsLedgerTab(
         readyDownloads.filter { !it.isTvSeries && !it.mediaType.equals("tv", ignoreCase = true) }
     }
 
-        val readyMovieGroups = remember(readyMovies) {
-            readyMovies
-                .groupBy { it.mediaId.ifBlank { it.title.substringBefore(": ") } }
-                .map { (mediaId, dls) ->
-                    val first = dls.first()
-                    val titlePart = if (first.title.contains(": ")) first.title.substringBefore(": ") else first.title
-                    val poster = dls.firstNotNullOfOrNull { it.posterUrl } ?: dls.firstNotNullOfOrNull { it.backdropUrl }
-                    val totalBytes = dls.sumOf { it.bytesDownloaded.coerceAtLeast(it.totalBytes) }
-                    MovieGroup(
-                        mediaId = mediaId,
-                        movieTitle = sanitizeTitle(titlePart),
-                        posterUrl = poster,
-                        downloads = dls,
-                        totalBytes = totalBytes,
-                        provider = first.provider
-                    )
-                }
-        }
-        val readyTvGroups = remember(readyDownloads) {
-            readyDownloads
-                .filter { it.isTvSeries || it.mediaType.equals("tv", ignoreCase = true) }
-                .groupBy { it.mediaId.ifBlank { it.title.substringBefore(": ") } }
-                .map { (mediaId, eps) ->
-                    val first = eps.first()
-                    val seriesTitle = sanitizeTitle(if (first.title.contains(": ")) first.title.substringBefore(": ") else first.title)
-                    val poster = eps.firstNotNullOfOrNull { it.posterUrl } ?: eps.firstNotNullOfOrNull { it.backdropUrl }
-                    val sortedEps = eps.sortedWith(compareBy({ it.seasonNumber ?: 1 }, { it.episodeNumber ?: 1 }))
-                    val totalBytes = eps.sumOf { it.bytesDownloaded.coerceAtLeast(it.totalBytes) }
-                    TvGroup(
-                        mediaId = mediaId,
-                        seriesTitle = seriesTitle,
-                        posterUrl = poster,
-                        episodes = sortedEps,
-                        totalBytes = totalBytes,
-                        provider = first.provider
-                    )
-                }
-        }
+    val readyMovieGroups = remember(readyMovies) {
+        readyMovies
+            .groupBy { it.mediaId.ifBlank { it.title.substringBefore(": ") } }
+            .map { (mediaId, dls) ->
+                val first = dls.first()
+                val titlePart = if (first.title.contains(": ")) first.title.substringBefore(": ") else first.title
+                val poster = dls.firstNotNullOfOrNull { it.posterUrl } ?: dls.firstNotNullOfOrNull { it.backdropUrl }
+                val totalBytes = dls.sumOf { it.bytesDownloaded.coerceAtLeast(it.totalBytes) }
+                MovieGroup(
+                    mediaId = mediaId,
+                    movieTitle = sanitizeTitle(titlePart),
+                    posterUrl = poster,
+                    downloads = dls,
+                    totalBytes = totalBytes,
+                    provider = first.provider
+                )
+            }
+    }
+    val readyTvGroups = remember(readyDownloads) {
+        readyDownloads
+            .filter { it.isTvSeries || it.mediaType.equals("tv", ignoreCase = true) }
+            .groupBy { it.mediaId.ifBlank { it.title.substringBefore(": ") } }
+            .map { (mediaId, eps) ->
+                val first = eps.first()
+                val seriesTitle = sanitizeTitle(if (first.title.contains(": ")) first.title.substringBefore(": ") else first.title)
+                val poster = eps.firstNotNullOfOrNull { it.posterUrl } ?: eps.firstNotNullOfOrNull { it.backdropUrl }
+                val sortedEps = eps.sortedWith(compareBy({ it.seasonNumber ?: 1 }, { it.episodeNumber ?: 1 }))
+                val totalBytes = eps.sumOf { it.bytesDownloaded.coerceAtLeast(it.totalBytes) }
+                TvGroup(
+                    mediaId = mediaId,
+                    seriesTitle = seriesTitle,
+                    posterUrl = poster,
+                    episodes = sortedEps,
+                    totalBytes = totalBytes,
+                    provider = first.provider
+                )
+            }
+    }
 
-        val windowDimensions = LocalWindowDimensions.current
-        val navLayout = LocalNavigationLayout.current
-        LazyColumn(
-            state = listState,
-            contentPadding = rememberCenteredContentPadding(
-                maxContentWidth = Dimens.maxWideContentWidth,
-                baseStart = (windowDimensions.horizontalMargin - 16.dp).coerceAtLeast(0.dp),
-                baseEnd = (windowDimensions.horizontalMargin - 16.dp).coerceAtLeast(0.dp),
-                bottom = navLayout.recommendedBottomContentPadding
-            ),
-            modifier = modifier.fillMaxSize()
-        ) {
-            // 1. Storage Hero Section
-            item(key = "storage_hero") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 18.dp)
-                ) {
+    val windowDimensions = LocalWindowDimensions.current
+    val navLayout = LocalNavigationLayout.current
+    LazyColumn(
+        state = listState,
+        contentPadding = rememberCenteredContentPadding(
+            maxContentWidth = Dimens.maxWideContentWidth,
+            baseStart = (windowDimensions.horizontalMargin - Dimens.spacing16).coerceAtLeast(0.dp),
+            baseEnd = (windowDimensions.horizontalMargin - Dimens.spacing16).coerceAtLeast(0.dp),
+            bottom = navLayout.recommendedBottomContentPadding
+        ),
+        modifier = modifier.fillMaxSize()
+    ) {
+        // 1. Storage Hero Section
+        item(key = "storage_hero") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing16)
+            ) {
+                Text(
+                    text = "On this device",
+                    style = LibraryTypography.sectionLabel11
+                )
+
+                Spacer(modifier = Modifier.height(Dimens.spacing4))
+
+                val displayedNum = if (storageStats == null && totalAppBytes == 0L) {
+                    "—"
+                } else if (isUnderOneGb) {
+                    heroNumberAnim.value.toInt().toString()
+                } else {
+                    String.format(Locale.US, "%.1f", heroNumberAnim.value)
+                }
+
+                Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        text = "ON THIS DEVICE",
-                        style = LibraryTypography.sectionLabel11
+                        text = displayedNum,
+                        style = LibraryTypography.storageHeroNumeral64.tabularNumbers()
                     )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    // 64sp medium numeral + 18sp "GB" 50% white on baseline
-                    val displayedNum = if (isUnderOneGb) {
-                        heroNumberAnim.value.toInt().toString()
-                    } else {
-                        String.format(Locale.US, "%.1f", heroNumberAnim.value)
-                    }
-
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = displayedNum,
-                            style = LibraryTypography.storageHeroNumeral64.copy(fontFeatureSettings = "tnum")
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
+                    if (storageStats != null || totalAppBytes > 0L) {
+                        Spacer(modifier = Modifier.width(Dimens.spacing8))
                         Text(
                             text = heroUnit,
                             style = LibraryTypography.storageHeroUnit18,
-                            modifier = Modifier.padding(bottom = 8.dp)
+                            modifier = Modifier.padding(bottom = Dimens.spacing8)
                         )
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing12))
 
-                    // Dual-Tone Storage Meter: completed downloads (white) vs active in-progress (crimson)
-                    val animDownloaded by animateFloatAsState(
-                        targetValue = downloadedFraction.coerceIn(0f, 1f),
-                        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 300, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
-                        label = "animDownloaded"
-                    )
-                    val animInProgress by animateFloatAsState(
-                        targetValue = inProgressFraction.coerceIn(0f, 1f),
-                        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 300, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
-                        label = "animInProgress"
-                    )
+                // Dual-Tone Storage Meter rendered strictly on GPU layers (no layout Dp relayout)
+                val animDownloaded by animateFloatAsState(
+                    targetValue = downloadedFraction.coerceIn(0f, 1f),
+                    animationSpec = if (reduceMotion) snap() else tween(Motion.DurationEnter, easing = Motion.EaseOutQuint),
+                    label = "animDownloaded"
+                )
+                val animInProgress by animateFloatAsState(
+                    targetValue = inProgressFraction.coerceIn(0f, 1f),
+                    animationSpec = if (reduceMotion) snap() else tween(Motion.DurationEnter, easing = Motion.EaseOutQuint),
+                    label = "animInProgress"
+                )
 
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(LibraryDimens.progressBarHeight)
-                            .clip(CircleShape)
-                            .background(LibraryColors.ProgressTrack)
-                    ) {
-                        val totalWidth = maxWidth
-                        val rawReadyWidth = if (animDownloaded > 0f) (totalWidth * animDownloaded).coerceAtLeast(2.dp) else 0.dp
-                        val rawInProgressWidth = if (animInProgress > 0f) (totalWidth * animInProgress).coerceAtLeast(2.dp) else 0.dp
-                        val hasBoth = rawReadyWidth > 0.dp && rawInProgressWidth > 0.dp
-                        val maxUsableWidth = (totalWidth - (if (hasBoth) 2.dp else 0.dp)).coerceAtLeast(0.dp)
-                        val readyWidth = rawReadyWidth.coerceAtMost(maxUsableWidth)
-                        val inProgressWidth = rawInProgressWidth.coerceAtMost((maxUsableWidth - readyWidth).coerceAtLeast(0.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(LibraryDimens.progressBarHeight)
+                        .clip(CircleShape)
+                        .background(LibraryColors.ProgressTrack)
+                ) {
+                    val readyScale = animDownloaded.coerceIn(0f, 1f)
+                    val totalScale = (readyScale + animInProgress.coerceIn(0f, 1f)).coerceIn(0f, 1f)
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (readyWidth > 0.dp) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(readyWidth)
-                                        .height(LibraryDimens.progressBarHeight)
-                                        .clip(CircleShape)
-                                        .background(LibraryColors.ProgressFill)
-                                )
-                            }
-                            if (inProgressWidth > 0.dp) {
-                                if (readyWidth > 0.dp) {
-                                    Spacer(modifier = Modifier.width(2.dp))
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .width(inProgressWidth)
-                                        .height(LibraryDimens.progressBarHeight)
-                                        .clip(CircleShape)
-                                        .background(LibraryColors.Crimson)
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Subtitle lines: left "{X} titles ready · {Y} downloading", right "{Z} GB free"
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val readyCountText = "${readyDownloads.size} title${if (readyDownloads.size != 1) "s" else ""} ready"
-                        val leftLabel = if (activeDownloads.isNotEmpty()) {
-                            "$readyCountText \u00B7 ${activeDownloads.size} downloading"
-                        } else {
-                            readyCountText
-                        }
-                        Text(
-                            text = leftLabel,
-                            style = LibraryTypography.metadata11
-                        )
-
-                        if (hasReliableStorage) {
-                            Text(
-                                text = "$freeGb GB free",
-                                style = LibraryTypography.metadata11
-                            )
-                        }
-                    }
-
-                    // Calm glass storage warning if almost full
-                    if (isStorageAlmostFull) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(
+                    if (totalScale > readyScale) {
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.07f))
-                                .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Info,
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.70f),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Your device is almost full. Manage downloads to free up space.",
-                                style = LibraryTypography.metadata11,
-                                color = Color.White.copy(alpha = 0.85f)
-                            )
-                        }
+                                .fillMaxHeight()
+                                .graphicsLayer {
+                                    scaleX = totalScale
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                }
+                                .clip(CircleShape)
+                                .background(LibraryColors.Crimson)
+                        )
                     }
-                }
-            }
-
-            // 2. Downloading Section (only if any active/downloading/paused/failed)
-            if (activeDownloads.isNotEmpty()) {
-                item(key = "section_downloading_header") {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        LibraryHairlineDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                        Text(
-                            text = "DOWNLOADING",
-                            style = LibraryTypography.sectionLabel11,
-                            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
+                    if (readyScale > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight()
+                                .graphicsLayer {
+                                    scaleX = readyScale
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                }
+                                .clip(CircleShape)
+                                .background(LibraryColors.ProgressFill)
                         )
                     }
                 }
 
-                itemsIndexed(
-                    items = activeDownloads,
-                    key = { _, item -> "active_${item.id}" }
-                ) { index, item ->
-                    StaggeredDownloadingRow(
-                        index = index,
-                        item = item,
-                        isSelectionMode = isSelectionMode,
-                        isSelected = item.id in selectedIds,
-                        onToggleSelect = { onToggleSelect(item.id) },
-                        onLongClick = { onStartSelect(item.id) },
-                        onRowClick = {
-                            if (isSelectionMode) {
-                                onToggleSelect(item.id)
-                            } else {
-                                onMediaClick?.invoke(item.mediaId, item.isTvSeries, item.provider)
-                            }
-                        },
-                        onTogglePauseResume = {
-                            if (item.state == DownloadState.PAUSED || item.state == DownloadState.FAILED) {
-                                onResumeDownload(item.id)
-                            } else {
-                                onPauseDownload(item.id)
-                            }
-                        },
-                        hazeState = hazeState
-                    )
-                }
-            }
+                Spacer(modifier = Modifier.height(Dimens.spacing8))
 
-            // 3. Ready to watch section
-            item(key = "section_ready_to_watch_header") {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    LibraryHairlineDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val readyCountText = "${readyDownloads.size} title${if (readyDownloads.size != 1) "s" else ""} ready"
+                    val leftLabel = if (activeDownloads.isNotEmpty()) {
+                        "$readyCountText \u00B7 ${activeDownloads.size} downloading"
+                    } else {
+                        readyCountText
+                    }
                     Text(
-                        text = "READY TO WATCH",
-                        style = LibraryTypography.sectionLabel11,
-                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
+                        text = leftLabel,
+                        style = LibraryTypography.metadata11.tabularNumbers(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
-                }
-            }
 
-            if (readyDownloads.isEmpty()) {
-                item(key = "ready_empty_state") {
-                    Column(
+                    if (hasReliableStorage) {
+                        Spacer(modifier = Modifier.width(Dimens.spacing8))
+                        Text(
+                            text = "$freeGb GB free",
+                            style = LibraryTypography.metadata11.tabularNumbers(),
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                // Calm glass storage warning if almost full
+                if (isStorageAlmostFull) {
+                    Spacer(modifier = Modifier.height(Dimens.spacing12))
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 44.dp, horizontal = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .clip(ShapeM)
+                            .background(NetvioColors.SurfaceSubtle)
+                            .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, ShapeM)
+                            .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing8),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        LibraryGlassIconTile(
-                            icon = Icons.Outlined.Download,
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
                             contentDescription = null,
-                            size = 48.dp,
-                            radius = 16.dp,
-                            iconSize = 24.dp,
+                            tint = NetvioColors.TextWhite72,
+                            modifier = Modifier.size(Dimens.iconS)
+                        )
+                        Spacer(modifier = Modifier.width(Dimens.spacing8))
+                        Text(
+                            text = "Your device is almost full. Manage downloads to free up space.",
+                            style = LibraryTypography.metadata11,
+                            color = NetvioColors.TextWhite88,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. Downloading Section
+        if (activeDownloads.isNotEmpty()) {
+            item(key = "section_downloading_header") {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    LibraryHairlineDivider(modifier = Modifier.padding(horizontal = Dimens.spacing16))
+                    Text(
+                        text = "Downloading",
+                        style = LibraryTypography.sectionLabel11,
+                        modifier = Modifier.padding(
+                            start = Dimens.spacing16,
+                            top = Dimens.spacing16,
+                            bottom = Dimens.spacing8
+                        )
+                    )
+                }
+            }
+
+            itemsIndexed(
+                items = activeDownloads,
+                key = { _, item -> "active_${item.id}" }
+            ) { index, item ->
+                StaggeredDownloadingRow(
+                    index = index,
+                    item = item,
+                    isSelectionMode = isSelectionMode,
+                    isSelected = item.id in selectedIds,
+                    revealedKeys = revealedKeys,
+                    onLongClick = { onStartSelect(item.id) },
+                    onRowClick = {
+                        if (isSelectionMode) {
+                            onToggleSelect(item.id)
+                        } else {
+                            onMediaClick?.invoke(item.mediaId, item.isTvSeries, item.provider)
+                        }
+                    },
+                    onTogglePauseResume = {
+                        if (item.state == DownloadState.PAUSED || item.state == DownloadState.FAILED) {
+                            onResumeDownload(item.id)
+                        } else {
+                            onPauseDownload(item.id)
+                        }
+                    },
+                    hazeState = hazeState
+                )
+            }
+        }
+
+        // 3. Ready to watch section
+        item(key = "section_ready_to_watch_header") {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                LibraryHairlineDivider(modifier = Modifier.padding(horizontal = Dimens.spacing16))
+                Text(
+                    text = "Ready to watch",
+                    style = LibraryTypography.sectionLabel11,
+                    modifier = Modifier.padding(
+                        start = Dimens.spacing16,
+                        top = Dimens.spacing16,
+                        bottom = Dimens.spacing8
+                    )
+                )
+            }
+        }
+
+        if (readyDownloads.isEmpty()) {
+            item(key = "ready_empty_state") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = Dimens.spacing48, horizontal = Dimens.spacing24),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    LibraryGlassIconTile(
+                        icon = Icons.Outlined.Download,
+                        contentDescription = null,
+                        size = Dimens.spacing48,
+                        radius = 16.dp,
+                        iconSize = Dimens.iconL,
+                        hazeState = hazeState
+                    )
+
+                    Spacer(modifier = Modifier.height(Dimens.spacing16))
+
+                    Text(
+                        text = "Nothing downloaded yet",
+                        style = LibraryTypography.title15,
+                        color = LibraryColors.TextWhite
+                    )
+
+                    Spacer(modifier = Modifier.height(Dimens.spacing8))
+
+                    Text(
+                        text = "Downloaded titles appear here for offline viewing.",
+                        style = LibraryTypography.metadata11,
+                        color = NetvioColors.TextWhite54,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = Dimens.spacing20)
+                    )
+
+                    if (onExploreClick != null) {
+                        Spacer(modifier = Modifier.height(Dimens.spacing20))
+                        LibraryGlassPill(
+                            text = "Browse titles",
+                            onClick = onExploreClick,
                             hazeState = hazeState
                         )
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        Text(
-                            text = "Nothing downloaded yet",
-                            style = LibraryTypography.title15,
-                            color = LibraryColors.TextWhite
-                        )
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Text(
-                            text = "Saved titles show up here for offline viewing.",
-                            style = LibraryTypography.metadata11,
-                            color = LibraryColors.TextMuted55,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 20.dp)
-                        )
-
-                        if (onExploreClick != null) {
-                            Spacer(modifier = Modifier.height(20.dp))
-                            LibraryGlassPill(
-                                text = "Browse titles",
-                                onClick = onExploreClick,
-                                hazeState = hazeState
-                            )
-                        }
                     }
                 }
-            } else {
-                if (readyMovieGroups.isNotEmpty()) {
-                    readyMovieGroups.forEach { group ->
-                        item(key = "movie_group_${group.mediaId}") {
-                            MovieHeaderRow(
-                                group = group,
-                                isSelectionMode = isSelectionMode,
-                                allSelected = group.downloads.all { it.id in selectedIds },
-                                onToggleGroupSelect = {
-                                    val allSel = group.downloads.all { it.id in selectedIds }
-                                    group.downloads.forEach { dl ->
-                                        if (allSel) {
-                                            if (dl.id in selectedIds) onToggleSelect(dl.id)
-                                        } else {
-                                            if (dl.id !in selectedIds) onToggleSelect(dl.id)
-                                        }
+            }
+        } else {
+            if (readyMovieGroups.isNotEmpty()) {
+                readyMovieGroups.forEach { group ->
+                    item(key = "movie_group_${group.mediaId}") {
+                        MovieHeaderRow(
+                            group = group,
+                            isSelectionMode = isSelectionMode,
+                            allSelected = group.downloads.all { it.id in selectedIds },
+                            onToggleGroupSelect = {
+                                val allSel = group.downloads.all { it.id in selectedIds }
+                                group.downloads.forEach { dl ->
+                                    if (allSel) {
+                                        if (dl.id in selectedIds) onToggleSelect(dl.id)
+                                    } else {
+                                        if (dl.id !in selectedIds) onToggleSelect(dl.id)
                                     }
-                                },
-                                onMovieClick = {
-                                    onMediaClick?.invoke(group.mediaId, false, group.provider)
                                 }
-                            )
-                        }
+                            },
+                            onMovieClick = {
+                                onMediaClick?.invoke(group.mediaId, false, group.provider)
+                            }
+                        )
+                    }
 
-                        itemsIndexed(
-                            items = group.downloads,
-                            key = { _, dl -> "movie_dl_${dl.id}" }
-                        ) { dlIndex, dl ->
-                            NestedMovieDownloadRow(
-                                index = dlIndex,
-                                item = dl,
-                                isSelectionMode = isSelectionMode,
-                                isSelected = dl.id in selectedIds,
-                                onToggleSelect = { onToggleSelect(dl.id) },
-                                onLongClick = { onStartSelect(dl.id) },
-                                onPlay = { onPlayDownload(dl) }
-                            )
-                        }
+                    itemsIndexed(
+                        items = group.downloads,
+                        key = { _, dl -> "movie_dl_${dl.id}" }
+                    ) { _, dl ->
+                        NestedMovieDownloadRow(
+                            item = dl,
+                            isSelectionMode = isSelectionMode,
+                            isSelected = dl.id in selectedIds,
+                            onToggleSelect = { onToggleSelect(dl.id) },
+                            onLongClick = { onStartSelect(dl.id) },
+                            onPlay = { onPlayDownload(dl) }
+                        )
                     }
                 }
+            }
 
-                if (readyTvGroups.isNotEmpty()) {
-                    readyTvGroups.forEach { group ->
-                        val isExpanded = expandedTvSeries[group.mediaId] ?: true
-                        item(key = "tv_series_group_${group.mediaId}") {
-                            TvSeriesHeaderRow(
-                                group = group,
-                                isSelectionMode = isSelectionMode,
-                                allSelected = group.episodes.all { it.id in selectedIds },
-                                isExpanded = isExpanded,
-                                onToggleGroupSelect = {
-                                    val allSel = group.episodes.all { it.id in selectedIds }
-                                    group.episodes.forEach { ep ->
-                                        if (allSel) {
-                                            if (ep.id in selectedIds) onToggleSelect(ep.id)
-                                        } else {
-                                            if (ep.id !in selectedIds) onToggleSelect(ep.id)
-                                        }
+            if (readyTvGroups.isNotEmpty()) {
+                readyTvGroups.forEach { group ->
+                    val isExpanded = expandedTvSeries[group.mediaId] ?: true
+                    item(key = "tv_series_group_${group.mediaId}") {
+                        TvSeriesHeaderRow(
+                            group = group,
+                            isSelectionMode = isSelectionMode,
+                            allSelected = group.episodes.all { it.id in selectedIds },
+                            isExpanded = isExpanded,
+                            onToggleGroupSelect = {
+                                val allSel = group.episodes.all { it.id in selectedIds }
+                                group.episodes.forEach { ep ->
+                                    if (allSel) {
+                                        if (ep.id in selectedIds) onToggleSelect(ep.id)
+                                    } else {
+                                        if (ep.id !in selectedIds) onToggleSelect(ep.id)
                                     }
-                                },
-                                onToggleExpand = {
-                                    expandedTvSeries[group.mediaId] = !isExpanded
-                                },
-                                onSeriesDetailsClick = if (onMediaClick != null) {
-                                    { onMediaClick.invoke(group.mediaId, true, group.provider) }
-                                } else null
-                            )
-                        }
+                                }
+                            },
+                            onToggleExpand = {
+                                expandedTvSeries[group.mediaId] = !isExpanded
+                            },
+                            onSeriesDetailsClick = if (onMediaClick != null) {
+                                { onMediaClick.invoke(group.mediaId, true, group.provider) }
+                            } else null
+                        )
+                    }
 
-                        if (isExpanded) {
-                            itemsIndexed(
-                                items = group.episodes,
-                                key = { _, ep -> "tv_ep_${ep.id}" }
-                            ) { epIndex, ep ->
-                                NestedEpisodeRow(
-                                    index = epIndex,
-                                    item = ep,
-                                    isSelectionMode = isSelectionMode,
-                                    isSelected = ep.id in selectedIds,
-                                    onToggleSelect = { onToggleSelect(ep.id) },
-                                    onLongClick = { onStartSelect(ep.id) },
-                                    onPlay = { onPlayDownload(ep) }
-                                )
-                            }
+                    if (isExpanded) {
+                        itemsIndexed(
+                            items = group.episodes,
+                            key = { _, ep -> "tv_ep_${ep.id}" }
+                        ) { _, ep ->
+                            NestedEpisodeRow(
+                                item = ep,
+                                isSelectionMode = isSelectionMode,
+                                isSelected = ep.id in selectedIds,
+                                onToggleSelect = { onToggleSelect(ep.id) },
+                                onLongClick = { onStartSelect(ep.id) },
+                                onPlay = { onPlayDownload(ep) }
+                            )
                         }
                     }
                 }
             }
         }
     }
+}
 
-/**
- * Clean Downloading Row:
- * - Hairlines before and after
- * - Poster 40x56dp (10dp radius, 0.5px hairline border)
- * - Title 15sp Medium white
- * - Status 11sp muted 55% white (NO CRIMSON)
- * - 2px thin white progress bar
- * - Single glass pill action on right ("Pause" / "Resume" / "Retry")
- */
 @Composable
 private fun StaggeredDownloadingRow(
     index: Int,
     item: DownloadItem,
     isSelectionMode: Boolean,
     isSelected: Boolean,
-    onToggleSelect: () -> Unit,
+    revealedKeys: MutableSet<Any>,
     onLongClick: () -> Unit,
     onRowClick: () -> Unit,
     onTogglePauseResume: () -> Unit,
     hazeState: HazeState? = null
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val animProgress = remember { Animatable(if (reduceMotion) 1f else 0f) }
-
-    LaunchedEffect(Unit) {
-        if (!reduceMotion && index < 6) {
-            delay(index * 16L)
-            animProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 260, easing = LinearOutSlowInEasing)
-            )
-        } else {
-            animProgress.snapTo(1f)
-        }
-    }
-
     val actionLabel = when (item.state) {
         DownloadState.PAUSED -> "Resume"
         DownloadState.FAILED -> "Retry"
@@ -622,7 +607,7 @@ private fun StaggeredDownloadingRow(
                 val totalStr = if (item.totalBytes > 0L) " / ${DownloadRepository.formatBytes(item.totalBytes)}" else ""
                 " · $dlStr$totalStr"
             } else ""
-            "Downloading · $pct%$sizePart · $quality$speedPart"
+            "$pct%$sizePart · $quality$speedPart"
         }
         DownloadState.QUEUED -> {
             val pct = item.progressPercentage.toInt()
@@ -640,7 +625,7 @@ private fun StaggeredDownloadingRow(
         }
         DownloadState.FAILED -> {
             val reason = item.failureReason?.takeIf { it.isNotBlank() }
-            if (reason != null) "Failed: $reason" else "Failed · Tap Retry"
+            if (reason != null) "Failed: $reason" else "Failed"
         }
         else -> "Ready"
     }
@@ -648,45 +633,45 @@ private fun StaggeredDownloadingRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                alpha = animProgress.value
-                translationY = (1f - animProgress.value) * 12.dp.value
-            }
+            .gpuStaggeredEntrance(
+                key = "dl_active_${item.id}",
+                index = index,
+                revealedKeys = revealedKeys
+            )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing8),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .pressable(
-                        scaleDown = 0.96f,
+                        scaleDown = NetvioMotionTokens.PressScaleLarge,
                         onClick = onRowClick,
                         onLongClick = onLongClick
                     )
-                    .padding(vertical = 4.dp),
+                    .padding(vertical = Dimens.spacing4),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AnimatedVisibility(
                     visible = isSelectionMode,
-                    enter = fadeIn(tween(150)),
-                    exit = fadeOut(tween(150))
+                    enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(Motion.DurationExit)),
+                    exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationExit))
                 ) {
                     Row {
                         SelectionIndicator(isSelected = isSelected)
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(Dimens.spacing12))
                     }
                 }
 
-                // Poster thumbnail 40x56dp, 10dp radius, 0.5px hairline border
                 Box(
                     modifier = Modifier
                         .size(width = 40.dp, height = 56.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, RoundedCornerShape(10.dp))
+                        .clip(ShapeS)
+                        .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, ShapeS)
                         .background(LibraryColors.Surface)
                 ) {
                     val posterUrl = item.posterUrl ?: item.backdropUrl
@@ -700,9 +685,8 @@ private fun StaggeredDownloadingRow(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(14.dp))
+                Spacer(modifier = Modifier.width(Dimens.spacing12))
 
-                // Middle: Title, status, and 2px progress bar
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.Center
@@ -714,16 +698,16 @@ private fun StaggeredDownloadingRow(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing4))
 
                     Text(
                         text = statusText,
-                        style = LibraryTypography.metadata11,
+                        style = LibraryTypography.metadata11.tabularNumbers(),
                         maxLines = if (item.state == DownloadState.FAILED) 2 else 1,
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing8))
 
                     LibraryProgressBar(
                         progress = (item.progressPercentage / 100f).coerceIn(0f, 1f),
@@ -732,23 +716,17 @@ private fun StaggeredDownloadingRow(
                 }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
 
-            // Single glass pill action sibling on right with guaranteed minimum touch area
-            Box(
-                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                LibraryGlassPill(
-                    text = actionLabel,
-                    onClick = onTogglePauseResume,
-                    hazeState = hazeState
-                )
-            }
+            LibraryGlassPill(
+                text = actionLabel,
+                onClick = onTogglePauseResume,
+                hazeState = hazeState
+            )
         }
 
         LibraryHairlineDivider(
-            modifier = Modifier.padding(start = 70.dp, end = 16.dp)
+            modifier = Modifier.padding(start = 68.dp, end = Dimens.spacing16)
         )
     }
 }
@@ -781,6 +759,7 @@ private fun TvSeriesHeaderRow(
     onToggleExpand: () -> Unit,
     onSeriesDetailsClick: (() -> Unit)? = null
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val totalGb = group.totalBytes / (1024.0 * 1024.0 * 1024.0)
     val totalSizeText = if (totalGb < 1.0) {
         val mb = (group.totalBytes / (1024 * 1024)).coerceAtLeast(1)
@@ -791,7 +770,7 @@ private fun TvSeriesHeaderRow(
 
     val chevronRotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 450f),
+        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringSnappy,
         label = "chevronRotation"
     )
 
@@ -800,26 +779,25 @@ private fun TvSeriesHeaderRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .pressable(
-                    scaleDown = 0.96f,
+                    scaleDown = NetvioMotionTokens.PressScaleLarge,
                     role = Role.Button,
                     onClick = {
                         if (isSelectionMode) onToggleGroupSelect() else onToggleExpand()
                     }
                 )
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (isSelectionMode) {
                 SelectionIndicator(isSelected = allSelected)
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(Dimens.spacing12))
             }
 
-            // Series 40x56dp Poster (10dp radius, hairline border)
             Box(
                 modifier = Modifier
                     .size(width = 40.dp, height = 56.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, RoundedCornerShape(10.dp))
+                    .clip(ShapeS)
+                    .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, ShapeS)
                     .background(LibraryColors.Surface)
             ) {
                 if (!group.posterUrl.isNullOrBlank()) {
@@ -832,7 +810,7 @@ private fun TvSeriesHeaderRow(
                 }
             }
 
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -841,23 +819,26 @@ private fun TvSeriesHeaderRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing4))
                 val epCountText = "${group.episodes.size} episode${if (group.episodes.size != 1) "s" else ""}"
                 Text(
-                    text = "$epCountText · Total $totalSizeText",
-                    style = LibraryTypography.metadata11
+                    text = "$epCountText · $totalSizeText",
+                    style = LibraryTypography.metadata11.tabularNumbers(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing8))
 
-            // Right side: Online details shortcut (if available) + Accordion chevron
             if (!isSelectionMode && onSeriesDetailsClick != null) {
                 Box(
                     modifier = Modifier
-                        .sizeIn(minWidth = 36.dp, minHeight = 36.dp)
-                        .clickable(
+                        .size(Dimens.minTouchTarget)
+                        .pressable(
+                            scaleDown = NetvioMotionTokens.PressScaleCompact,
                             role = Role.Button,
+                            onClickLabel = "View series details",
                             onClick = onSeriesDetailsClick
                         ),
                     contentAlignment = Alignment.Center
@@ -865,32 +846,30 @@ private fun TvSeriesHeaderRow(
                     Icon(
                         imageVector = Icons.Outlined.OpenInNew,
                         contentDescription = "View series details",
-                        tint = Color.White.copy(alpha = 0.55f),
-                        modifier = Modifier.size(17.dp)
+                        tint = NetvioColors.TextWhite54,
+                        modifier = Modifier.size(Dimens.iconM)
                     )
                 }
-                Spacer(modifier = Modifier.width(4.dp))
             }
 
             Icon(
-                imageVector = Icons.Default.KeyboardArrowDown,
+                imageVector = Icons.Outlined.KeyboardArrowDown,
                 contentDescription = if (isExpanded) "Collapse episodes" else "Expand episodes",
-                tint = Color.White.copy(alpha = 0.65f),
+                tint = NetvioColors.TextWhite72,
                 modifier = Modifier
-                    .size(22.dp)
+                    .size(Dimens.iconL)
                     .graphicsLayer { rotationZ = chevronRotation }
             )
         }
 
         LibraryHairlineDivider(
-            modifier = Modifier.padding(start = 70.dp, end = 16.dp)
+            modifier = Modifier.padding(start = 68.dp, end = Dimens.spacing16)
         )
     }
 }
 
 @Composable
 private fun NestedEpisodeRow(
-    index: Int,
     item: DownloadItem,
     isSelectionMode: Boolean,
     isSelected: Boolean,
@@ -898,6 +877,7 @@ private fun NestedEpisodeRow(
     onLongClick: () -> Unit,
     onPlay: () -> Unit
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val cleanEpisodeTitle = remember(item) {
         val s = item.seasonNumber ?: 1
         val e = item.episodeNumber ?: 1
@@ -924,39 +904,40 @@ private fun NestedEpisodeRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .pressable(
-                    scaleDown = 0.96f,
+                    scaleDown = NetvioMotionTokens.PressScaleLarge,
                     onClick = {
                         if (isSelectionMode) onToggleSelect() else onPlay()
                     },
                     onLongClick = onLongClick
                 )
-                .padding(start = 36.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = Dimens.spacing32, end = Dimens.spacing16, top = Dimens.spacing8, bottom = Dimens.spacing8),
             verticalAlignment = Alignment.CenterVertically
         ) {
             AnimatedVisibility(
                 visible = isSelectionMode,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(150))
+                enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(Motion.DurationExit)),
+                exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationExit))
             ) {
                 Row {
                     SelectionIndicator(isSelected = isSelected)
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(Dimens.spacing8))
                 }
             }
 
-            // 32dp solid white play circle with guaranteed >=48dp touch target
             Box(
                 modifier = Modifier
-                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                    .clickable(
+                    .size(Dimens.minTouchTarget)
+                    .pressable(
+                        scaleDown = NetvioMotionTokens.PressScaleCompact,
                         role = Role.Button,
+                        onClickLabel = "Play",
                         onClick = onPlay
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(Dimens.spacing32)
                         .clip(CircleShape)
                         .background(Color.White),
                     contentAlignment = Alignment.Center
@@ -964,40 +945,43 @@ private fun NestedEpisodeRow(
                     Icon(
                         imageVector = LucideIcons.Play,
                         contentDescription = "Play",
-                        tint = Color(0xFF0B0B0F),
-                        modifier = Modifier.size(18.dp)
+                        tint = NetvioColors.TextDark,
+                        modifier = Modifier.size(Dimens.iconM)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = cleanEpisodeTitle,
-                    style = LibraryTypography.title14,
+                    style = LibraryTypography.title14.tabularNumbers(),
                     color = LibraryColors.TextWhite,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing2))
                 val quality = item.qualityLabel.substringBefore(" ").ifBlank { "1080p" }
                 Text(
-                    text = "$quality · Ready offline",
-                    style = LibraryTypography.metadata11
+                    text = "$quality · Offline",
+                    style = LibraryTypography.metadata11.tabularNumbers(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
 
             Text(
                 text = sizeText,
-                style = LibraryTypography.metadata11
+                style = LibraryTypography.metadata11.tabularNumbers(),
+                maxLines = 1
             )
         }
 
         LibraryHairlineDivider(
-            modifier = Modifier.padding(start = 76.dp, end = 16.dp)
+            modifier = Modifier.padding(start = Dimens.spacing72, end = Dimens.spacing16)
         )
     }
 }
@@ -1023,26 +1007,25 @@ private fun MovieHeaderRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .pressable(
-                    scaleDown = 0.96f,
+                    scaleDown = NetvioMotionTokens.PressScaleLarge,
                     role = Role.Button,
                     onClick = {
                         if (isSelectionMode) onToggleGroupSelect() else onMovieClick()
                     }
                 )
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (isSelectionMode) {
                 SelectionIndicator(isSelected = allSelected)
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(Dimens.spacing12))
             }
 
-            // Movie 40x56dp Poster (10dp radius, hairline border)
             Box(
                 modifier = Modifier
                     .size(width = 40.dp, height = 56.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, RoundedCornerShape(10.dp))
+                    .clip(ShapeS)
+                    .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, ShapeS)
                     .background(LibraryColors.Surface)
             ) {
                 if (!group.posterUrl.isNullOrBlank()) {
@@ -1055,7 +1038,7 @@ private fun MovieHeaderRow(
                 }
             }
 
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -1064,24 +1047,25 @@ private fun MovieHeaderRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing4))
                 val dlCountText = "${group.downloads.size} file${if (group.downloads.size != 1) "s" else ""}"
                 Text(
-                    text = "$dlCountText · Total $totalSizeText",
-                    style = LibraryTypography.metadata11
+                    text = "$dlCountText · $totalSizeText",
+                    style = LibraryTypography.metadata11.tabularNumbers(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
         LibraryHairlineDivider(
-            modifier = Modifier.padding(start = 70.dp, end = 16.dp)
+            modifier = Modifier.padding(start = 68.dp, end = Dimens.spacing16)
         )
     }
 }
 
 @Composable
 private fun NestedMovieDownloadRow(
-    index: Int,
     item: DownloadItem,
     isSelectionMode: Boolean,
     isSelected: Boolean,
@@ -1089,6 +1073,7 @@ private fun NestedMovieDownloadRow(
     onLongClick: () -> Unit,
     onPlay: () -> Unit
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val bytes = item.bytesDownloaded.coerceAtLeast(item.totalBytes)
     val gb = bytes / (1024.0 * 1024.0 * 1024.0)
     val isMb = gb < 1.0
@@ -1112,39 +1097,40 @@ private fun NestedMovieDownloadRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .pressable(
-                    scaleDown = 0.96f,
+                    scaleDown = NetvioMotionTokens.PressScaleLarge,
                     onClick = {
                         if (isSelectionMode) onToggleSelect() else onPlay()
                     },
                     onLongClick = onLongClick
                 )
-                .padding(start = 36.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = Dimens.spacing32, end = Dimens.spacing16, top = Dimens.spacing8, bottom = Dimens.spacing8),
             verticalAlignment = Alignment.CenterVertically
         ) {
             AnimatedVisibility(
                 visible = isSelectionMode,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(150))
+                enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(Motion.DurationExit)),
+                exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationExit))
             ) {
                 Row {
                     SelectionIndicator(isSelected = isSelected)
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(Dimens.spacing8))
                 }
             }
 
-            // 32dp solid white play circle with guaranteed >=48dp touch target
             Box(
                 modifier = Modifier
-                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                    .clickable(
+                    .size(Dimens.minTouchTarget)
+                    .pressable(
+                        scaleDown = NetvioMotionTokens.PressScaleCompact,
                         role = Role.Button,
+                        onClickLabel = "Play",
                         onClick = onPlay
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(Dimens.spacing32)
                         .clip(CircleShape)
                         .background(Color.White),
                     contentAlignment = Alignment.Center
@@ -1152,13 +1138,13 @@ private fun NestedMovieDownloadRow(
                     Icon(
                         imageVector = LucideIcons.Play,
                         contentDescription = "Play",
-                        tint = Color(0xFF0B0B0F),
-                        modifier = Modifier.size(18.dp)
+                        tint = NetvioColors.TextDark,
+                        modifier = Modifier.size(Dimens.iconM)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -1168,23 +1154,26 @@ private fun NestedMovieDownloadRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing2))
                 Text(
-                    text = "$displaySubtitle · Ready offline",
-                    style = LibraryTypography.metadata11
+                    text = "$displaySubtitle · Offline",
+                    style = LibraryTypography.metadata11.tabularNumbers(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
 
             Text(
                 text = sizeText,
-                style = LibraryTypography.metadata11
+                style = LibraryTypography.metadata11.tabularNumbers(),
+                maxLines = 1
             )
         }
 
         LibraryHairlineDivider(
-            modifier = Modifier.padding(start = 76.dp, end = 16.dp)
+            modifier = Modifier.padding(start = Dimens.spacing72, end = Dimens.spacing16)
         )
     }
 }

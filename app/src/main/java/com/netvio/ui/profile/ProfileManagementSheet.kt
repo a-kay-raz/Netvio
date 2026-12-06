@@ -2,15 +2,10 @@ package com.netvio.ui.profile
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,7 +21,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,7 +28,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -52,11 +45,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -66,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -84,20 +75,24 @@ import com.netvio.data.profile.ProfileType
 import com.netvio.data.profile.UserProfile
 import com.netvio.ui.components.tvFocusable
 import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.netvioGlassCard
 import com.netvio.ui.theme.rememberWindowDimensions
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Screen 2: "Who's watching?" Profile Screen.
- * Bold, minimal, modern, cinematic design language.
- * - Headline "Who's watching?" on two lines.
- * - Center focused avatar with thin white hairline ring (150 dp avatar, 12 dp gap, 0.5 px border at 16%).
- * - Soft muted indigo haze blob behind avatar (disabled in AMOLED mode).
- * - Name 30 sp medium, neutral glass chip, "Edit profile" pill.
- * - Bottom floating glass dock (76 dp tall, 38 dp radius, 40 dp from bottom edge) with 46 dp avatars inside 56 dp slots.
- * - Dashed add button slot.
+ * - Static subtle indigo radial wash (disabled in AMOLED, zero idle animation loops).
+ * - GPU-only phased entrance (`EaseOutQuint`) honoring [LocalReduceMotion] and proper `dp.toPx()` conversion.
  */
 @Composable
 fun ProfileManagementSheet(
@@ -105,6 +100,7 @@ fun ProfileManagementSheet(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val profileManager = remember { ProfileManager.getInstance(context) }
     val profiles by profileManager.profiles.collectAsState()
     val activeProfile by profileManager.activeProfile.collectAsState()
@@ -118,7 +114,6 @@ fun ProfileManagementSheet(
     var pendingUnlockProfile by remember { mutableStateOf<UserProfile?>(null) }
     var profileToDelete by remember { mutableStateOf<UserProfile?>(null) }
 
-    // Screen enter animation
     var enterTriggered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         enterTriggered = true
@@ -132,7 +127,7 @@ fun ProfileManagementSheet(
         isDismissing = true
         coroutineScope.launch {
             if (!reduceMotion) {
-                delay(180)
+                delay(Motion.DurationExit.toLong())
             }
             onDismiss()
         }
@@ -144,53 +139,32 @@ fun ProfileManagementSheet(
 
     val exitAlpha by animateFloatAsState(
         targetValue = if (isDismissing) 0f else 1f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationExit, easing = Motion.EaseOutQuint),
         label = "sheetExitAlpha"
     )
 
     val headlineAlpha by animateFloatAsState(
         targetValue = if (enterTriggered || reduceMotion) 1f else 0f,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationEnter, easing = Motion.EaseOutQuint),
         label = "headlineAlpha"
     )
 
-    val heroScale by animateFloatAsState(
-        targetValue = if (enterTriggered || reduceMotion) 1f else 0.96f,
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-        label = "heroScale"
-    )
-
-    val heroAlpha by animateFloatAsState(
+    val heroProgress by animateFloatAsState(
         targetValue = if (enterTriggered || reduceMotion) 1f else 0f,
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-        label = "heroAlpha"
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationEnter, delayMillis = 40, easing = Motion.EaseOutQuint),
+        label = "heroProgress"
     )
+    val heroScale = if (reduceMotion) 1f else (0.96f + 0.04f * heroProgress)
 
-    val dockOffsetY by animateDpAsState(
-        targetValue = if (enterTriggered || reduceMotion) 0.dp else 16.dp,
-        animationSpec = tween(durationMillis = 320, delayMillis = 80, easing = FastOutSlowInEasing),
-        label = "dockOffsetY"
-    )
-
-    val dockAlpha by animateFloatAsState(
+    val dockProgress by animateFloatAsState(
         targetValue = if (enterTriggered || reduceMotion) 1f else 0f,
-        animationSpec = tween(durationMillis = 320, delayMillis = 80, easing = FastOutSlowInEasing),
-        label = "dockAlpha"
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationEnter, delayMillis = 80, easing = Motion.EaseOutQuint),
+        label = "dockProgress"
     )
-
-    // Subtle ambient indigo haze drift (20s) for normal dark mode only
-    val infiniteTransition = rememberInfiniteTransition(label = "hazeBlobDrift")
-    val hazeDrift = infiniteTransition.animateFloat(
-        initialValue = -12f,
-        targetValue = 12f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(20000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "hazeBlobDrift"
-    )
+    val dockSlidePx = with(density) { Dimens.spacing16.toPx() }
 
     val backgroundColor = if (isAmoled) ProfileGlassTokens.AmoledBackground else ProfileGlassTokens.BaseDarkBackground
+    val sheetHazeState = rememberHazeState()
 
     Dialog(
         onDismissRequest = ::animateDismiss,
@@ -203,28 +177,29 @@ fun ProfileManagementSheet(
             modifier = modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = exitAlpha }
-                .background(backgroundColor)
-                .then(
-                    if (!isAmoled) {
-                        Modifier.drawBehind {
-                            val effectiveDrift = if (reduceMotion) 0f else hazeDrift.value
-                            val centerX = size.width * 0.50f + effectiveDrift
-                            val centerY = size.height * 0.40f - (effectiveDrift * 0.5f)
-                            // Soft muted indigo haze blob (20% opacity, fully faded edges, no banding)
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    0.00f to ProfileGlassTokens.HazeIndigoBlob.copy(alpha = 0.22f),
-                                    0.30f to ProfileGlassTokens.HazeIndigoBlob.copy(alpha = 0.14f),
-                                    0.60f to ProfileGlassTokens.HazeIndigoBlob.copy(alpha = 0.05f),
-                                    1.00f to Color.Transparent,
-                                    center = Offset(centerX, centerY),
-                                    radius = size.width * 0.75f
-                                )
-                            )
-                        }
-                    } else Modifier
-                )
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(sheetHazeState)
+                    .background(backgroundColor)
+                    .then(
+                        if (!isAmoled) {
+                            Modifier.drawBehind {
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        0.00f to ProfileGlassTokens.HazeIndigoBlob.copy(alpha = 0.14f),
+                                        0.35f to ProfileGlassTokens.HazeIndigoBlob.copy(alpha = 0.07f),
+                                        0.70f to ProfileGlassTokens.HazeIndigoBlob.copy(alpha = 0.02f),
+                                        1.00f to Color.Transparent,
+                                        center = Offset(size.width * 0.50f, size.height * 0.40f),
+                                        radius = size.width * 0.75f
+                                    )
+                                )
+                            }
+                        } else Modifier
+                    )
+            )
             val windowDims = rememberWindowDimensions()
             Column(
                 modifier = Modifier
@@ -236,13 +211,13 @@ fun ProfileManagementSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .adaptiveHorizontalSafePadding(baseStart = 22.dp, baseEnd = 22.dp, includeRailClearance = false)
-                        .padding(top = if (windowDims.isCompactHeight) 10.dp else 20.dp),
+                        .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing24, baseEnd = Dimens.spacing24, includeRailClearance = false)
+                        .padding(top = if (windowDims.isCompactHeight) Dimens.spacing12 else Dimens.spacing20),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
                         modifier = Modifier
-                            .widthIn(max = 760.dp)
+                            .widthIn(max = Dimens.maxContentWidth)
                             .fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.Top
@@ -262,7 +237,9 @@ fun ProfileManagementSheet(
                                         lineHeight = 28.sp,
                                         letterSpacing = (-0.02).sp,
                                         color = Color.White
-                                    )
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             } else {
                                 Text(
@@ -274,7 +251,8 @@ fun ProfileManagementSheet(
                                         lineHeight = 40.sp,
                                         letterSpacing = (-0.03).sp,
                                         color = Color.White
-                                    )
+                                    ),
+                                    maxLines = 1
                                 )
                                 Text(
                                     text = "watching?",
@@ -285,7 +263,8 @@ fun ProfileManagementSheet(
                                         lineHeight = 40.sp,
                                         letterSpacing = (-0.03).sp,
                                         color = Color.White
-                                    )
+                                    ),
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -294,28 +273,29 @@ fun ProfileManagementSheet(
                             text = "Done",
                             onClick = ::animateDismiss,
                             visualHeight = 36.dp,
-                            horizontalPadding = 18.dp,
+                            horizontalPadding = Dimens.spacing16,
                             fontSize = 13
                         )
                     }
                 }
 
-                // 2. Center Focus Area (Vertically centered between headline and dock)
+                // 2. Center Focus Area
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .adaptiveHorizontalSafePadding(baseStart = 22.dp, baseEnd = 22.dp, includeRailClearance = false),
+                        .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing24, baseEnd = Dimens.spacing24, includeRailClearance = false),
                     contentAlignment = Alignment.Center
                 ) {
                     AnimatedContent(
                         targetState = activeProfile,
                         transitionSpec = {
                             if (reduceMotion) {
-                                fadeIn(animationSpec = tween(120)).togetherWith(fadeOut(animationSpec = tween(120)))
+                                EnterTransition.None.togetherWith(ExitTransition.None)
                             } else {
-                                (fadeIn(animationSpec = tween(240)) + scaleIn(animationSpec = tween(240, easing = FastOutSlowInEasing), initialScale = 0.96f))
-                                    .togetherWith(fadeOut(animationSpec = tween(120)))
+                                (fadeIn(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)) +
+                                    scaleIn(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint), initialScale = 0.96f))
+                                    .togetherWith(fadeOut(tween(Motion.DurationExit, easing = Motion.EaseOutQuint)))
                             }
                         },
                         label = "HeroProfileCrossfade"
@@ -323,9 +303,9 @@ fun ProfileManagementSheet(
                         if (windowDims.isCompactHeight) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing24),
                                 modifier = Modifier.graphicsLayer {
-                                    alpha = heroAlpha
+                                    alpha = heroProgress
                                     scaleX = heroScale
                                     scaleY = heroScale
                                 }
@@ -333,9 +313,9 @@ fun ProfileManagementSheet(
                                 AvatarWithThinRing(
                                     avatarId = currentProfile.avatarId,
                                     avatarSize = 104.dp,
-                                    ringGap = 8.dp,
-                                    ringBorderWidth = 0.5.dp,
-                                    ringColor = Color.White.copy(alpha = 0.16f),
+                                    ringGap = Dimens.spacing8,
+                                    ringBorderWidth = NetvioGlassTokens.HairlineWidth,
+                                    ringColor = NetvioGlassTokens.HairlineBorder,
                                     onClick = {
                                         editingProfile = currentProfile
                                         isCreatingNew = false
@@ -352,7 +332,7 @@ fun ProfileManagementSheet(
                                             fontFamily = AppFontFamily,
                                             fontWeight = FontWeight.Medium,
                                             fontSize = 24.sp,
-                                            lineHeight = 26.sp,
+                                            lineHeight = 28.sp,
                                             letterSpacing = (-0.02).sp,
                                             color = Color.White
                                         ),
@@ -360,20 +340,20 @@ fun ProfileManagementSheet(
                                         overflow = TextOverflow.Ellipsis
                                     )
 
-                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Spacer(modifier = Modifier.height(Dimens.spacing8))
 
                                     ProfileGlassChip(
                                         text = if (currentProfile.isKids) "Kids" else currentProfile.type.displayName,
                                         showLockIcon = currentProfile.isPinLocked
                                     )
 
-                                    Spacer(modifier = Modifier.height(14.dp))
+                                    Spacer(modifier = Modifier.height(Dimens.spacing12))
 
                                     ProfileGlassPill(
                                         text = "Edit profile",
                                         icon = Icons.Outlined.Edit,
-                                        visualHeight = 40.dp,
-                                        horizontalPadding = 20.dp,
+                                        visualHeight = Dimens.spacing40,
+                                        horizontalPadding = Dimens.spacing20,
                                         fontSize = 13,
                                         onClick = {
                                             try {
@@ -390,34 +370,32 @@ fun ProfileManagementSheet(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                                 modifier = Modifier.graphicsLayer {
-                                    alpha = heroAlpha
+                                    alpha = heroProgress
                                     scaleX = heroScale
                                     scaleY = heroScale
                                 }
                             ) {
-                                // Large avatar: 150 dp, thin ring: 0.5 px white at 16%, 12 dp gap (outer size 174 dp)
                                 AvatarWithThinRing(
                                     avatarId = currentProfile.avatarId,
                                     avatarSize = 150.dp,
-                                    ringGap = 12.dp,
-                                    ringBorderWidth = 0.5.dp,
-                                    ringColor = Color.White.copy(alpha = 0.16f),
+                                    ringGap = Dimens.spacing12,
+                                    ringBorderWidth = NetvioGlassTokens.HairlineWidth,
+                                    ringColor = NetvioGlassTokens.HairlineBorder,
                                     onClick = {
                                         editingProfile = currentProfile
                                         isCreatingNew = false
                                     }
                                 )
 
-                                Spacer(modifier = Modifier.height(22.dp))
+                                Spacer(modifier = Modifier.height(Dimens.spacing24))
 
-                                // Profile Name: 30 sp medium, slightly negative letter spacing
                                 Text(
                                     text = currentProfile.name,
                                     style = TextStyle(
                                         fontFamily = AppFontFamily,
                                         fontWeight = FontWeight.Medium,
                                         fontSize = 30.sp,
-                                        lineHeight = 32.sp,
+                                        lineHeight = 34.sp,
                                         letterSpacing = (-0.02).sp,
                                         color = Color.White
                                     ),
@@ -425,22 +403,20 @@ fun ProfileManagementSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
 
-                                Spacer(modifier = Modifier.height(10.dp))
+                                Spacer(modifier = Modifier.height(Dimens.spacing8))
 
-                                // Neutral Role Chip: 22 dp tall, 8 dp radius, 11 sp text
                                 ProfileGlassChip(
                                     text = if (currentProfile.isKids) "Kids" else currentProfile.type.displayName,
                                     showLockIcon = currentProfile.isPinLocked
                                 )
 
-                                Spacer(modifier = Modifier.height(20.dp))
+                                Spacer(modifier = Modifier.height(Dimens.spacing20))
 
-                                // "Edit profile" Glass Pill: 44 dp tall, 24 dp horizontal padding, outline pencil icon + text
                                 ProfileGlassPill(
                                     text = "Edit profile",
                                     icon = Icons.Outlined.Edit,
                                     visualHeight = 44.dp,
-                                    horizontalPadding = 24.dp,
+                                    horizontalPadding = Dimens.spacing24,
                                     fontSize = 14,
                                     onClick = {
                                         try {
@@ -456,26 +432,24 @@ fun ProfileManagementSheet(
                 }
 
                 // 3. Bottom Switcher Dock
-                // Glass pill container: 76 dp tall, 38 dp radius, centered horizontally, 40 dp from bottom edge
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .adaptiveHorizontalSafePadding(baseStart = 16.dp, baseEnd = 16.dp, includeRailClearance = false)
-                        .padding(bottom = if (windowDims.isCompactHeight) 14.dp else 40.dp)
+                        .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing16, baseEnd = Dimens.spacing16, includeRailClearance = false)
+                        .padding(bottom = if (windowDims.isCompactHeight) Dimens.spacing12 else Dimens.spacing40)
                         .graphicsLayer {
-                            translationY = dockOffsetY.value
-                            alpha = dockAlpha
+                            translationY = (1f - dockProgress) * dockSlidePx
+                            alpha = dockProgress
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     val dockScrollState = rememberScrollState()
 
-                    // Auto-scroll selected avatar into view
                     LaunchedEffect(activeProfile.id, profiles) {
                         val selectedIndex = profiles.indexOfFirst { it.id == activeProfile.id }
                         if (selectedIndex >= 0 && dockScrollState.maxValue > 0) {
-                            val itemPx = 70.dp.value * 2.5f // approximate item width + spacing
-                            val targetScroll = (selectedIndex * itemPx - 100f).coerceIn(0f, dockScrollState.maxValue.toFloat()).toInt()
+                            val itemPx = with(density) { 70.dp.toPx() }
+                            val targetScroll = (selectedIndex * itemPx - itemPx).coerceIn(0f, dockScrollState.maxValue.toFloat()).toInt()
                             if (reduceMotion) {
                                 dockScrollState.scrollTo(targetScroll)
                             } else {
@@ -484,18 +458,19 @@ fun ProfileManagementSheet(
                         }
                     }
 
-                    // Horizontal dock container with soft fade at edges when scrolling
                     val fadeBgColor = if (isAmoled) ProfileGlassTokens.AmoledBackground else ProfileGlassTokens.BaseDarkBackground
                     Box(
                         modifier = Modifier
                             .height(76.dp)
-                            .clip(RoundedCornerShape(38.dp))
-                            .background(ProfileGlassTokens.GlassFill)
-                            .border(ProfileGlassTokens.HairlineWidthDp, ProfileGlassTokens.HairlineBorder, RoundedCornerShape(38.dp))
+                            .netvioGlassCard(
+                                shape = RoundedCornerShape(38.dp),
+                                hazeState = sheetHazeState,
+                                useSpecularBrush = true
+                            )
                             .drawWithContent {
                                 drawContent()
                                 if (dockScrollState.maxValue > 0) {
-                                    val fadeW = 20.dp.toPx()
+                                    val fadeW = Dimens.spacing20.toPx()
                                     if (dockScrollState.value > 0) {
                                         drawRect(
                                             brush = Brush.horizontalGradient(
@@ -518,12 +493,12 @@ fun ProfileManagementSheet(
                                     }
                                 }
                             }
-                            .padding(horizontal = 14.dp),
+                            .padding(horizontal = Dimens.spacing16),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
                             modifier = Modifier.horizontalScroll(dockScrollState),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             profiles.forEach { profile ->
@@ -531,15 +506,13 @@ fun ProfileManagementSheet(
 
                                 val avatarOpacity by animateFloatAsState(
                                     targetValue = if (isSelected) 1.0f else 0.70f,
-                                    animationSpec = tween(durationMillis = 180),
+                                    animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationExit, easing = Motion.EaseOutQuint),
                                     label = "dockAvatarOpacity_${profile.id}"
                                 )
 
-                                // Each profile avatar: 46 dp inside 56 dp ring slot
-                                // Selected has solid 2 dp white ring with 2 dp gap (outer size 54-56 dp)
                                 Box(
                                     modifier = Modifier
-                                        .size(56.dp)
+                                        .size(Dimens.spacing56)
                                         .semantics {
                                             this.role = Role.Tab
                                             this.selected = isSelected
@@ -567,24 +540,23 @@ fun ProfileManagementSheet(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Box(
-                                        modifier = Modifier.alpha(avatarOpacity),
+                                        modifier = Modifier.graphicsLayer { alpha = avatarOpacity },
                                         contentAlignment = Alignment.Center
                                     ) {
                                         AvatarWithThinRing(
                                             avatarId = profile.avatarId,
-                                            avatarSize = 46.dp,
-                                            ringGap = 2.dp,
-                                            ringBorderWidth = 0.5.dp,
+                                            avatarSize = Dimens.spacing48,
+                                            ringGap = Dimens.spacing2,
+                                            ringBorderWidth = NetvioGlassTokens.HairlineWidth,
                                             ringColor = Color.Transparent,
                                             isSelected = isSelected
                                         )
 
-                                        // Outline lock indicator for locked profiles
                                         if (profile.isPinLocked) {
                                             Box(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomEnd)
-                                                    .size(16.dp)
+                                                    .size(Dimens.spacing16)
                                                     .clip(CircleShape)
                                                     .background(ProfileGlassTokens.BaseDarkBackground)
                                                     .border(ProfileGlassTokens.HairlineWidthDp, Color.White.copy(alpha = 0.25f), CircleShape),
@@ -594,7 +566,7 @@ fun ProfileManagementSheet(
                                                     imageVector = Icons.Outlined.Lock,
                                                     contentDescription = "Locked",
                                                     tint = Color.White,
-                                                    modifier = Modifier.size(9.dp)
+                                                    modifier = Modifier.size(10.dp)
                                                 )
                                             }
                                         }
@@ -602,11 +574,10 @@ fun ProfileManagementSheet(
                                 }
                             }
 
-                            // Add Profile Button: 56 dp circle with 1 dp dashed hairline border (white ~30%) and outline plus icon
                             if (profiles.size < 5) {
                                 DashedCircleButton(
-                                    size = 56.dp,
-                                    iconSize = 22.dp,
+                                    size = Dimens.spacing56,
+                                    iconSize = Dimens.iconM,
                                     contentDescription = "Add Profile",
                                     onClick = {
                                         try {
@@ -624,14 +595,13 @@ fun ProfileManagementSheet(
         }
     }
 
-    // Screen 3: New Profile / Edit Profile Sheet
     if (isCreatingNew || editingProfile != null) {
         ProfileStudioSheet(
             existingProfile = editingProfile,
             canDelete = editingProfile != null && profiles.size > 1 &&
-                    editingProfile?.type != ProfileType.ADMIN &&
-                    editingProfile?.id != "default_user" &&
-                    editingProfile?.id != "primary_profile",
+                editingProfile?.type != ProfileType.ADMIN &&
+                editingProfile?.id != "default_user" &&
+                editingProfile?.id != "primary_profile",
             onDismiss = {
                 editingProfile = null
                 isCreatingNew = false
@@ -672,7 +642,6 @@ fun ProfileManagementSheet(
         )
     }
 
-    // PIN Challenge Dialog for switching into a locked profile
     pendingUnlockProfile?.let { targetProfile ->
         PinChallengeDialog(
             profile = targetProfile,
@@ -685,7 +654,6 @@ fun ProfileManagementSheet(
         )
     }
 
-    // Delete Confirmation Dialog
     profileToDelete?.let { profile ->
         GlassConfirmDialog(
             title = "Delete this profile?",

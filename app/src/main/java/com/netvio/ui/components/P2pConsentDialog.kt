@@ -1,9 +1,8 @@
 package com.netvio.ui.components
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.netvio.ui.icons.LucideIcons
 import dev.chrisbanes.haze.HazeState
 
 /**
@@ -26,7 +25,7 @@ fun P2pConsentDialog(
         message = message,
         confirmText = confirmText,
         dismissText = dismissText,
-        icon = Icons.Outlined.Share,
+        icon = LucideIcons.Share,
         modifier = modifier,
         hazeState = hazeState,
         onConfirm = onConfirm,

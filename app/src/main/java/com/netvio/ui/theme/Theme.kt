@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import com.netvio.data.preferences.GlassStyle
 import com.netvio.data.preferences.PreferencesRepository
 import kotlinx.coroutines.flow.flowOf
 
@@ -99,6 +100,14 @@ fun NetvioTheme(
         }
     }.collectAsState(initial = true)
 
+    val preferenceGlassStyle by remember(context) {
+        try {
+            PreferencesRepository.getInstance(context.applicationContext).glassStyle
+        } catch (_: Exception) {
+            flowOf(GlassStyle.FROSTED)
+        }
+    }.collectAsState(initial = GlassStyle.FROSTED)
+
     val isAmoled = amoled ?: preferenceAmoled
     val colorScheme = if (isAmoled) DarkColorScheme.toAmoled() else DarkColorScheme
 
@@ -137,6 +146,7 @@ fun NetvioTheme(
         LocalReduceMotion provides reduceMotion,
         LocalAmoledMode provides isAmoled,
         LocalUiBlurEnabled provides preferenceUiBlur,
+        LocalGlassStyle provides preferenceGlassStyle,
         LocalAppSurfaces provides surfaces
     ) {
         MaterialTheme(

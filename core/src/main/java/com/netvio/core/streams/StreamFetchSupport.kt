@@ -2,6 +2,44 @@ package com.netvio.core.streams
 
 import com.netvio.core.js.PluginRuntimeResult
 import com.netvio.core.js.PluginScraper
+import com.netvio.core.model.StreamContainer
+
+private val QUALITY_BRAND_NOISE_REGEX =
+    Regex("""(?i)\b(?:4khdhub|ds4k|4k\s*remaster(?:ed)?|hdr10\+?|hdr|hdrip|hdts|hdtv|hdtc|hdcam)\b""")
+
+internal fun parseNormalizedStreamQuality(
+    explicitQuality: String?,
+    vararg fallbackTexts: String?
+): String? {
+    fun matchQualityFromText(text: String, allowBareAuto: Boolean): String? {
+        if (text.isBlank()) return null
+        val lower = text.lowercase()
+        when {
+            Regex("""\b2160p?\b""").containsMatchIn(lower) -> return "4K 2160p"
+            Regex("""\b1440p?\b""").containsMatchIn(lower) -> return "1440p 2K"
+            Regex("""\b1080p?\b""").containsMatchIn(lower) -> return "1080p FHD"
+            Regex("""\b720p?\b""").containsMatchIn(lower) -> return "720p HD"
+            Regex("""\b(?:576|480|360)p?\b""").containsMatchIn(lower) -> return "480p SD"
+        }
+        val stripped = text.replace(QUALITY_BRAND_NOISE_REGEX, " ").lowercase()
+        return when {
+            Regex("""\b(?:4k|uhd)\b""").containsMatchIn(stripped) -> "4K 2160p"
+            Regex("""\b2k\b""").containsMatchIn(stripped) -> "1440p 2K"
+            Regex("""\bfhd\b""").containsMatchIn(stripped) -> "1080p FHD"
+            Regex("""\bhd\b""").containsMatchIn(stripped) -> "720p HD"
+            Regex("""\bsd\b""").containsMatchIn(stripped) -> "480p SD"
+            allowBareAuto && Regex("""\bauto\b""").containsMatchIn(stripped) -> "Adaptive Stream"
+            else -> null
+        }
+    }
+
+    val cleanExplicit = explicitQuality?.trim()?.takeIf { it.isNotBlank() && !it.equals("Auto", ignoreCase = true) }
+    if (cleanExplicit != null) {
+        matchQualityFromText(cleanExplicit, allowBareAuto = false)?.let { return it }
+    }
+    val combined = fallbackTexts.filterNotNull().joinToString(" ")
+    return matchQualityFromText(combined, allowBareAuto = true)
+}
 
 fun PluginRuntimeResult.toStreamItem(
     scraper: PluginScraper,
@@ -9,23 +47,16 @@ fun PluginRuntimeResult.toStreamItem(
     addonId: String = "plugin:${scraper.id}",
     originalLanguage: String? = null
 ): StreamItem {
-    val combinedText = listOfNotNull(title, name, quality, size).joinToString(" ")
+    val combinedText = listOfNotNull(title, name, description, rawTitle, size).joinToString(" ")
+    val detectedQuality = parseNormalizedStreamQuality(quality, combinedText)
 
-    val detectedQuality = when {
-        combinedText.contains("2160", ignoreCase = true) || combinedText.contains("4K", ignoreCase = true) -> "4K 2160p"
-        combinedText.contains("1080", ignoreCase = true) || combinedText.contains("FHD", ignoreCase = true) -> "1080p FHD"
-        combinedText.contains("720", ignoreCase = true) || combinedText.contains("HD", ignoreCase = true) -> "720p HD"
-        combinedText.contains("480", ignoreCase = true) || combinedText.contains("SD", ignoreCase = true) -> "480p SD"
-        combinedText.contains("Auto", ignoreCase = true) -> "Adaptive Stream"
-        else -> null
-    }
-
+    val effectiveTypeHint = streamType ?: type
     val isTorrent = url.startsWith("magnet:", ignoreCase = true) ||
             url.startsWith("torrent://", ignoreCase = true) ||
             url.startsWith("torrent:", ignoreCase = true) ||
             !infoHash.isNullOrBlank() ||
-            type?.equals("torrent", ignoreCase = true) == true ||
-            type?.equals("p2p", ignoreCase = true) == true
+            effectiveTypeHint?.equals("torrent", ignoreCase = true) == true ||
+            effectiveTypeHint?.equals("p2p", ignoreCase = true) == true
 
     val cleanQuality = detectedQuality
         ?: quality?.ifBlank { null }
@@ -36,14 +67,14 @@ fun PluginRuntimeResult.toStreamItem(
     val cleanSize = if (!size.isNullOrBlank() && size.length <= 25 && !size.contains("\n")) {
         size.trim()
     } else {
-        val match = sizeRegex.find(listOfNotNull(size, title, name).joinToString(" "))
+        val match = sizeRegex.find(listOfNotNull(size, title, name, description).joinToString(" "))
         match?.groupValues?.get(1)?.trim() ?: size?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
     }
 
     // Extract seeders count if not directly provided
     val seedersRegex = Regex("""(?:👤|👥|seeds?:?|seeders?:?)\s*(\d+)""", RegexOption.IGNORE_CASE)
     val parsedSeeders = seeders?.takeIf { it > 0 } ?: run {
-        val match = seedersRegex.find(listOfNotNull(title, name, size).joinToString(" "))
+        val match = seedersRegex.find(listOfNotNull(title, name, description, size).joinToString(" "))
         match?.groupValues?.get(1)?.toIntOrNull()
     }
 
@@ -54,6 +85,8 @@ fun PluginRuntimeResult.toStreamItem(
         parsedSeeders?.takeIf { it > 0 }?.let { "$it seeds" },
         language?.takeIf { it.isNotBlank() }
     )
+    val finalDescription = description?.trim()?.takeIf { it.isNotBlank() }
+        ?: subtitleParts.joinToString(" • ").ifBlank { null }
 
     val cleanHeaders = headers
         .orEmpty()
@@ -79,6 +112,12 @@ fun PluginRuntimeResult.toStreamItem(
 
     val (cleanStreamUrl, combinedHeaders) = com.netvio.core.network.PlayerPlaybackNetworking.extractUrlAndInlineHeaders(url, cleanHeaders)
 
+    val (detectedStreamType, detectedContainer) = if (isTorrent) {
+        Pair("torrent", StreamContainer.P2P)
+    } else {
+        StreamParser.detectContainer(cleanStreamUrl, rawTitle, effectiveTypeHint, format)
+    }
+
     val magnet = if (cleanStreamUrl.startsWith("magnet:", ignoreCase = true)) {
         cleanStreamUrl
     } else if (!infoHash.isNullOrBlank()) {
@@ -91,14 +130,19 @@ fun PluginRuntimeResult.toStreamItem(
     } else null
 
     val audioLangs = AudioLanguageDiscovery.parseAudioLanguagesFromMetadata(
-        listOfNotNull(title, name, language, size).joinToString(" "),
+        listOfNotNull(title, name, description, language, size).joinToString(" "),
         originalLanguage
     )
 
+    val displayName = listOfNotNull(
+        server?.trim()?.takeIf { it.isNotBlank() },
+        subServer?.trim()?.takeIf { it.isNotBlank() && !it.equals(server?.trim(), ignoreCase = true) }
+    ).joinToString(" › ").ifBlank { name ?: title }
+
     return StreamItem(
-        name = name ?: title,
+        name = displayName,
         title = title,
-        description = subtitleParts.joinToString(" • ").ifBlank { null },
+        description = finalDescription,
         filename = rawTitle,
         url = cleanStreamUrl,
         infoHash = infoHash,
@@ -111,10 +155,22 @@ fun PluginRuntimeResult.toStreamItem(
         sourceName = scraper.name,
         addonName = addonName,
         addonId = addonId,
-        streamType = type,
+        streamType = effectiveTypeHint?.trim()?.takeIf { it.isNotBlank() } ?: detectedStreamType,
         headers = combinedHeaders,
         externalSubtitles = extSubs,
-        audioLanguages = audioLangs
+        audioLanguages = audioLangs,
+        container = detectedContainer,
+        trackers = trackers.orEmpty(),
+        subtitles = extSubs,
+        server = server?.trim()?.takeIf { it.isNotBlank() },
+        subServer = subServer?.trim()?.takeIf { it.isNotBlank() },
+        isAdaptive = isAdaptive,
+        hdrType = hdrType?.trim()?.takeIf { it.isNotBlank() },
+        codec = codec?.trim()?.takeIf { it.isNotBlank() },
+        audioFormat = audioFormat?.trim()?.takeIf { it.isNotBlank() },
+        sourceType = sourceType?.trim()?.takeIf { it.isNotBlank() },
+        tags = tags.orEmpty(),
+        isOfficialProvider = scraper.isOfficialEuthopiar
     )
 }
 

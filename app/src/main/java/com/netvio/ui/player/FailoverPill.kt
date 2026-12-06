@@ -1,35 +1,32 @@
 package com.netvio.ui.player
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -52,6 +50,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.netvio.ui.theme.AppTypography
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.HairlineWidth
 import com.netvio.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.delay
@@ -70,14 +70,12 @@ data class FailoverNotice(
 )
 
 /**
- * In-Player Sleek 34dp Failover Notification Pill (Section 3.8 / Architectural Challenge 3).
+ * In-Player Failover Notification Pill.
  *
- * - Located at Top-Center (below header/cutouts).
- * - Strictly 34 dp height, full radius (17 dp).
- * - Dark frosted glass (Color(0xCC121212), 0.5 dp white 16% hairline).
- * - 14 dp spinner indicator on left.
- * - Brief text (`Switching · [Provider] · [1080p]`).
- * - Compact action button (e.g. "Cancel" / "Dismiss").
+ * - Top-Center below status bar and display cutouts, GPU-translated when HUD is visible.
+ * - Sleek 36dp capsule inside a 48dp accessible touch wrapper.
+ * - Video-overlay glass surface with 0.5dp white 16% hairline border.
+ * - 16dp spinner indicator on left, truncated concise copy, 48dp-tall action hit zone.
  */
 @Composable
 fun FailoverPill(
@@ -109,7 +107,7 @@ fun FailoverPill(
         if (reduceMotion) {
             fadeIn(animationSpec = tween(PlayerTokens.ReduceMotionFadeInMs))
         } else {
-            val slidePx = with(density) { 14.dp.roundToPx() }
+            val slidePx = with(density) { 12.dp.roundToPx() }
             slideInVertically(
                 initialOffsetY = { -slidePx },
                 animationSpec = tween(PlayerTokens.FailoverEnterMs, easing = PlayerTokens.EaseOut)
@@ -121,7 +119,7 @@ fun FailoverPill(
         if (reduceMotion) {
             fadeOut(animationSpec = tween(PlayerTokens.ReduceMotionFadeOutMs))
         } else {
-            val slidePx = with(density) { 10.dp.roundToPx() }
+            val slidePx = with(density) { 8.dp.roundToPx() }
             slideOutVertically(
                 targetOffsetY = { -slidePx },
                 animationSpec = tween(PlayerTokens.FailoverExitMs, easing = PlayerTokens.EaseIn)
@@ -129,10 +127,11 @@ fun FailoverPill(
         }
     }
 
-    val topOffset by animateDpAsState(
-        targetValue = if (controlsVisible) 84.dp else 14.dp,
-        animationSpec = tween(PlayerTokens.ControlsShowDuration, easing = PlayerTokens.EaseOut),
-        label = "failoverTopOffset"
+    val targetOffsetPx = with(density) { (if (controlsVisible) 80.dp else 16.dp).toPx() }
+    val topOffsetPx by animateFloatAsState(
+        targetValue = targetOffsetPx,
+        animationSpec = if (reduceMotion) snap() else tween(PlayerTokens.ControlsShowDuration, easing = PlayerTokens.EaseOut),
+        label = "failoverTopOffsetPx"
     )
 
     AnimatedVisibility(
@@ -141,81 +140,94 @@ fun FailoverPill(
         exit = exitTransition,
         modifier = modifier
             .statusBarsPadding()
-            .padding(top = topOffset)
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+            .padding(horizontal = Dimens.spacing16)
+            .graphicsLayer { translationY = topOffsetPx }
     ) {
         val activeNotice = currentNotice ?: return@AnimatedVisibility
         val providerName = activeNotice.provider.ifBlank { activeNotice.serverName }.ifBlank { "Stream" }
-        val qualityName = activeNotice.resolutionLabel.ifBlank { "Auto" }
-        val displayText = "Switching · $providerName · $qualityName"
+        val qualityName = activeNotice.resolutionLabel.trim()
+        val displayText = if (qualityName.isNotBlank()) {
+            "Switching to $providerName ($qualityName)"
+        } else {
+            "Switching to $providerName"
+        }
 
         Box(
             modifier = Modifier
-                .height(34.dp)
-                .clip(RoundedCornerShape(17.dp))
-                .background(Color(0xDD121212))
-                .border(
-                    width = HairlineWidth,
-                    color = Color.White.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(17.dp)
-                )
-                .semantics {
-                    liveRegion = LiveRegionMode.Polite
-                    contentDescription = displayText
-                }
-                .padding(horizontal = 12.dp),
+                .heightIn(min = Dimens.minTouchTarget)
+                .widthIn(max = 360.dp),
             contentAlignment = Alignment.Center
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+            Box(
+                modifier = Modifier
+                    .height(36.dp)
+                    .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
+                    .semantics {
+                        liveRegion = LiveRegionMode.Polite
+                        contentDescription = displayText
+                    }
+                    .padding(start = Dimens.spacing12, end = Dimens.spacing4),
+                contentAlignment = Alignment.Center
             ) {
-                // 14 dp spinner indicator
-                androidx.compose.material3.CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    strokeWidth = 1.5.dp,
-                    color = Color.White
-                )
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                // Brief text
-                Text(
-                    text = displayText,
-                    style = AppTypography.bodySmall.copy(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        lineHeight = 14.sp
-                    ),
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                val actionText = activeNotice.actionLabel ?: "Dismiss"
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.White.copy(alpha = 0.12f))
-                        .playerPressable(
-                            role = Role.Button,
-                            onClickLabel = actionText
-                        ) {
-                            activeNotice.onAction?.invoke()
-                            visible = false
-                            onDismiss()
-                        }
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    contentAlignment = Alignment.Center
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
                 ) {
-                    Text(
-                        text = actionText,
-                        style = AppTypography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = Color.White.copy(alpha = 0.9f)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(Dimens.iconS),
+                        strokeWidth = 1.5.dp,
+                        color = Color.White
                     )
+
+                    Spacer(modifier = Modifier.width(Dimens.spacing8))
+
+                    Text(
+                        text = displayText,
+                        style = AppTypography.bodySmall.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            lineHeight = 16.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+
+                    val actionText = activeNotice.actionLabel ?: "Dismiss"
+                    Spacer(modifier = Modifier.width(Dimens.spacing8))
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = Dimens.minTouchTarget)
+                            .widthIn(min = Dimens.minTouchTarget)
+                            .playerPressable(
+                                role = Role.Button,
+                                onClickLabel = actionText
+                            ) {
+                                activeNotice.onAction?.invoke()
+                                visible = false
+                                onDismiss()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(NetvioColors.SurfacePressed)
+                                .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = actionText,
+                                style = PlayerTokens.PillText.copy(fontSize = 11.sp),
+                                color = NetvioColors.TextWhite88,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                 }
             }
         }

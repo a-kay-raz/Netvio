@@ -81,7 +81,15 @@ class JsUniversalPlugin(
             )
 
             for (res in results) {
-                val serverName = if (res.name != null) "${scraper.name} (${res.name})" else scraper.name
+                val structuredHierarchy = listOfNotNull(
+                    res.server?.trim()?.takeIf { it.isNotBlank() },
+                    res.subServer?.trim()?.takeIf { it.isNotBlank() && !it.equals(res.server?.trim(), ignoreCase = true) }
+                ).joinToString(" › ")
+                val serverName = when {
+                    structuredHierarchy.isNotBlank() -> structuredHierarchy
+                    res.name != null -> "${scraper.name} (${res.name})"
+                    else -> scraper.name
+                }
                 val source = res.toStreamSource(scraper.formats).copy(
                     serverName = serverName
                 )

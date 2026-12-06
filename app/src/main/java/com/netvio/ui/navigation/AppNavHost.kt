@@ -1,13 +1,18 @@
 package com.netvio.ui.navigation
 
 import androidx.compose.animation.*
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -23,6 +28,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavController
@@ -43,6 +49,10 @@ import com.netvio.ui.search.SearchScreen
 import com.netvio.ui.components.AppSnackbarController
 import com.netvio.ui.components.AppSnackbarHost
 import com.netvio.ui.components.AppSnackbarHostState
+import com.netvio.ui.components.GlassOverlayHostLayer
+import com.netvio.ui.components.GlassOverlayHostState
+import com.netvio.ui.components.LocalActiveHazeState
+import com.netvio.ui.components.LocalGlassOverlayHost
 import com.netvio.ui.components.LocalSnackbarController
 import com.netvio.ui.profile.DetroitProfileUnlockDialog
 import com.netvio.ui.profile.QuickProfileSwitcherDialog
@@ -267,6 +277,7 @@ fun AppNavHost(
     val navbarStyle by preferencesRepository.navbarStyle.collectAsState(initial = com.netvio.data.preferences.NavbarStyle.FLOATING)
     val isAmoledMode by preferencesRepository.amoledMode.collectAsState(initial = true)
     val isUiBlurEnabled by preferencesRepository.uiBlurEnabled.collectAsState(initial = true)
+    val glassStyle by preferencesRepository.glassStyle.collectAsState(initial = com.netvio.data.preferences.GlassStyle.FROSTED)
 
     val windowDimensions = com.netvio.ui.theme.rememberWindowDimensions()
 
@@ -278,15 +289,22 @@ fun AppNavHost(
 
     val tabReselectionEvents = remember { kotlinx.coroutines.flow.MutableSharedFlow<NavTab>(extraBufferCapacity = 1) }
     val navbarHazeState = rememberHazeState()
+    val overlayHazeState = rememberHazeState()
+    val glassOverlayHostState = remember { GlassOverlayHostState() }
+    val liquidBackdropController = com.netvio.ui.theme.rememberLiquidBackdropController()
 
     CompositionLocalProvider(
         LocalNavbarVisible provides navbarVisible,
         LocalNavbarHazeState provides navbarHazeState,
+        LocalActiveHazeState provides overlayHazeState,
+        LocalGlassOverlayHost provides glassOverlayHostState,
+        com.netvio.ui.theme.LocalLiquidBackdropController provides liquidBackdropController,
         com.netvio.ui.components.LocalCardScaleMode provides cardScaleMode,
         LocalSnackbarController provides snackbarController,
         LocalTabReselection provides tabReselectionEvents,
         com.netvio.ui.theme.LocalAmoledMode provides isAmoledMode,
-        com.netvio.ui.theme.LocalUiBlurEnabled provides isUiBlurEnabled
+        com.netvio.ui.theme.LocalUiBlurEnabled provides isUiBlurEnabled,
+        com.netvio.ui.theme.LocalGlassStyle provides glassStyle
     ) {
         val profileManager = remember { com.netvio.data.profile.ProfileManager.getInstance(context) }
         val activeProfile by profileManager.activeProfile.collectAsState()
@@ -309,34 +327,64 @@ fun AppNavHost(
         }
 
         if (!isCurrentProfileUnlocked) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-            ) {
-                DetroitProfileUnlockDialog(
-                    profile = activeProfile,
-                    onDismissRequest = {
-                        activity?.finish()
-                    },
-                    onUnlocked = {
-                        profileManager.unlockProfile(activeProfile.id)
-                    },
-                    onSwitchProfileClick = {
-                        showColdStartSwitcher = true
-                    }
-                )
-
-                if (showColdStartSwitcher) {
-                    QuickProfileSwitcherDialog(
-                        onDismissRequest = { showColdStartSwitcher = false },
-                        onManageProfilesClick = {
-                            showColdStartSwitcher = false
+            CompositionLocalProvider(LocalActiveHazeState provides null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                ) {
+                    DetroitProfileUnlockDialog(
+                        profile = activeProfile,
+                        onDismissRequest = {
+                            activity?.finish()
+                        },
+                        onUnlocked = {
+                            profileManager.unlockProfile(activeProfile.id)
+                        },
+                        onSwitchProfileClick = {
+                            showColdStartSwitcher = true
                         }
                     )
+
+                    if (showColdStartSwitcher) {
+                        QuickProfileSwitcherDialog(
+                            onDismissRequest = { showColdStartSwitcher = false },
+                            onManageProfilesClick = {
+                                showColdStartSwitcher = false
+                            }
+                        )
+                    }
                 }
             }
             return@CompositionLocalProvider
+        }
+
+        val tvManager = remember { com.netvio.data.tv.TvCompanionManager.getInstance(context) }
+        val tvConnState by tvManager.connectionState.collectAsState()
+        val connectedTv by tvManager.connectedTv.collectAsState()
+        val tvNowPlaying by tvManager.nowPlaying.collectAsState()
+        var showGlobalTvRemoteSheet by remember { mutableStateOf(false) }
+        var dismissedPillForTvId by remember { mutableStateOf<String?>(null) }
+
+        LaunchedEffect(tvConnState) {
+            if (tvConnState == com.netvio.data.tv.TvConnectionState.DISCONNECTED) {
+                dismissedPillForTvId = null
+            }
+        }
+
+        LaunchedEffect(tvManager) {
+            tvManager.pairEvents.collect { event ->
+                when (event) {
+                    is com.netvio.data.tv.TvPairEvent.Paired -> {
+                        dismissedPillForTvId = null
+                        snackbarController.show("Paired with ${event.tv.name}")
+                        showGlobalTvRemoteSheet = true
+                    }
+                    is com.netvio.data.tv.TvPairEvent.Failed -> {
+                        snackbarController.show(event.message)
+                    }
+                }
+            }
         }
 
         val showNavRail = windowDimensions.useSideNavigationRail && !isFullscreen
@@ -356,13 +404,18 @@ fun AppNavHost(
         } else {
             0.dp
         }
+        val navBottomClearanceBase = if (navbarStyle == com.netvio.data.preferences.NavbarStyle.FLOATING) {
+            Dimens.bottomClearanceFloating
+        } else {
+            Dimens.bottomClearanceDocked
+        }
         val navigationLayoutState = NavigationLayoutState(
             hasBottomNav = showBottomNav,
             hasSideRail = showNavRail,
             isRailFloating = showNavRail && navbarStyle == com.netvio.data.preferences.NavbarStyle.FLOATING,
             isCompactRail = windowDimensions.isCompactHeight,
             sideRailStartClearance = sideRailStartClearance,
-            bottomNavClearance = 94.dp + navBarBottomInset
+            bottomNavClearance = navBottomClearanceBase + navBarBottomInset
         )
 
         val onSelectNavTab: (NavTab) -> Unit = { tab ->
@@ -419,19 +472,114 @@ fun AppNavHost(
                 containerColor = MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0)
             ) { innerPadding ->
+                val isLowEndDevice = remember(context) { context.isLowEndHardware() }
+                val captureLiquidBackdrop = isUiBlurEnabled &&
+                    glassStyle == com.netvio.data.preferences.GlassStyle.LIQUID &&
+                    android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+                    !isLowEndDevice
+                val visibleEntries by navController.visibleEntries.collectAsState()
+                val isSelfManagedInTree = currentRoute == NavTab.HOME.route ||
+                    normalizeNavTabRoute(currentRoute) == NavTab.LIBRARY.route ||
+                    isFullscreen ||
+                    visibleEntries.any {
+                        val r = it.destination.route
+                        r == NavTab.HOME.route ||
+                            normalizeNavTabRoute(r) == NavTab.LIBRARY.route ||
+                            (r != null && (r.startsWith("details") || r.startsWith("player") || r.startsWith("plugin_manager") || r.startsWith("settings/")))
+                    }
+                val isLiquidStyleActive = glassStyle == com.netvio.data.preferences.GlassStyle.LIQUID
+                val isRtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
                 Box(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .hazeSource(state = overlayHazeState)
+                    ) {
                     NavHost(
                         navController = navController,
                         startDestination = NavTab.HOME.route,
-                        modifier = Modifier.fillMaxSize(),
-                        enterTransition = { fadeIn(animationSpec = tween(150)) },
-                        exitTransition = { fadeOut(animationSpec = tween(150)) },
-                        popEnterTransition = { fadeIn(animationSpec = tween(150)) },
-                        popExitTransition = { fadeOut(animationSpec = tween(150)) }
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .liquidBackdropSource(liquidBackdropController, active = captureLiquidBackdrop && !isSelfManagedInTree),
+                        enterTransition = {
+                            EuthopiarNavTransitions.tabEnter(
+                                fromRoute = initialState.destination.route,
+                                toRoute = targetState.destination.route,
+                                reduceMotion = reduceMotion,
+                                isLiquidGlass = isLiquidStyleActive,
+                                isRtl = isRtl
+                            )
+                        },
+                        exitTransition = {
+                            EuthopiarNavTransitions.tabExit(
+                                fromRoute = initialState.destination.route,
+                                toRoute = targetState.destination.route,
+                                reduceMotion = reduceMotion,
+                                isLiquidGlass = isLiquidStyleActive,
+                                isRtl = isRtl
+                            )
+                        },
+                        popEnterTransition = {
+                            EuthopiarNavTransitions.tabEnter(
+                                fromRoute = initialState.destination.route,
+                                toRoute = targetState.destination.route,
+                                reduceMotion = reduceMotion,
+                                isLiquidGlass = isLiquidStyleActive,
+                                isRtl = isRtl
+                            )
+                        },
+                        popExitTransition = {
+                            EuthopiarNavTransitions.tabExit(
+                                fromRoute = initialState.destination.route,
+                                toRoute = targetState.destination.route,
+                                reduceMotion = reduceMotion,
+                                isLiquidGlass = isLiquidStyleActive,
+                                isRtl = isRtl
+                            )
+                        }
                     ) {
-            composable(NavTab.HOME.route) {
+            composable(
+                route = NavTab.HOME.route,
+                enterTransition = {
+                    EuthopiarNavTransitions.tabEnter(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                },
+                exitTransition = {
+                    EuthopiarNavTransitions.tabExit(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                },
+                popEnterTransition = {
+                    EuthopiarNavTransitions.tabEnter(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                },
+                popExitTransition = {
+                    EuthopiarNavTransitions.tabExit(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                }
+            ) {
                 HomeScreen(
                     registry = registry,
+                    liquidBackdropController = if (captureLiquidBackdrop) liquidBackdropController else null,
                     modifier = Modifier
                         .fillMaxSize()
                         .hazeSource(state = navbarHazeState),
@@ -507,7 +655,45 @@ fun AppNavHost(
                 )
             }
 
-            composable(NavTab.SEARCH.route) {
+            composable(
+                route = NavTab.SEARCH.route,
+                enterTransition = {
+                    EuthopiarNavTransitions.tabEnter(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                },
+                exitTransition = {
+                    EuthopiarNavTransitions.tabExit(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                },
+                popEnterTransition = {
+                    EuthopiarNavTransitions.tabEnter(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                },
+                popExitTransition = {
+                    EuthopiarNavTransitions.tabExit(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                }
+            ) {
                 SearchScreen(
                     modifier = Modifier
                         .fillMaxSize()
@@ -559,46 +745,10 @@ fun AppNavHost(
                     navArgument("posterUrl") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("logoUrl") { type = NavType.StringType; nullable = true; defaultValue = null }
                 ),
-                enterTransition = {
-                    if (reduceMotion) {
-                        fadeIn(animationSpec = tween(180))
-                    } else {
-                        slideInHorizontally(
-                            initialOffsetX = { it },
-                            animationSpec = tween(280, easing = FastOutSlowInEasing)
-                        ) + fadeIn(animationSpec = tween(200))
-                    }
-                },
-                exitTransition = {
-                    if (reduceMotion) {
-                        fadeOut(animationSpec = tween(180))
-                    } else {
-                        slideOutHorizontally(
-                            targetOffsetX = { -it / 4 },
-                            animationSpec = tween(280, easing = FastOutSlowInEasing)
-                        ) + fadeOut(animationSpec = tween(200))
-                    }
-                },
-                popEnterTransition = {
-                    if (reduceMotion) {
-                        fadeIn(animationSpec = tween(180))
-                    } else {
-                        slideInHorizontally(
-                            initialOffsetX = { -it / 4 },
-                            animationSpec = tween(250, easing = FastOutSlowInEasing)
-                        ) + fadeIn(animationSpec = tween(200))
-                    }
-                },
-                popExitTransition = {
-                    if (reduceMotion) {
-                        fadeOut(animationSpec = tween(180))
-                    } else {
-                        slideOutHorizontally(
-                            targetOffsetX = { it },
-                            animationSpec = tween(250, easing = FastOutSlowInEasing)
-                        ) + fadeOut(animationSpec = tween(200))
-                    }
-                }
+                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
+                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
+                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
+                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) { backStackEntry ->
                 val rawMediaId = backStackEntry.arguments?.getString("mediaId") ?: return@composable
                 val mediaId = safeDecode(rawMediaId)
@@ -755,46 +905,10 @@ fun AppNavHost(
                     navArgument("title") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("subtitle") { type = NavType.StringType; nullable = true; defaultValue = null }
                 ),
-                enterTransition = {
-                    if (reduceMotion) {
-                        fadeIn(animationSpec = tween(180))
-                    } else {
-                        slideInHorizontally(
-                            initialOffsetX = { it },
-                            animationSpec = tween(280, easing = FastOutSlowInEasing)
-                        ) + fadeIn(animationSpec = tween(200))
-                    }
-                },
-                exitTransition = {
-                    if (reduceMotion) {
-                        fadeOut(animationSpec = tween(180))
-                    } else {
-                        slideOutHorizontally(
-                            targetOffsetX = { -it / 4 },
-                            animationSpec = tween(280, easing = FastOutSlowInEasing)
-                        ) + fadeOut(animationSpec = tween(200))
-                    }
-                },
-                popEnterTransition = {
-                    if (reduceMotion) {
-                        fadeIn(animationSpec = tween(180))
-                    } else {
-                        slideInHorizontally(
-                            initialOffsetX = { -it / 4 },
-                            animationSpec = tween(250, easing = FastOutSlowInEasing)
-                        ) + fadeIn(animationSpec = tween(200))
-                    }
-                },
-                popExitTransition = {
-                    if (reduceMotion) {
-                        fadeOut(animationSpec = tween(180))
-                    } else {
-                        slideOutHorizontally(
-                            targetOffsetX = { it },
-                            animationSpec = tween(250, easing = FastOutSlowInEasing)
-                        ) + fadeOut(animationSpec = tween(200))
-                    }
-                }
+                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
+                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
+                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
+                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) { backStackEntry ->
                 val rawKey = backStackEntry.arguments?.getString("key") ?: return@composable
                 val catalogKey = safeDecode(rawKey)
@@ -834,7 +948,45 @@ fun AppNavHost(
                 )
             }
 
-            composable(NavTab.LIBRARY.route) {
+            composable(
+                route = NavTab.LIBRARY.route,
+                enterTransition = {
+                    EuthopiarNavTransitions.tabEnter(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                },
+                exitTransition = {
+                    EuthopiarNavTransitions.tabExit(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                },
+                popEnterTransition = {
+                    EuthopiarNavTransitions.tabEnter(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                },
+                popExitTransition = {
+                    EuthopiarNavTransitions.tabExit(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                }
+            ) {
                 com.netvio.ui.library.LibraryScreen(
                     modifier = Modifier
                         .fillMaxSize()
@@ -905,7 +1057,43 @@ fun AppNavHost(
                 route = "${NavTab.LIBRARY.route}?filter={filter}",
                 arguments = listOf(
                     navArgument("filter") { type = NavType.StringType; nullable = true; defaultValue = null }
-                )
+                ),
+                enterTransition = {
+                    EuthopiarNavTransitions.tabEnter(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                },
+                exitTransition = {
+                    EuthopiarNavTransitions.tabExit(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                },
+                popEnterTransition = {
+                    EuthopiarNavTransitions.tabEnter(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                },
+                popExitTransition = {
+                    EuthopiarNavTransitions.tabExit(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                }
             ) { backStackEntry ->
                 val filterArg = backStackEntry.arguments?.getString("filter")
                 val initialFilter = when (filterArg?.lowercase()) {
@@ -991,7 +1179,45 @@ fun AppNavHost(
                 }
             }
 
-            composable(NavTab.PROFILE.route) {
+            composable(
+                route = NavTab.PROFILE.route,
+                enterTransition = {
+                    EuthopiarNavTransitions.tabEnter(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                },
+                exitTransition = {
+                    EuthopiarNavTransitions.tabExit(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                },
+                popEnterTransition = {
+                    EuthopiarNavTransitions.tabEnter(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                },
+                popExitTransition = {
+                    EuthopiarNavTransitions.tabExit(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                }
+            ) {
                 com.netvio.ui.profile.ProfileScreen(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1000,7 +1226,45 @@ fun AppNavHost(
                 )
             }
 
-            composable("settings") {
+            composable(
+                route = "settings",
+                enterTransition = {
+                    EuthopiarNavTransitions.tabEnter(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                },
+                exitTransition = {
+                    EuthopiarNavTransitions.tabExit(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                },
+                popEnterTransition = {
+                    EuthopiarNavTransitions.tabEnter(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                },
+                popExitTransition = {
+                    EuthopiarNavTransitions.tabExit(
+                        fromRoute = initialState.destination.route,
+                        toRoute = targetState.destination.route,
+                        reduceMotion = reduceMotion,
+                        isLiquidGlass = isLiquidStyleActive,
+                        isRtl = isRtl
+                    )
+                }
+            ) {
                 com.netvio.ui.profile.ProfileScreen(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1011,38 +1275,10 @@ fun AppNavHost(
 
             composable(
                 route = "settings/playback",
-                enterTransition = {
-                    if (reduceMotion) fadeIn(animationSpec = tween(180)) else slideInHorizontally(
-                        initialOffsetX = { it },
-                        animationSpec = tween(280, easing = FastOutSlowInEasing)
-                    ) + fadeIn(animationSpec = tween(200))
-                },
-                exitTransition = {
-                    if (reduceMotion) {
-                        fadeOut(animationSpec = tween(180))
-                    } else {
-                        slideOutHorizontally(
-                            targetOffsetX = { -it / 4 },
-                            animationSpec = tween(280, easing = FastOutSlowInEasing)
-                        ) + fadeOut(animationSpec = tween(200))
-                    }
-                },
-                popEnterTransition = {
-                    if (reduceMotion) {
-                        fadeIn(animationSpec = tween(180))
-                    } else {
-                        slideInHorizontally(
-                            initialOffsetX = { -it / 4 },
-                            animationSpec = tween(250, easing = FastOutSlowInEasing)
-                        ) + fadeIn(animationSpec = tween(200))
-                    }
-                },
-                popExitTransition = {
-                    if (reduceMotion) fadeOut(animationSpec = tween(140)) else slideOutHorizontally(
-                        targetOffsetX = { it },
-                        animationSpec = tween(160, easing = FastOutLinearInEasing)
-                    ) + fadeOut(animationSpec = tween(140))
-                }
+                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
+                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
+                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
+                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) {
                 com.netvio.ui.settings.pages.PlaybackSettingsPage(
                     onBack = { navController.popBackStack() }
@@ -1051,38 +1287,10 @@ fun AppNavHost(
 
             composable(
                 route = "settings/appearance",
-                enterTransition = {
-                    if (reduceMotion) fadeIn(animationSpec = tween(180)) else slideInHorizontally(
-                        initialOffsetX = { it },
-                        animationSpec = tween(280, easing = FastOutSlowInEasing)
-                    ) + fadeIn(animationSpec = tween(200))
-                },
-                exitTransition = {
-                    if (reduceMotion) {
-                        fadeOut(animationSpec = tween(180))
-                    } else {
-                        slideOutHorizontally(
-                            targetOffsetX = { -it / 4 },
-                            animationSpec = tween(280, easing = FastOutSlowInEasing)
-                        ) + fadeOut(animationSpec = tween(200))
-                    }
-                },
-                popEnterTransition = {
-                    if (reduceMotion) {
-                        fadeIn(animationSpec = tween(180))
-                    } else {
-                        slideInHorizontally(
-                            initialOffsetX = { -it / 4 },
-                            animationSpec = tween(250, easing = FastOutSlowInEasing)
-                        ) + fadeIn(animationSpec = tween(200))
-                    }
-                },
-                popExitTransition = {
-                    if (reduceMotion) fadeOut(animationSpec = tween(140)) else slideOutHorizontally(
-                        targetOffsetX = { it },
-                        animationSpec = tween(160, easing = FastOutLinearInEasing)
-                    ) + fadeOut(animationSpec = tween(140))
-                }
+                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
+                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
+                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
+                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) {
                 com.netvio.ui.settings.pages.AppearanceSettingsPage(
                     onBack = { navController.popBackStack() }
@@ -1091,38 +1299,10 @@ fun AppNavHost(
 
             composable(
                 route = "settings/catalogs",
-                enterTransition = {
-                    if (reduceMotion) fadeIn(animationSpec = tween(180)) else slideInHorizontally(
-                        initialOffsetX = { it },
-                        animationSpec = tween(280, easing = FastOutSlowInEasing)
-                    ) + fadeIn(animationSpec = tween(200))
-                },
-                exitTransition = {
-                    if (reduceMotion) {
-                        fadeOut(animationSpec = tween(180))
-                    } else {
-                        slideOutHorizontally(
-                            targetOffsetX = { -it / 4 },
-                            animationSpec = tween(280, easing = FastOutSlowInEasing)
-                        ) + fadeOut(animationSpec = tween(200))
-                    }
-                },
-                popEnterTransition = {
-                    if (reduceMotion) {
-                        fadeIn(animationSpec = tween(180))
-                    } else {
-                        slideInHorizontally(
-                            initialOffsetX = { -it / 4 },
-                            animationSpec = tween(250, easing = FastOutSlowInEasing)
-                        ) + fadeIn(animationSpec = tween(200))
-                    }
-                },
-                popExitTransition = {
-                    if (reduceMotion) fadeOut(animationSpec = tween(140)) else slideOutHorizontally(
-                        targetOffsetX = { it },
-                        animationSpec = tween(160, easing = FastOutSlowInEasing)
-                    ) + fadeOut(animationSpec = tween(140))
-                }
+                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
+                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
+                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
+                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) {
                 com.netvio.ui.settings.pages.CatalogManagerPage(
                     onBack = { navController.popBackStack() }
@@ -1131,38 +1311,10 @@ fun AppNavHost(
 
             composable(
                 route = "settings/integrations",
-                enterTransition = {
-                    if (reduceMotion) fadeIn(animationSpec = tween(180)) else slideInHorizontally(
-                        initialOffsetX = { it },
-                        animationSpec = tween(280, easing = FastOutSlowInEasing)
-                    ) + fadeIn(animationSpec = tween(200))
-                },
-                exitTransition = {
-                    if (reduceMotion) {
-                        fadeOut(animationSpec = tween(180))
-                    } else {
-                        slideOutHorizontally(
-                            targetOffsetX = { -it / 4 },
-                            animationSpec = tween(280, easing = FastOutSlowInEasing)
-                        ) + fadeOut(animationSpec = tween(200))
-                    }
-                },
-                popEnterTransition = {
-                    if (reduceMotion) {
-                        fadeIn(animationSpec = tween(180))
-                    } else {
-                        slideInHorizontally(
-                            initialOffsetX = { -it / 4 },
-                            animationSpec = tween(250, easing = FastOutSlowInEasing)
-                        ) + fadeIn(animationSpec = tween(200))
-                    }
-                },
-                popExitTransition = {
-                    if (reduceMotion) fadeOut(animationSpec = tween(140)) else slideOutHorizontally(
-                        targetOffsetX = { it },
-                        animationSpec = tween(160, easing = FastOutLinearInEasing)
-                    ) + fadeOut(animationSpec = tween(140))
-                }
+                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
+                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
+                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
+                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) {
                 com.netvio.ui.settings.pages.IntegrationsSettingsPage(
                     onBack = { navController.popBackStack() }
@@ -1171,38 +1323,10 @@ fun AppNavHost(
 
             composable(
                 route = "settings/tv_companion",
-                enterTransition = {
-                    if (reduceMotion) fadeIn(animationSpec = tween(180)) else slideInHorizontally(
-                        initialOffsetX = { it },
-                        animationSpec = tween(280, easing = FastOutSlowInEasing)
-                    ) + fadeIn(animationSpec = tween(200))
-                },
-                exitTransition = {
-                    if (reduceMotion) {
-                        fadeOut(animationSpec = tween(180))
-                    } else {
-                        slideOutHorizontally(
-                            targetOffsetX = { -it / 4 },
-                            animationSpec = tween(280, easing = FastOutSlowInEasing)
-                        ) + fadeOut(animationSpec = tween(200))
-                    }
-                },
-                popEnterTransition = {
-                    if (reduceMotion) {
-                        fadeIn(animationSpec = tween(180))
-                    } else {
-                        slideInHorizontally(
-                            initialOffsetX = { -it / 4 },
-                            animationSpec = tween(250, easing = FastOutSlowInEasing)
-                        ) + fadeIn(animationSpec = tween(200))
-                    }
-                },
-                popExitTransition = {
-                    if (reduceMotion) fadeOut(animationSpec = tween(140)) else slideOutHorizontally(
-                        targetOffsetX = { it },
-                        animationSpec = tween(160, easing = FastOutLinearInEasing)
-                    ) + fadeOut(animationSpec = tween(140))
-                }
+                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
+                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
+                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
+                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) {
                 com.netvio.ui.settings.pages.TvCompanionSettingsPage(
                     onBack = { navController.popBackStack() }
@@ -1211,38 +1335,10 @@ fun AppNavHost(
 
             composable(
                 route = "settings/plugins",
-                enterTransition = {
-                    if (reduceMotion) fadeIn(animationSpec = tween(180)) else slideInHorizontally(
-                        initialOffsetX = { it },
-                        animationSpec = tween(280, easing = FastOutSlowInEasing)
-                    ) + fadeIn(animationSpec = tween(200))
-                },
-                exitTransition = {
-                    if (reduceMotion) {
-                        fadeOut(animationSpec = tween(180))
-                    } else {
-                        slideOutHorizontally(
-                            targetOffsetX = { -it / 4 },
-                            animationSpec = tween(280, easing = FastOutSlowInEasing)
-                        ) + fadeOut(animationSpec = tween(200))
-                    }
-                },
-                popEnterTransition = {
-                    if (reduceMotion) {
-                        fadeIn(animationSpec = tween(180))
-                    } else {
-                        slideInHorizontally(
-                            initialOffsetX = { -it / 4 },
-                            animationSpec = tween(250, easing = FastOutSlowInEasing)
-                        ) + fadeIn(animationSpec = tween(200))
-                    }
-                },
-                popExitTransition = {
-                    if (reduceMotion) fadeOut(animationSpec = tween(140)) else slideOutHorizontally(
-                        targetOffsetX = { it },
-                        animationSpec = tween(160, easing = FastOutLinearInEasing)
-                    ) + fadeOut(animationSpec = tween(140))
-                }
+                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
+                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
+                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
+                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) {
                 com.netvio.ui.settings.pages.PluginsSettingsPage(
                     onBack = { navController.popBackStack() },
@@ -1257,38 +1353,10 @@ fun AppNavHost(
                         type = androidx.navigation.NavType.StringType
                     }
                 ),
-                enterTransition = {
-                    if (reduceMotion) fadeIn(animationSpec = tween(180)) else slideInHorizontally(
-                        initialOffsetX = { it },
-                        animationSpec = tween(280, easing = FastOutSlowInEasing)
-                    ) + fadeIn(animationSpec = tween(200))
-                },
-                exitTransition = {
-                    if (reduceMotion) {
-                        fadeOut(animationSpec = tween(180))
-                    } else {
-                        slideOutHorizontally(
-                            targetOffsetX = { -it / 4 },
-                            animationSpec = tween(280, easing = FastOutSlowInEasing)
-                        ) + fadeOut(animationSpec = tween(200))
-                    }
-                },
-                popEnterTransition = {
-                    if (reduceMotion) {
-                        fadeIn(animationSpec = tween(180))
-                    } else {
-                        slideInHorizontally(
-                            initialOffsetX = { -it / 4 },
-                            animationSpec = tween(250, easing = FastOutSlowInEasing)
-                        ) + fadeIn(animationSpec = tween(200))
-                    }
-                },
-                popExitTransition = {
-                    if (reduceMotion) fadeOut(animationSpec = tween(140)) else slideOutHorizontally(
-                        targetOffsetX = { it },
-                        animationSpec = tween(160, easing = FastOutLinearInEasing)
-                    ) + fadeOut(animationSpec = tween(140))
-                }
+                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
+                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
+                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
+                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) { backStackEntry ->
                 val encodedUrl = backStackEntry.arguments?.getString("encodedRepoUrl") ?: ""
                 val decodedUrl = try {
@@ -1304,38 +1372,10 @@ fun AppNavHost(
 
             composable(
                 route = "settings/storage",
-                enterTransition = {
-                    if (reduceMotion) fadeIn(animationSpec = tween(180)) else slideInHorizontally(
-                        initialOffsetX = { it },
-                        animationSpec = tween(280, easing = FastOutSlowInEasing)
-                    ) + fadeIn(animationSpec = tween(200))
-                },
-                exitTransition = {
-                    if (reduceMotion) {
-                        fadeOut(animationSpec = tween(180))
-                    } else {
-                        slideOutHorizontally(
-                            targetOffsetX = { -it / 4 },
-                            animationSpec = tween(280, easing = FastOutSlowInEasing)
-                        ) + fadeOut(animationSpec = tween(200))
-                    }
-                },
-                popEnterTransition = {
-                    if (reduceMotion) {
-                        fadeIn(animationSpec = tween(180))
-                    } else {
-                        slideInHorizontally(
-                            initialOffsetX = { -it / 4 },
-                            animationSpec = tween(250, easing = FastOutSlowInEasing)
-                        ) + fadeIn(animationSpec = tween(200))
-                    }
-                },
-                popExitTransition = {
-                    if (reduceMotion) fadeOut(animationSpec = tween(140)) else slideOutHorizontally(
-                        targetOffsetX = { it },
-                        animationSpec = tween(160, easing = FastOutLinearInEasing)
-                    ) + fadeOut(animationSpec = tween(140))
-                }
+                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
+                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
+                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
+                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) {
                 com.netvio.ui.settings.pages.StorageSettingsPage(
                     onBack = { navController.popBackStack() }
@@ -1344,46 +1384,10 @@ fun AppNavHost(
 
             composable(
                 route = "plugin_manager",
-                enterTransition = {
-                    if (reduceMotion) {
-                        fadeIn(animationSpec = tween(180))
-                    } else {
-                        slideInHorizontally(
-                            initialOffsetX = { it },
-                            animationSpec = tween(280, easing = FastOutSlowInEasing)
-                        ) + fadeIn(animationSpec = tween(200))
-                    }
-                },
-                exitTransition = {
-                    if (reduceMotion) {
-                        fadeOut(animationSpec = tween(180))
-                    } else {
-                        slideOutHorizontally(
-                            targetOffsetX = { -it / 4 },
-                            animationSpec = tween(280, easing = FastOutSlowInEasing)
-                        ) + fadeOut(animationSpec = tween(200))
-                    }
-                },
-                popEnterTransition = {
-                    if (reduceMotion) {
-                        fadeIn(animationSpec = tween(180))
-                    } else {
-                        slideInHorizontally(
-                            initialOffsetX = { -it / 4 },
-                            animationSpec = tween(250, easing = FastOutSlowInEasing)
-                        ) + fadeIn(animationSpec = tween(200))
-                    }
-                },
-                popExitTransition = {
-                    if (reduceMotion) {
-                        fadeOut(animationSpec = tween(180))
-                    } else {
-                        slideOutHorizontally(
-                            targetOffsetX = { it },
-                            animationSpec = tween(250, easing = FastOutSlowInEasing)
-                        ) + fadeOut(animationSpec = tween(200))
-                    }
-                }
+                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
+                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
+                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
+                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) {
                 com.netvio.ui.settings.PluginManagerScreen(
                     onBack = { navController.popBackStack() }
@@ -1413,25 +1417,183 @@ fun AppNavHost(
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
             }
+                    }
 
-            val targetSnackbarPadding = if (showBottomNav && navbarVisible.value) 94.dp else Dimens.spacing16
-            val snackbarBottomPadding by animateDpAsState(
-                targetValue = targetSnackbarPadding,
-                animationSpec = if (reduceMotion) {
-                    snap()
-                } else if (targetSnackbarPadding > Dimens.spacing16) {
-                    tween(durationMillis = 220, easing = AppleDecelCurve)
-                } else {
-                    tween(durationMillis = 140, easing = HudExitEasing)
+            val snackbarLiftTarget = if (showBottomNav && navbarVisible.value) 1f else 0f
+            val snackbarLiftProgress by animateFloatAsState(
+                targetValue = snackbarLiftTarget,
+                animationSpec = when {
+                    reduceMotion -> snap()
+                    snackbarLiftTarget > 0.5f -> tween(durationMillis = Motion.DurationEnter, easing = Motion.EaseOutQuint)
+                    else -> tween(durationMillis = Motion.DurationExit, easing = Motion.EaseOutQuint)
                 },
-                label = "snackbarBottomPadding"
+                label = "snackbarLiftProgress"
             )
+            val snackbarExtraLiftPx = with(LocalDensity.current) {
+                (navBottomClearanceBase - Dimens.spacing16).coerceAtLeast(0.dp).toPx()
+            }
+
             AppSnackbarHost(
                 hostState = snackbarHostState,
-                bottomPadding = snackbarBottomPadding
+                bottomPadding = Dimens.spacing16,
+                modifier = Modifier
+                    .zIndex(180f)
+                    .graphicsLayer {
+                        translationY = -(snackbarLiftProgress * snackbarExtraLiftPx)
+                    }
+            )
+
+            val activeConnectedTv = connectedTv
+            val showTvQuickPill = activeConnectedTv != null &&
+                tvConnState == com.netvio.data.tv.TvConnectionState.CONNECTED &&
+                !currentRoute.startsWith("player") &&
+                currentRoute != "settings/tv_companion" &&
+                dismissedPillForTvId != activeConnectedTv.id
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(175f)
+                    .padding(horizontal = Dimens.spacing16),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                AnimatedVisibility(
+                    visible = showTvQuickPill,
+                    enter = if (reduceMotion) fadeIn(tween(0)) else fadeIn(tween(Motion.DurationEnter)) + slideInVertically(tween(Motion.DurationEnter)) { it / 2 },
+                    exit = if (reduceMotion) fadeOut(tween(0)) else fadeOut(tween(Motion.DurationExit)) + slideOutVertically(tween(Motion.DurationExit)) { it / 2 },
+                    modifier = Modifier
+                        .padding(bottom = Dimens.spacing12 + navBarBottomInset)
+                        .graphicsLayer {
+                            translationY = -(snackbarLiftProgress * snackbarExtraLiftPx)
+                        }
+                ) {
+                    if (activeConnectedTv != null) {
+                        TvQuickRemotePill(
+                            tvName = activeConnectedTv.name,
+                            nowPlaying = tvNowPlaying,
+                            hazeState = overlayHazeState,
+                            isAmoled = isAmoledMode,
+                            onOpenRemote = { showGlobalTvRemoteSheet = true },
+                            onTogglePlayPause = {
+                                tvManager.sendCommandAsync(
+                                    com.netvio.data.tv.TvRemoteCommand(command = "play_pause")
+                                )
+                            },
+                            onDismiss = { dismissedPillForTvId = activeConnectedTv.id }
+                        )
+                    }
+                }
+            }
+
+            if (showGlobalTvRemoteSheet) {
+                com.netvio.ui.tv.TvCompanionSheet(
+                    onDismiss = { showGlobalTvRemoteSheet = false }
+                )
+            }
+
+
+            GlassOverlayHostLayer(
+                hostState = glassOverlayHostState,
+                hazeState = overlayHazeState,
+                modifier = Modifier.zIndex(200f)
             )
         }
     }
+        }
+    }
+}
+
+@Composable
+private fun TvQuickRemotePill(
+    tvName: String,
+    nowPlaying: com.netvio.data.tv.TvNowPlayingState?,
+    hazeState: dev.chrisbanes.haze.HazeState,
+    isAmoled: Boolean,
+    onOpenRemote: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val pillShape = RoundedCornerShape(999.dp)
+    val npTitle = nowPlaying?.title?.takeIf { it.isNotBlank() }
+    val epTag = com.netvio.data.tv.TvCompanionProtocol.formatEpisodeTag(
+        nowPlaying?.seasonNumber,
+        nowPlaying?.episodeNumber
+    )
+    val subtitle = when {
+        npTitle != null && epTag != null -> "$npTitle · $epTag"
+        npTitle != null -> npTitle
+        else -> "Tap for remote"
+    }
+
+    Row(
+        modifier = Modifier
+            .widthIn(max = 340.dp)
+            .euthopiarGlassCard(
+                shape = pillShape,
+                hazeState = hazeState,
+                isAmoled = isAmoled,
+                useSpecularBrush = true
+            )
+            .border(
+                width = 0.75.dp,
+                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.16f),
+                shape = pillShape
+            )
+            .pressable(scaleDown = 0.98f, onClick = onOpenRemote)
+            .padding(start = Dimens.spacing16, end = Dimens.spacing8, top = Dimens.spacing8, bottom = Dimens.spacing8),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .background(NetvioColors.Success, CircleShape)
+        )
+        Column(
+            modifier = Modifier.weight(1f, fill = false)
+        ) {
+            Text(
+                text = tvName,
+                style = AppTypography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = androidx.compose.ui.graphics.Color.White,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = AppTypography.labelSmall,
+                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.65f),
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+        }
+        if (npTitle != null && nowPlaying != null) {
+            IconButton(
+                onClick = onTogglePlayPause,
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    imageVector = if (nowPlaying.isPlaying) {
+                        com.netvio.ui.icons.LucideIcons.Pause
+                    } else {
+                        com.netvio.ui.icons.LucideIcons.Play
+                    },
+                    contentDescription = if (nowPlaying.isPlaying) "Pause TV" else "Resume TV",
+                    tint = androidx.compose.ui.graphics.Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+        IconButton(
+            onClick = onDismiss,
+            modifier = Modifier.size(34.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Close,
+                contentDescription = "Hide TV pill",
+                tint = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.68f),
+                modifier = Modifier.size(16.dp)
+            )
         }
     }
 }

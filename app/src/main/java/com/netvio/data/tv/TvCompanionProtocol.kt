@@ -4,16 +4,33 @@ import kotlinx.serialization.Serializable
 import java.net.URI
 
 object TvCompanionProtocol {
-    const val PROTOCOL_VERSION: Int = 1
+    const val PROTOCOL_VERSION: Int = 2
     const val MDNS_SERVICE_TYPE: String = "_euthopiar._tcp."
     const val DEFAULT_PORT: Int = 47831
+    const val UDP_DISCOVERY_PORT: Int = 47832
+    const val UDP_DISCOVER_MAGIC: String = "EUTHOPIAR_DISCOVER_V1"
+    const val UDP_ANNOUNCE_MAGIC: String = "EUTHOPIAR_TV_V1"
+    const val QR_URI_SCHEME: String = "euthopiar-tv"
+    const val QR_URI_HOST: String = "pair"
+
+    fun formatEpisodeTag(seasonNumber: Int?, episodeNumber: Int?): String? {
+        val e = episodeNumber?.takeIf { it > 0 } ?: return null
+        val s = seasonNumber?.takeIf { it > 0 }
+        return if (s != null) "S$s E$e" else "E$e"
+    }
 }
 
 enum class TvConnectionState {
     DISCONNECTED,
     CONNECTING,
+    RECONNECTING,
     CONNECTED,
     ERROR
+}
+
+enum class TvRemoteMode {
+    DPAD,
+    TOUCHPAD
 }
 
 @Serializable
@@ -107,6 +124,79 @@ data class TvWsEnvelope(
     val command: TvRemoteCommand? = null,
     val error: String? = null
 )
+
+@Serializable
+data class TvUdpProbePacket(
+    val magic: String = TvCompanionProtocol.UDP_DISCOVER_MAGIC,
+    val nonce: String = ""
+)
+
+@Serializable
+data class TvUdpReplyPacket(
+    val magic: String = "",
+    val tvId: String = "",
+    val tvName: String = "",
+    val port: Int = TvCompanionProtocol.DEFAULT_PORT,
+    val version: String? = null,
+    val protocolVersion: Int = 1
+)
+
+@Serializable
+data class TvInfoResponse(
+    val ok: Boolean = false,
+    val tvId: String = "",
+    val tvName: String = "",
+    val port: Int = TvCompanionProtocol.DEFAULT_PORT,
+    val appVersion: String? = null,
+    val protocolVersion: Int = 1
+)
+
+data class TvPairUriData(
+    val host: String,
+    val port: Int,
+    val pin: String,
+    val tvName: String? = null
+)
+
+sealed interface TvPairEvent {
+    data class Paired(val tv: TvDevice, val autoPairedViaQr: Boolean) : TvPairEvent
+    data class Failed(val message: String, val hostPort: String?) : TvPairEvent
+}
+
+object TvPairUriParser {
+    /**
+     * Parses QR pairing deep links of the form:
+     * euthopiar-tv://pair?host=192.168.1.42&port=47831&pin=123456[&name=Living%20Room%20TV]
+     */
+    fun parse(rawUri: String?): TvPairUriData? {
+        val raw = rawUri?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val uri = runCatching { URI(raw) }.getOrNull() ?: return null
+        if (!uri.scheme.equals(TvCompanionProtocol.QR_URI_SCHEME, ignoreCase = true)) return null
+        if (!uri.host.equals(TvCompanionProtocol.QR_URI_HOST, ignoreCase = true)) return null
+        val params = parseQuery(uri.rawQuery.orEmpty())
+        val host = params["host"]?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val port = params["port"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: TvCompanionProtocol.DEFAULT_PORT
+        val pin = params["pin"]?.filter { it.isDigit() }?.takeIf { it.length == 6 } ?: return null
+        val endpoint = TvEndpointParser.parseHostPort("$host:$port") ?: return null
+        val name = params["name"]?.trim()?.takeIf { it.isNotBlank() }
+        return TvPairUriData(host = endpoint.first, port = endpoint.second, pin = pin, tvName = name)
+    }
+
+    private fun parseQuery(rawQuery: String): Map<String, String> {
+        if (rawQuery.isBlank()) return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        rawQuery.split('&').forEach { part ->
+            if (part.isBlank()) return@forEach
+            val idx = part.indexOf('=')
+            val k = if (idx >= 0) part.substring(0, idx) else part
+            val v = if (idx >= 0) part.substring(idx + 1) else ""
+            val dk = runCatching { java.net.URLDecoder.decode(k, "UTF-8") }.getOrDefault(k)
+            val dv = runCatching { java.net.URLDecoder.decode(v, "UTF-8") }.getOrDefault(v)
+            if (dk.isNotBlank()) out[dk] = dv
+        }
+        return out
+    }
+}
 
 object TvHandoffSanitizer {
 

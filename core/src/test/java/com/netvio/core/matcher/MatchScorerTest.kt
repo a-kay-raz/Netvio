@@ -571,4 +571,64 @@ class MatchScorerTest {
         org.junit.Assert.assertFalse("Stream with contradictory raw scraped title must be rejected", result.isAccepted)
         assertEquals(0.0, result.score, 0.001)
     }
+
+    @Test
+    fun testPrefixInflationWrongMovieRejected() {
+        val hints = MatchHints(
+            tmdbId = 67890,
+            type = ContentType.MOVIE,
+            titles = setOf("Nocturne"),
+            year = 2020
+        )
+        val noYearWrong = com.netvio.core.streams.StreamItem(
+            name = "Nocturnal Animals 1080p WEB-DL",
+            addonName = "Castle",
+            addonId = "castle"
+        )
+        val withYearWrong = com.netvio.core.streams.StreamItem(
+            name = "Nocturnal Animals (2016) 1080p",
+            addonName = "Castle",
+            addonId = "castle"
+        )
+        val noYearRes = MatchScorer.scoreStream(hints, noYearWrong)
+        val withYearRes = MatchScorer.scoreStream(hints, withYearWrong)
+        org.junit.Assert.assertFalse("Nocturnal Animals (no year) must be rejected for Nocturne", noYearRes.isAccepted)
+        org.junit.Assert.assertFalse("Nocturnal Animals (2016) must be rejected for Nocturne (2020)", withYearRes.isAccepted)
+    }
+
+    @Test
+    fun testUnverifiedThirdPartyGenericLabelCappedBelowPrimeThreshold() {
+        val hints = MatchHints(
+            tmdbId = 67890,
+            type = ContentType.MOVIE,
+            titles = setOf("Nocturne"),
+            year = 2020
+        )
+        val castleStream = com.netvio.core.streams.StreamItem(
+            name = "Castle",
+            addonName = "Castle",
+            addonId = "castle"
+        )
+        val cartoonStream = com.netvio.core.streams.StreamItem(
+            name = "TopCartoons",
+            addonName = "TopCartoons",
+            addonId = "topcartoons"
+        )
+        val hubCloudStream = com.netvio.core.streams.StreamItem(
+            name = "HubCloud 10Gbps",
+            addonName = "4KHDHub",
+            addonId = "4khdhub"
+        )
+
+        val castleRes = MatchScorer.scoreStream(hints, castleStream)
+        val cartoonRes = MatchScorer.scoreStream(hints, cartoonStream)
+        val hubCloudRes = MatchScorer.scoreStream(hints, hubCloudStream)
+
+        assertTrue(castleRes.isAccepted)
+        assertEquals(0.65, castleRes.score, 0.001)
+        assertTrue(cartoonRes.isAccepted)
+        assertEquals(0.65, cartoonRes.score, 0.001)
+        assertTrue(hubCloudRes.isAccepted)
+        assertTrue("Verified host should stay >= 0.75, got ${hubCloudRes.score}", hubCloudRes.score >= 0.75)
+    }
 }

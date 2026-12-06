@@ -188,6 +188,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         PipController.onRequestPip = { enterPipMode() }
+        com.netvio.data.tv.TvCompanionManager.getInstance(applicationContext).onAppForegrounded()
         lifecycleScope.launch(Dispatchers.IO) {
             com.netvio.data.sync.supabase.SupabaseSyncManager.getInstance(applicationContext).syncAll()
         }
@@ -195,6 +196,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        com.netvio.data.tv.TvCompanionManager.getInstance(applicationContext).onAppBackgrounded()
         com.netvio.data.sync.supabase.SupabaseSyncManager.getInstance(applicationContext).flushPendingChangesAsync()
     }
 
@@ -330,6 +332,12 @@ class MainActivity : ComponentActivity() {
 
     private fun handleDeepLink(intent: Intent?) {
         val uri = intent?.data ?: return
+        com.netvio.data.tv.TvPairUriParser.parse(uri.toString())?.let { pairData ->
+            intent.data = null
+            com.netvio.data.tv.TvCompanionManager.getInstance(applicationContext)
+                .handleIncomingPairUri(pairData)
+            return
+        }
         if (uri.scheme?.equals("Euthopiar", ignoreCase = true) == true &&
             uri.host.equals("auth", ignoreCase = true) &&
             uri.path?.startsWith("/simkl") == true

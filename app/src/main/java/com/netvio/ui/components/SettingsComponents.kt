@@ -2,26 +2,22 @@ package com.netvio.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.netvio.ui.icons.LucideIcons
 import com.netvio.ui.theme.*
 
 /**
@@ -53,10 +49,12 @@ fun SettingsGroup(
                     )
                 }
                 Text(
-                    text = title.uppercase(),
-                    style = AppTypography.labelSmall,
+                    text = title,
+                    style = AppTypography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() }
                 )
             }
@@ -67,7 +65,7 @@ fun SettingsGroup(
                 .fillMaxWidth()
                 .clip(ShapeM)
                 .background(SurfaceLow)
-                .border(HairlineWidth, Outline, ShapeM),
+                .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeM),
             content = content
         )
     }
@@ -90,7 +88,6 @@ fun SettingsRow(
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
     val effectiveOnClick = onClick ?: if (checked != null && onCheckedChange != null) {
         { onCheckedChange(!checked) }
     } else null
@@ -99,11 +96,11 @@ fun SettingsRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
+            .defaultMinSize(minHeight = Dimens.spacing56)
             .then(
                 if (isClickable) {
                     Modifier
-                        .tvFocusable(shape = ShapeM)
+                        .tvFocusable(shape = ShapeM, focusedScale = 1.0f)
                         .pressable(
                             enabled = enabled,
                             role = if (checked != null) Role.Switch else Role.Button,
@@ -119,45 +116,52 @@ fun SettingsRow(
             Text(
                 text = title,
                 style = AppTypography.bodyLarge,
-                color = if (enabled) TextPrimary else TextTertiary
+                color = if (enabled) TextPrimary else TextTertiary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     style = AppTypography.bodyMedium,
-                    color = TextSecondary
+                    color = TextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
         if (trailingContent != null) {
-            trailingContent()
             Spacer(modifier = Modifier.width(Dimens.spacing8))
+            trailingContent()
         }
 
         if (value != null) {
+            Spacer(modifier = Modifier.width(Dimens.spacing8))
             Text(
                 text = value,
-                style = AppTypography.labelMedium,
-                color = TextTertiary
+                style = AppTypography.labelMedium.tabularNumbers(),
+                color = TextTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 160.dp)
             )
-            if (showChevron || onClick != null) {
-                Spacer(modifier = Modifier.width(Dimens.spacing8))
-            }
         }
 
         if (checked != null) {
+            Spacer(modifier = Modifier.width(Dimens.spacing8))
             AppSwitch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 enabled = enabled
             )
         } else if (showChevron || (onClick != null && trailingContent == null && value == null)) {
+            Spacer(modifier = Modifier.width(Dimens.spacing8))
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                imageVector = LucideIcons.ChevronRight,
                 contentDescription = null, // decorative - chevron navigation indicator
                 tint = TextTertiary,
-                modifier = Modifier.size(Dimens.spacing12)
+                modifier = Modifier.size(Dimens.iconS)
             )
         }
     }

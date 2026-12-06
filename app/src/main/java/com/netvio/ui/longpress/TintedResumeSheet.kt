@@ -2,6 +2,10 @@ package com.netvio.ui.longpress
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -17,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,19 +45,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
@@ -66,17 +72,16 @@ import coil3.toBitmap
 import com.netvio.core.repository.ProviderRepository
 import com.netvio.ui.components.AppAsyncImage
 import com.netvio.ui.theme.Accent
+import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.euthopiarGlassCard
+import com.netvio.ui.theme.tabularNumbers
 import com.netvio.ui.util.PosterColorCache
-import kotlin.math.roundToInt
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.launch
 
 /**
@@ -97,28 +102,32 @@ fun TintedResumeSheet(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val reduceMotion = LocalReduceMotion.current
     val openAnim = remember { Animatable(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var isDismissing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        openAnim.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(
-                durationMillis = 280,
-                easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+        if (reduceMotion) {
+            openAnim.snapTo(1f)
+        } else {
+            openAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = NetvioMotionTokens.SpringSheet
             )
-        )
+        }
     }
 
     val dismissWithAnim: () -> Unit = {
         if (!isDismissing) {
             isDismissing = true
             coroutineScope.launch {
-                openAnim.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-                )
+                if (!reduceMotion) {
+                    openAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = Motion.DurationSheetExit, easing = Motion.DrawerCurve)
+                    )
+                }
                 onDismiss()
             }
         }
@@ -193,7 +202,7 @@ fun TintedResumeSheet(
 
     val animatedTopColor by animateColorAsState(
         targetValue = extractedColor,
-        animationSpec = tween(durationMillis = 200),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationFast),
         label = "TintedSheetTopColor"
     )
 
@@ -218,7 +227,9 @@ fun TintedResumeSheet(
                 .widthIn(max = Dimens.maxSheetWidth)
                 .fillMaxWidth()
                 .heightIn(max = maxHeight)
-                .offset { IntOffset(0, totalOffsetY.roundToInt()) }
+                .graphicsLayer {
+                    translationY = totalOffsetY
+                }
                 .onGloballyPositioned { coordinates ->
                     sheetHeightPx = coordinates.size.height.toFloat()
                 }
@@ -247,13 +258,17 @@ fun TintedResumeSheet(
                         }
                     }
                 )
-                .clip(LongPressSheetShape)
-                .then(LongPressSheetBorder)
+                .euthopiarGlassCard(
+                    shape = LongPressSheetShape,
+                    hazeState = hazeState ?: LocalLongPressHazeState.current,
+                    isAmoled = LocalAmoledMode.current,
+                    useSpecularBrush = true
+                )
                 .background(
                     Brush.verticalGradient(
-                        0.0f to animatedTopColor,
-                        0.60f to bottomBaseColor,
-                        1.0f to bottomBaseColor
+                        0.0f to animatedTopColor.copy(alpha = 0.42f),
+                        0.55f to animatedTopColor.copy(alpha = 0.10f),
+                        1.0f to Color.Transparent
                     )
                 )
         ) {
@@ -322,9 +337,12 @@ fun TintedResumeSheet(
                                 )
                                 Text(
                                     text = ratingText,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Accent
+                                    style = TextStyle(
+                                        fontFamily = AppFontFamily,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Accent
+                                    ).tabularNumbers()
                                 )
                             }
                         }
@@ -332,7 +350,7 @@ fun TintedResumeSheet(
                         // Genres on one line (if available)
                         if (resolvedGenres.isNotEmpty()) {
                             Text(
-                                text = resolvedGenres.take(3).joinToString(" • "),
+                                text = resolvedGenres.take(3).joinToString(" · "),
                                 fontSize = 11.sp,
                                 color = LongPressSecondaryText,
                                 maxLines = 1,
@@ -370,9 +388,14 @@ fun TintedResumeSheet(
 
                     Text(
                         text = caption,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color.White.copy(alpha = 0.60f)
+                        style = TextStyle(
+                            fontFamily = AppFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.60f)
+                        ).tabularNumbers(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 

@@ -5,7 +5,6 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,11 +38,15 @@ import com.netvio.core.model.PluginRepositoryIndex
 import com.netvio.ui.settings.PluginManagerViewModel
 import com.netvio.ui.settings.plugins.*
 import com.netvio.ui.theme.AppFontFamily
-import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.ShapeFull
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
 import com.netvio.ui.theme.rememberCenteredContentPadding
-import dev.chrisbanes.haze.hazeSource
+import com.netvio.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.rememberHazeState
 
 private val CATEGORY_FILTERS = listOf(
@@ -225,44 +228,47 @@ fun RepoPluginsScreen(
                     )
                 }
 
-                // Bulk Action
+                // Bulk Action (48dp minimum touch target around 36dp visual pill)
                 if (isInstallingAll) {
                     Box(
-                        modifier = Modifier
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
-                            .background(PluginsGlassTokens.GlassFill)
-                            .border(
-                                PluginsGlassTokens.HairlineWidth,
-                                PluginsGlassTokens.HairlineBorder,
-                                RoundedCornerShape(PluginsGlassTokens.RadiusPill)
-                            )
-                            .padding(horizontal = 14.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = Dimens.minTouchTarget),
                         contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Box(
+                            modifier = Modifier
+                                .height(36.dp)
+                                .clip(ShapeFull)
+                                .background(NetvioColors.SurfaceLow)
+                                .border(
+                                    Dimens.HairlineWidth,
+                                    NetvioColors.HairlineBorder,
+                                    ShapeFull
+                                )
+                                .padding(horizontal = Dimens.spacing12),
+                            contentAlignment = Alignment.Center
                         ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "Installing ${plugins.size - uninstalledCount} of ${plugins.size}",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "Installing ${plugins.size - uninstalledCount} of ${plugins.size}",
+                                    style = AppTypography.labelMedium.copy(color = Color.White).tabularNumbers(),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 } else if (uninstalledCount > 0) {
                     Box(
                         modifier = Modifier
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
-                            .background(Color.White)
+                            .defaultMinSize(minHeight = Dimens.minTouchTarget)
                             .pluginsPressable(scaleDown = 0.98f) {
                                 try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
                                 isInstallingAll = true
@@ -270,28 +276,31 @@ fun RepoPluginsScreen(
                                     isInstallingAll = false
                                     toastMessage = "Installed $count scrapers"
                                 }
-                            }
-                            .padding(horizontal = 14.dp),
+                            },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "Install all · $uninstalledCount",
-                            color = PluginsGlassTokens.TextDark,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Box(
+                            modifier = Modifier
+                                .height(36.dp)
+                                .clip(ShapeFull)
+                                .background(Color.White)
+                                .padding(horizontal = Dimens.spacing12),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Install all ($uninstalledCount)",
+                                style = AppTypography.labelMedium.copy(
+                                    color = NetvioColors.TextDark
+                                ).tabularNumbers(),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 } else if (plugins.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
-                            .background(PluginsGlassTokens.GlassFill)
-                            .border(
-                                PluginsGlassTokens.HairlineWidth,
-                                PluginsGlassTokens.HairlineBorder,
-                                RoundedCornerShape(PluginsGlassTokens.RadiusPill)
-                            )
+                            .defaultMinSize(minHeight = Dimens.minTouchTarget)
                             .pluginsPressable(scaleDown = 0.98f) {
                                 try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
                                 isInstallingAll = true
@@ -299,26 +308,39 @@ fun RepoPluginsScreen(
                                     isInstallingAll = false
                                     toastMessage = "Updated & reinstalled $count scrapers"
                                 }
-                            }
-                            .padding(horizontal = 14.dp),
+                            },
                         contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Box(
+                            modifier = Modifier
+                                .height(36.dp)
+                                .clip(ShapeFull)
+                                .background(NetvioColors.SurfaceLow)
+                                .border(
+                                    Dimens.HairlineWidth,
+                                    NetvioColors.HairlineBorder,
+                                    ShapeFull
+                                )
+                                .padding(horizontal = Dimens.spacing12),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Sync,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "Update all",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Sync,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "Update all",
+                                    style = AppTypography.labelMedium.copy(color = Color.White),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
@@ -394,17 +416,28 @@ fun RepoPluginsScreen(
                 )
             }
 
-            // Muted count subtitle
+            // Muted count subtitle (aligned with LazyColumn content bounds)
             if (!isLoadingRepo && !loadError && plugins.isNotEmpty()) {
-                Text(
-                    text = "${plugins.size} scrapers · $installedCount installed",
-                    style = TextStyle(
-                        color = PluginsGlassTokens.TextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Normal
-                    ),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                )
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "${plugins.size} scrapers, $installedCount installed",
+                        style = AppTypography.bodySmall.copy(
+                            color = NetvioColors.TextWhite54
+                        ).tabularNumbers(),
+                        modifier = Modifier
+                            .widthIn(max = Dimens.maxWideContentWidth)
+                            .fillMaxWidth()
+                            .adaptiveHorizontalSafePadding(
+                                baseStart = Dimens.spacing20,
+                                baseEnd = Dimens.spacing20,
+                                includeRailClearance = false
+                            )
+                            .padding(vertical = Dimens.spacing8)
+                    )
+                }
             }
 
             // Body Area
@@ -503,6 +536,7 @@ fun RepoPluginsScreen(
                                 plugin = plugin,
                                 isInstalled = isInstalled,
                                 isInstalling = isInstalling,
+                                modifier = Modifier.animateItem(),
                                 onRowClick = {
                                     if (isInstalled) {
                                         alreadyInstalledAlert = "Scraper Already Installed" to "\"${plugin.name}\" (v${plugin.versionName.ifBlank { plugin.version.toString() }}) is already installed on your device."
@@ -656,64 +690,56 @@ private fun RepoScraperRow(
             .fillMaxWidth()
             .pluginsPressable(scaleDown = 0.98f, onClick = onRowClick),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
     ) {
-        // 40dp glass tile (outline puzzle icon: 100% white when installed, 50% when not)
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .pluginsRowGlass(shape = RoundedCornerShape(PluginsGlassTokens.RadiusIcon)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Extension,
-                contentDescription = null,
-                tint = if (isInstalled) Color.White else Color.White.copy(alpha = 0.50f),
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        Icon(
+            imageVector = Icons.Outlined.Extension,
+            contentDescription = null,
+            tint = if (isInstalled) NetvioColors.TextWhite96 else NetvioColors.TextWhite45,
+            modifier = Modifier.size(Dimens.iconM)
+        )
 
         // Details
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)
         ) {
             Text(
                 text = plugin.name,
-                style = TextStyle(
-                    color = Color.White,
-                    fontSize = 15.sp,
+                style = AppTypography.bodyLarge.copy(
+                    color = NetvioColors.TextWhite96,
                     fontWeight = FontWeight.Medium
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
 
-            // Meta line: "English · v1.0.0" + glass "Installed" pill with check icon if installed
+            // Meta line: "English — v1.0.0" + "Installed" badge if installed
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
             ) {
                 Text(
-                    text = "English · v${plugin.versionName.ifBlank { plugin.version.toString() }}",
-                    style = TextStyle(
-                        color = PluginsGlassTokens.TextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Normal
-                    )
+                    text = "English — v${plugin.versionName.ifBlank { plugin.version.toString() }}",
+                    style = AppTypography.bodySmall.copy(
+                        color = NetvioColors.TextWhite54
+                    ).tabularNumbers(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
 
                 if (isInstalled) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(PluginsGlassTokens.RadiusTiny))
-                            .background(PluginsGlassTokens.GlassFill)
+                            .background(NetvioColors.SurfaceLow)
                             .border(
-                                PluginsGlassTokens.HairlineWidth,
-                                PluginsGlassTokens.HairlineBorder,
+                                Dimens.HairlineWidth,
+                                NetvioColors.HairlineBorder,
                                 RoundedCornerShape(PluginsGlassTokens.RadiusTiny)
                             )
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing2)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -727,9 +753,11 @@ private fun RepoScraperRow(
                             )
                             Text(
                                 text = "Installed",
-                                color = Color.White,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium
+                                style = AppTypography.labelSmall.copy(
+                                    color = NetvioColors.TextWhite96,
+                                    fontSize = 10.sp
+                                ),
+                                maxLines = 1
                             )
                         }
                     }
@@ -750,17 +778,16 @@ private fun RepoScraperRow(
             }
         }
 
-        // Trailing Action Button
+        // Trailing Action Button (48dp touch targets)
         Crossfade(
             targetState = isInstalled to isInstalling,
             animationSpec = tween(durationMillis = 160),
             label = "scraperTrailingAction"
         ) { (installed, installing) ->
             if (installed) {
-                // Installed: outline trash (44dp touch target)
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(Dimens.minTouchTarget)
                         .clip(CircleShape)
                         .pluginsPressable(scaleDown = 0.98f, onClick = onUninstallClick),
                     contentAlignment = Alignment.Center
@@ -768,40 +795,50 @@ private fun RepoScraperRow(
                     Icon(
                         imageVector = Icons.Outlined.Delete,
                         contentDescription = "Uninstall",
-                        tint = PluginsGlassTokens.TextTertiary,
-                        modifier = Modifier.size(20.dp)
+                        tint = NetvioColors.TextWhite45,
+                        modifier = Modifier.size(Dimens.iconM)
                     )
                 }
             } else if (installing) {
-                // Installing: glass circle with 18dp thin spinner
                 Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .pluginsRowGlass(shape = CircleShape),
+                    modifier = Modifier.size(Dimens.minTouchTarget),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = Color.White
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .pluginsRowGlass(shape = CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = Color.White
+                        )
+                    }
                 }
             } else {
-                // Not installed: 40dp solid white circle with outline download arrow
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(Dimens.minTouchTarget)
                         .clip(CircleShape)
-                        .background(Color.White)
                         .pluginsPressable(scaleDown = 0.98f, onClick = onInstallClick),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Download,
-                        contentDescription = "Install",
-                        tint = PluginsGlassTokens.TextDark,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color.White),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Download,
+                            contentDescription = "Install",
+                            tint = NetvioColors.TextDark,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }

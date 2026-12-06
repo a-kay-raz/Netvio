@@ -1,14 +1,16 @@
 package com.netvio.ui.navigation
 
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -22,30 +24,20 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmarks
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Bookmarks
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
 import android.os.Build
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -53,11 +45,14 @@ import com.netvio.ui.theme.GlassDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +60,6 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -73,16 +67,20 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -94,29 +92,33 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.netvio.data.preferences.GlassStyle
 import com.netvio.data.preferences.NavbarStyle
 import com.netvio.ui.components.tvFocusable
 import com.netvio.ui.icons.NetvioIcons
 import com.netvio.ui.icons.NavIconSet
-import com.netvio.ui.theme.Accent
-import com.netvio.ui.theme.AppleDecelCurve
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.Dimens
-import com.netvio.ui.theme.NetvioMotionTokens
-import com.netvio.ui.theme.HairlineWidth
-import com.netvio.ui.theme.HudExitEasing
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.EuthopiarMotionTokens
+import com.netvio.ui.theme.EuthopiarRadii
+import com.netvio.ui.theme.GlassDefaults
+import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.LiquidGlassBackdropLayer
+import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalGlassStyle
 import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.LocalUiBlurEnabled
 import com.netvio.ui.theme.Motion
-import com.netvio.ui.theme.Outline
-import com.netvio.ui.theme.ShapeFull
-import com.netvio.ui.theme.ShapeS
-import com.netvio.ui.theme.SurfaceLow
-import com.netvio.ui.theme.TextPrimary
-import com.netvio.ui.theme.TextTertiary
-import com.netvio.ui.theme.pressable
-
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import com.netvio.ui.theme.appleFrostedEdgeIllumination
+import com.netvio.ui.theme.isLowEndHardware
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 enum class NavTab(
     val route: String,
@@ -150,6 +152,9 @@ fun normalizeNavTabRoute(route: String?): String {
 
 val LocalNavbarHazeState = compositionLocalOf<HazeState?> { null }
 
+@androidx.annotation.VisibleForTesting
+internal var navbarPillPositionObserverForTest: ((Float) -> Unit)? = null
+
 /**
  * Apple Liquid Glass Bottom Navigation Bar.
  * Features:
@@ -170,22 +175,29 @@ fun FloatingNavbar(
 ) {
     val hazeState = LocalNavbarHazeState.current
     val reduceMotion = LocalReduceMotion.current
+    val density = LocalDensity.current
     val isImeVisible = WindowInsets.isImeVisible
     val effectivelyVisible = isVisible && !isImeVisible
 
+    val isLiquidChrome = LocalGlassStyle.current == GlassStyle.LIQUID && style == NavbarStyle.FLOATING
+    val barHeightForHide = if (isLiquidChrome) Dimens.spacing64 else Dimens.spacing72
     val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val hideDistance = maxOf(144.dp, 94.dp + navBarBottomInset + 16.dp)
+    val hideDistancePx = with(density) {
+        val clearance = when (style) {
+            NavbarStyle.FLOATING -> barHeightForHide + Dimens.spacing12 + navBarBottomInset * 0.55f
+            NavbarStyle.DOCKED -> barHeightForHide + Dimens.spacing12 + navBarBottomInset * 0.65f
+        }
+        clearance.toPx()
+    }
 
-    val navOffsetY by animateDpAsState(
-        targetValue = if (effectivelyVisible) 0.dp else hideDistance,
-        animationSpec = if (reduceMotion) {
-            snap()
-        } else if (effectivelyVisible) {
-            spring(dampingRatio = 0.82f, stiffness = 380f)
-        } else {
-            spring(dampingRatio = 0.88f, stiffness = 420f)
+    val visibilityProgress by animateFloatAsState(
+        targetValue = if (effectivelyVisible) 1f else 0f,
+        animationSpec = when {
+            reduceMotion -> snap()
+            effectivelyVisible -> EuthopiarMotionTokens.SpringNavbarEnter
+            else -> EuthopiarMotionTokens.SpringNavbarExit
         },
-        label = "navbarScrollOffset"
+        label = "navbarVisibilityProgress"
     )
 
     val tabs = NavTab.entries
@@ -193,65 +205,171 @@ fun FloatingNavbar(
     val selectedIndex = tabs.indexOfFirst { it.route == normalizedRoute }.coerceAtLeast(0)
 
     val shape = when (style) {
-        NavbarStyle.FLOATING -> RoundedCornerShape(24.dp)
-        NavbarStyle.DOCKED -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+        NavbarStyle.FLOATING -> RoundedCornerShape(EuthopiarRadii.pill)
+        NavbarStyle.DOCKED -> RoundedCornerShape(topStart = EuthopiarRadii.card, topEnd = EuthopiarRadii.card)
     }
+    val outerCornerRadius = when (style) {
+        NavbarStyle.FLOATING -> EuthopiarRadii.pill
+        NavbarStyle.DOCKED -> EuthopiarRadii.card
+    }
+    val glassStyle = LocalGlassStyle.current
+    val isLiquidGlass = glassStyle == GlassStyle.LIQUID
+
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val pillAnim = remember { Animatable(selectedIndex.toFloat()) }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var pendingSlideTargetIdx by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(selectedIndex, reduceMotion, isLiquidGlass) {
+        if (pendingSlideTargetIdx == selectedIndex) {
+            pendingSlideTargetIdx = null
+        }
+        val lockedTarget = pendingSlideTargetIdx
+        if (!isScrubbing && lockedTarget == null && abs(pillAnim.targetValue - selectedIndex.toFloat()) > 0.001f) {
+            if (reduceMotion) {
+                pillAnim.snapTo(selectedIndex.toFloat())
+            } else {
+                pillAnim.animateTo(
+                    targetValue = selectedIndex.toFloat(),
+                    animationSpec = if (isLiquidGlass) {
+                        EuthopiarMotionTokens.SpringNavbarLiquidSlide
+                    } else {
+                        spring(dampingRatio = 0.76f, stiffness = 420f)
+                    }
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(pendingSlideTargetIdx) {
+        val target = pendingSlideTargetIdx ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(450L)
+        if (pendingSlideTargetIdx == target) {
+            pendingSlideTargetIdx = null
+        }
+    }
+
+    var navAnyTabPressed by remember { mutableStateOf(false) }
+    val navPressProgress by animateFloatAsState(
+        targetValue = if ((navAnyTabPressed || isScrubbing) && !reduceMotion) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringMicro,
+        label = "navbarPressGlow"
+    )
+    val speedEnergy = if (isLiquidGlass && !reduceMotion) {
+        (abs(pillAnim.velocity) / 4.2f).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val visualTargetIdx = pendingSlideTargetIdx ?: selectedIndex
+    val flightEnergy = if (isLiquidGlass && !reduceMotion) {
+        maxOf((abs(visualTargetIdx - pillAnim.value) * 1.25f).coerceIn(0f, 1f), speedEnergy)
+    } else {
+        0f
+    }
+    val effectiveBarHeight = if (isLiquidGlass && style == NavbarStyle.FLOATING) Dimens.spacing64 else Dimens.spacing72
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                val hidePx = hideDistance.toPx()
-                translationY = navOffsetY.toPx()
-                alpha = if (hidePx > 0f) (1f - (navOffsetY.toPx() / hidePx)).coerceIn(0f, 1f) else 1f
+                val t = visibilityProgress.coerceIn(0f, 1f)
+                val smoothT = t * t * (3f - 2f * t)
+                translationY = (1f - t) * hideDistancePx
+                alpha = if (reduceMotion) {
+                    t
+                } else {
+                    val low = if (style == NavbarStyle.FLOATING) 0.20f else 0.14f
+                    val span = if (style == NavbarStyle.FLOATING) 0.72f else 0.76f
+                    ((t - low) / span).coerceIn(0f, 1f)
+                }
+                if (!reduceMotion && style == NavbarStyle.FLOATING) {
+                    val s = 0.88f + 0.12f * smoothT
+                    scaleX = s
+                    scaleY = s
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.85f)
+                }
             },
         contentAlignment = Alignment.BottomCenter
     ) {
-        val containerModifier = when (style) {
+        val placementModifier = when (style) {
             NavbarStyle.FLOATING -> {
                 Modifier
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = Dimens.spacing12)
-                    .widthIn(min = 280.dp, max = 328.dp)
-                    .shadow(
-                        elevation = 16.dp,
-                        shape = shape,
-                        ambientColor = Color.Black.copy(alpha = 0.18f),
-                        spotColor = Color.Black.copy(alpha = 0.22f)
-                    )
-                    .frostedGlassSurface(
-                        shape = shape,
-                        hazeState = hazeState
-                    )
+                    .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12)
+                    .widthIn(min = 280.dp, max = 336.dp)
             }
             NavbarStyle.DOCKED -> {
-                Modifier
-                    .fillMaxWidth()
-                    .shadow(
-                        elevation = 8.dp,
-                        shape = shape,
-                        ambientColor = Color.Black.copy(alpha = 0.18f),
-                        spotColor = Color.Black.copy(alpha = 0.22f)
-                    )
-                    .frostedGlassSurface(
-                        shape = shape,
-                        hazeState = hazeState
-                    )
-                    .navigationBarsPadding()
-                    .padding(vertical = Dimens.spacing8)
+                Modifier.fillMaxWidth()
             }
         }
+        val contentPaddingModifier = when (style) {
+            NavbarStyle.FLOATING -> Modifier
+            NavbarStyle.DOCKED -> Modifier
+                .navigationBarsPadding()
+                .padding(vertical = Dimens.spacing8)
+        }
+        val shadowModifier = if (isLiquidGlass && style == NavbarStyle.FLOATING) {
+            Modifier.drawBehind {
+                val rPx = with(density) { outerCornerRadius.toPx().coerceAtMost(size.height * 0.5f) }
+                val layers = listOf(
+                    2.dp.toPx() to 0.14f,
+                    5.dp.toPx() to 0.10f,
+                    9.dp.toPx() to 0.06f,
+                    14.dp.toPx() to 0.03f
+                )
+                val dropY = 3.dp.toPx()
+                layers.forEach { (spread, alpha) ->
+                    drawRoundRect(
+                        color = Color.Black.copy(alpha = alpha),
+                        topLeft = Offset(-spread * 0.45f, dropY - spread * 0.25f),
+                        size = Size(size.width + spread * 0.9f, size.height + spread),
+                        cornerRadius = CornerRadius(rPx + spread * 0.5f, rPx + spread * 0.5f)
+                    )
+                }
+            }
+        } else {
+            Modifier
+        }
 
-        Box(containerModifier) {
-            NavbarRow(
-                tabs = tabs,
-                selectedIndex = selectedIndex,
-                height = 54.dp,
-                reduceMotion = reduceMotion,
-                style = style,
-                onTabSelected = onTabSelected,
-                onTabReselected = onTabReselected
-            )
+        Box(
+            modifier = if (isLiquidGlass) {
+                placementModifier
+                    .then(shadowModifier)
+                    .clip(shape)
+            } else {
+                placementModifier.frostedGlassSurface(shape = shape, hazeState = hazeState)
+            }
+        ) {
+            if (isLiquidGlass && visibilityProgress > 0.01f) {
+                val activeLensIdx = pillAnim.value
+                val rawNormX = ((activeLensIdx + 0.5f) / tabs.size.coerceAtLeast(1)).coerceIn(0.08f, 0.92f)
+                val normX = if (rtl) 1f - rawNormX else rawNormX
+                LiquidGlassBackdropLayer(
+                    shape = shape,
+                    cornerRadius = outerCornerRadius,
+                    hazeState = hazeState,
+                    lensCenterNormalized = Offset(normX, 0.5f),
+                    pressProgress = maxOf(navPressProgress, flightEnergy * 0.45f),
+                    modifier = Modifier.matchParentSize()
+                )
+            }
+            Box(modifier = contentPaddingModifier) {
+                NavbarRow(
+                    tabs = tabs,
+                    selectedIndex = selectedIndex,
+                    height = effectiveBarHeight,
+                    reduceMotion = reduceMotion,
+                    style = style,
+                    glassStyle = glassStyle,
+                    pillAnim = pillAnim,
+                    isScrubbing = isScrubbing,
+                    onScrubbingChanged = { isScrubbing = it },
+                    onPendingSlideTargetChanged = { pendingSlideTargetIdx = it },
+                    onAnyTabPressedChanged = { navAnyTabPressed = it },
+                    onTabSelected = onTabSelected,
+                    onTabReselected = onTabReselected
+                )
+            }
         }
     }
 }
@@ -263,30 +381,172 @@ private fun NavbarRow(
     height: androidx.compose.ui.unit.Dp,
     reduceMotion: Boolean,
     style: NavbarStyle = NavbarStyle.FLOATING,
+    glassStyle: GlassStyle = GlassStyle.FROSTED,
+    pillAnim: Animatable<Float, *>,
+    isScrubbing: Boolean = false,
+    onScrubbingChanged: (Boolean) -> Unit = {},
+    onPendingSlideTargetChanged: (Int?) -> Unit = {},
+    onAnyTabPressedChanged: (Boolean) -> Unit = {},
     onTabSelected: (NavTab) -> Unit,
     onTabReselected: ((NavTab) -> Unit)?
 ) {
     val haptic = LocalHapticFeedback.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val count = tabs.size
+    val isLiquidGlass = glassStyle == GlassStyle.LIQUID
+    val coroutineScope = rememberCoroutineScope()
 
-    val indicatorIndex by animateFloatAsState(
-        targetValue = selectedIndex.toFloat(),
-        animationSpec = if (reduceMotion) {
-            snap()
-        } else {
-            spring(
-                dampingRatio = 0.76f,
-                stiffness = 420f
-            )
-        },
-        label = "pillIndicator"
+    val pressedMap = remember { mutableStateMapOf<Int, Boolean>() }
+    val anyTabPressed = pressedMap.values.any { it }
+    var rowWidthPx by remember { mutableStateOf(0f) }
+
+    val activeIndicatorPos = pillAnim.value
+    navbarPillPositionObserverForTest?.invoke(activeIndicatorPos)
+    val pillVelocity = pillAnim.velocity
+    val isInteracting = anyTabPressed || isScrubbing
+    val highlightedIndex = activeIndicatorPos.roundToInt().coerceIn(0, (count - 1).coerceAtLeast(0))
+
+    val dropletSwell by animateFloatAsState(
+        targetValue = if (isInteracting && !reduceMotion && isLiquidGlass) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringPress,
+        label = "dropletSwell"
     )
+
+    val currentSelectedIndex by rememberUpdatedState(selectedIndex)
+    val currentTabs by rememberUpdatedState(tabs)
+    val currentOnTabSelected by rememberUpdatedState(onTabSelected)
+
+    val scrubGestureModifier = if (isLiquidGlass && count > 1 && !reduceMotion) {
+        Modifier
+            .onGloballyPositioned { coords ->
+                rowWidthPx = coords.size.width.toFloat()
+            }
+            .pointerInput(count, rtl) {
+                val velocityTracker = VelocityTracker()
+                var anchorPillPos = 0f
+                var grabBias = 0f
+                var localPos = 0f
+                var lastDetentTab = currentSelectedIndex
+                val maxIdx = (count - 1).toFloat()
+                val liquidSpringSpec = EuthopiarMotionTokens.SpringNavbarLiquidSlide
+
+                fun softClamp(raw: Float): Float = when {
+                    raw < 0f -> (raw * 0.28f).coerceAtLeast(-0.18f)
+                    raw > maxIdx -> maxIdx + ((raw - maxIdx) * 0.28f).coerceAtMost(0.18f)
+                    else -> raw
+                }
+
+                detectHorizontalDragGestures(
+                    onDragStart = { startOffset ->
+                        velocityTracker.resetTracking()
+                        onPendingSlideTargetChanged(null)
+                        onScrubbingChanged(true)
+                        onAnyTabPressedChanged(true)
+                        val w = rowWidthPx.coerceAtLeast(size.width.toFloat()).coerceAtLeast(1f)
+                        val tabW = w / count
+                        val fingerIdx = (((if (rtl) w - startOffset.x else startOffset.x) / tabW) - 0.5f)
+                            .coerceIn(0f, maxIdx)
+                        anchorPillPos = pillAnim.value
+                        val diff = fingerIdx - anchorPillPos
+                        grabBias = if (abs(diff) <= 0.65f) diff else 0f
+                        localPos = anchorPillPos
+                        lastDetentTab = anchorPillPos.roundToInt().coerceIn(0, count - 1)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        val w = rowWidthPx.coerceAtLeast(size.width.toFloat()).coerceAtLeast(1f)
+                        val tabW = w / count
+                        val fingerIdx = ((if (rtl) w - change.position.x else change.position.x) / tabW) - 0.5f
+                        // Smoothly relax initial finger grab offset as you glide away so droplet centers on finger
+                        val travelFromStart = abs(fingerIdx - (anchorPillPos + grabBias))
+                        val biasScale = (1f - (travelFromStart / 0.45f)).coerceIn(0f, 1f)
+                        val rawTarget = fingerIdx - grabBias * biasScale
+                        val clamped = softClamp(rawTarget)
+                        // Light EMA smoothing filters raw 120Hz touch jitter cleanly without noticeable lag
+                        val smoothed = localPos + (clamped - localPos) * 0.62f
+                        localPos = smoothed
+                        coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            pillAnim.snapTo(smoothed)
+                        }
+                        val nowTab = smoothed.roundToInt().coerceIn(0, count - 1)
+                        if (nowTab != lastDetentTab) {
+                            lastDetentTab = nowTab
+                            try {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            } catch (_: Exception) {}
+                        }
+                    },
+                    onDragEnd = {
+                        val w = rowWidthPx.coerceAtLeast(size.width.toFloat()).coerceAtLeast(1f)
+                        val tabW = w / count
+                        val rawVelX = try {
+                            velocityTracker.calculateVelocity().x
+                        } catch (_: Throwable) {
+                            0f
+                        }
+                        val velTabsPerSec = ((rawVelX / tabW) * if (rtl) -1f else 1f).coerceIn(-6f, 6f)
+                        val netMoved = localPos - anchorPillPos
+                        // Reject tiny thumb-lift recoil opposite to overall slide direction
+                        val cleanVel = when {
+                            netMoved > 0.25f && velTabsPerSec < 0f -> 0f
+                            netMoved < -0.25f && velTabsPerSec > 0f -> 0f
+                            else -> velTabsPerSec
+                        }
+                        val projected = localPos + cleanVel.coerceIn(-3f, 3f) * 0.08f
+                        val targetIdx = projected.roundToInt().coerceIn(0, count - 1)
+                        val selBefore = currentSelectedIndex
+                        // Only preserve forward approach velocity so droplet never recoils toward previous tabs
+                        val approachDir = targetIdx.toFloat() - localPos
+                        val releaseVel = if (approachDir * cleanVel > 0f) {
+                            cleanVel.coerceIn(-3.2f, 3.2f)
+                        } else {
+                            0f
+                        }
+
+                        onAnyTabPressedChanged(false)
+                        if (targetIdx != selBefore) {
+                            onPendingSlideTargetChanged(targetIdx)
+                        }
+                        coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            onScrubbingChanged(false)
+                            if (targetIdx != selBefore) {
+                                try {
+                                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                } catch (_: Exception) {}
+                                val tab = currentTabs[targetIdx]
+                                currentOnTabSelected(tab)
+                            }
+                            pillAnim.animateTo(
+                                targetValue = targetIdx.toFloat(),
+                                animationSpec = liquidSpringSpec,
+                                initialVelocity = releaseVel
+                            )
+                        }
+                    },
+                    onDragCancel = {
+                        onAnyTabPressedChanged(false)
+                        val resetTarget = currentSelectedIndex.toFloat()
+                        onPendingSlideTargetChanged(null)
+                        coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            onScrubbingChanged(false)
+                            pillAnim.animateTo(
+                                targetValue = resetTarget,
+                                animationSpec = liquidSpringSpec
+                            )
+                        }
+                    }
+                )
+            }
+    } else {
+        Modifier
+    }
 
     Box(
         Modifier
             .fillMaxWidth()
             .height(height)
+            .then(scrubGestureModifier)
     ) {
         // Liquid glass lens drawn entirely in draw phase (0 recompositions on animation)
         Box(
@@ -295,15 +555,60 @@ private fun NavbarRow(
                 .drawBehind {
                     if (count == 0 || size.width <= 0f) return@drawBehind
                     val tabW = size.width / count
-                    var l = indicatorIndex * tabW
-                    var r = l + tabW
-                    if (rtl) {
-                        val nl = size.width - r
-                        val nr = size.width - l
-                        l = nl
-                        r = nr
+                    val delta = abs(highlightedIndex - activeIndicatorPos).coerceIn(0f, 1.5f)
+                    val speedNorm = if (isLiquidGlass && !reduceMotion) {
+                        (abs(pillVelocity) / 4.0f).coerceIn(0f, 1.35f)
+                    } else {
+                        0f
                     }
-                    drawGlassLens(l, 0f, r, size.height, style)
+                    val travelDist = if (isLiquidGlass && !reduceMotion) delta.coerceIn(0f, 1.25f) else 0f
+                    val liquidSpread = if (isLiquidGlass && !reduceMotion) {
+                        maxOf(speedNorm * Dimens.spacing20.toPx(), travelDist * Dimens.spacing12.toPx())
+                    } else {
+                        (if (reduceMotion) 0f else delta.coerceAtMost(1f)) * Dimens.spacing4.toPx()
+                    }
+                    // Smooth C-infinity directional bias through zero (no discontinuous flip jitter)
+                    val velRatio = if (isLiquidGlass && !reduceMotion) {
+                        (pillVelocity / 3.2f).coerceIn(-1f, 1f)
+                    } else {
+                        0f
+                    }
+                    val visualVelRatio = if (rtl) -velRatio else velRatio
+                    val tailBias = 0.18f * abs(visualVelRatio)
+                    val leftWeight = 0.50f + (if (visualVelRatio >= 0f) tailBias else -tailBias)
+                    val rightWeight = 0.50f + (if (visualVelRatio >= 0f) -tailBias else tailBias)
+                    val leftExtend = liquidSpread * leftWeight
+                    val rightExtend = liquidSpread * rightWeight
+
+                    val verticalPinch = if (isLiquidGlass && !reduceMotion) {
+                        (speedNorm * Dimens.spacing2.toPx() * 1.4f) - (dropletSwell * Dimens.spacing2.toPx())
+                    } else {
+                        0f
+                    }
+                    val swellExpandX = dropletSwell * Dimens.spacing2.toPx()
+                    val basePos = if (rtl) size.width - (activeIndicatorPos + 1f) * tabW else activeIndicatorPos * tabW
+                    val l = basePos - leftExtend - swellExpandX
+                    val r = basePos + tabW + rightExtend + swellExpandX
+                    val t = verticalPinch.coerceAtLeast(-Dimens.spacing2.toPx())
+                    val b = (size.height - verticalPinch).coerceAtMost(size.height + Dimens.spacing2.toPx())
+                    if (isLiquidGlass) {
+                        val flightNorm = maxOf(
+                            (delta / 1.15f).coerceIn(0f, 1f),
+                            (speedNorm / 1.1f).coerceIn(0f, 1f)
+                        )
+                        drawLiquidDropletLens(
+                            cellLeft = l.coerceAtLeast(0f),
+                            cellTop = t,
+                            cellRight = r.coerceAtMost(size.width),
+                            cellBottom = b,
+                            style = style,
+                            travelNormalized = flightNorm,
+                            swell = dropletSwell,
+                            velocityNormalized = visualVelRatio
+                        )
+                    } else {
+                        drawGlassLens(l.coerceAtLeast(0f), 0f, r.coerceAtMost(size.width), size.height, style)
+                    }
                 }
         )
 
@@ -313,28 +618,60 @@ private fun NavbarRow(
         ) {
             tabs.forEachIndexed { i, tab ->
                 val isSelected = i == selectedIndex
+                val isHighlighted = i == highlightedIndex
                 val interaction = remember { MutableInteractionSource() }
                 val pressed by interaction.collectIsPressedAsState()
+                LaunchedEffect(pressed) {
+                    pressedMap[i] = pressed
+                    onAnyTabPressedChanged(pressedMap.values.any { it })
+                }
+                val speedGlow = if (isLiquidGlass && !reduceMotion) (abs(pillVelocity) / 6f).coerceIn(0f, 1f) else 0f
+                val iconLensMagnification = if (isLiquidGlass && isHighlighted && !reduceMotion) {
+                    1f + 0.11f * maxOf(dropletSwell, speedGlow * 0.75f)
+                } else {
+                    1f
+                }
                 val scale = animateFloatAsState(
-                    targetValue = if (pressed) NetvioMotionTokens.PressScaleCompact else 1f,
-                    animationSpec = if (reduceMotion) {
-                        snap()
-                    } else {
-                        NetvioMotionTokens.SpringPress
+                    targetValue = when {
+                        reduceMotion -> 1f
+                        pressed -> EuthopiarMotionTokens.PressScaleCompact
+                        else -> iconLensMagnification
                     },
+                    animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringPress,
                     label = "press_${tab.name}"
                 )
+                val selectedInk = if (isLiquidGlass) NetvioColors.TextWhite96 else NetvioColors.TextDark
+                val unselectedInk = if (isLiquidGlass) NetvioColors.TextWhite72 else NetvioColors.TextWhite54
                 val tint by animateColorAsState(
-                    targetValue = if (isSelected) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.50f),
+                    targetValue = if (isHighlighted) selectedInk else unselectedInk,
                     animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationMicro),
                     label = "tint_${tab.name}"
                 )
+                var wasHighlighted by remember { mutableStateOf(isHighlighted) }
+                val iconPopScale = remember { Animatable(1f) }
+                val iconShineAlpha = remember { Animatable(0f) }
+                LaunchedEffect(isHighlighted, isLiquidGlass, reduceMotion) {
+                    if (isHighlighted && !wasHighlighted && !reduceMotion) {
+                        launch {
+                            iconPopScale.snapTo(if (isLiquidGlass) 1.22f else 1.12f)
+                            iconPopScale.animateTo(1f, EuthopiarMotionTokens.SpringLiquidButtonRelease)
+                        }
+                        launch {
+                            iconShineAlpha.snapTo(if (isLiquidGlass) 0.44f else 0.24f)
+                            iconShineAlpha.animateTo(0f, tween(durationMillis = 260, easing = FastOutSlowInEasing))
+                        }
+                    } else if (reduceMotion) {
+                        iconPopScale.snapTo(1f)
+                        iconShineAlpha.snapTo(0f)
+                    }
+                    wasHighlighted = isHighlighted
+                }
 
                 val tabOuterRadius = when (style) {
-                    NavbarStyle.FLOATING -> 24.dp
-                    NavbarStyle.DOCKED -> 16.dp
+                    NavbarStyle.FLOATING -> EuthopiarRadii.pill
+                    NavbarStyle.DOCKED -> EuthopiarRadii.card
                 }
-                val tabInnerRadius = (tabOuterRadius - 4.dp).coerceAtLeast(0.dp)
+                val tabInnerRadius = EuthopiarRadii.concentric(tabOuterRadius, Dimens.spacing4)
                 val tabFocusShape = RoundedCornerShape(tabInnerRadius)
 
                 Column(
@@ -361,7 +698,7 @@ private fun NavbarRow(
                                 }
                             }
                         )
-                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                        .padding(horizontal = Dimens.spacing4, vertical = Dimens.spacing4)
                         .tvFocusable(
                             shape = tabFocusShape,
                             focusedScale = 1.0f,
@@ -380,20 +717,40 @@ private fun NavbarRow(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Box(
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier
+                            .size(if (isLiquidGlass && style == NavbarStyle.FLOATING) Dimens.spacing24 else 28.dp)
+                            .drawBehind {
+                                val sAlpha = iconShineAlpha.value
+                                if (sAlpha > 0.01f) {
+                                    val haloTint = if (isLiquidGlass) Color.White else Color(0xFFB8C6E4)
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            0.0f to haloTint.copy(alpha = sAlpha),
+                                            0.55f to haloTint.copy(alpha = sAlpha * 0.35f),
+                                            1.0f to Color.Transparent
+                                        ),
+                                        radius = size.maxDimension * 0.95f
+                                    )
+                                }
+                            }
+                            .graphicsLayer {
+                                val pop = iconPopScale.value
+                                scaleX = pop
+                                scaleY = pop
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = tab.iconSet.forState(isSelected),
+                            imageVector = tab.iconSet.forState(isHighlighted),
                             contentDescription = null,
                             tint = tint,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(Dimens.iconL)
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(if (isLiquidGlass && style == NavbarStyle.FLOATING) Dimens.spacing2 else Dimens.spacing4))
 
-                    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                    val fontScale = LocalDensity.current.fontScale
                     val effectiveFontSize = if (fontScale > 1.15f) {
                         (11f / fontScale.coerceAtMost(1.35f)).sp
                     } else {
@@ -408,7 +765,7 @@ private fun NavbarRow(
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = if (isLiquidGlass && isHighlighted) FontWeight.SemiBold else FontWeight.Medium
                     )
                 }
             }
@@ -433,27 +790,25 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGlassLens(
     cellBottom: Float,
     style: NavbarStyle = NavbarStyle.FLOATING
 ) {
-    val insetX = 4.dp.toPx()
-    val insetY = 4.dp.toPx()
-    val hair = 1.dp.toPx()
+    val insetX = Dimens.spacing4.toPx()
+    val insetY = Dimens.spacing4.toPx()
+    val hair = Dimens.StrokeWidth.toPx()
     val w = (cellRight - cellLeft) - insetX * 2
     if (w <= 0f) return
     val top = cellTop + insetY
     val h = (cellBottom - cellTop) - insetY * 2
     val left = cellLeft + insetX
 
-    // Emil Kowalski concentric corner geometry: R_inner = R_outer - inset
-    // Outer container radius is 24dp for FLOATING (inset 4dp -> inner 20dp), 16dp for DOCKED (inset 4dp -> inner 12dp)
     val outerRadiusDp = when (style) {
-        NavbarStyle.FLOATING -> 24.dp
-        NavbarStyle.DOCKED -> 16.dp
+        NavbarStyle.FLOATING -> EuthopiarRadii.pill
+        NavbarStyle.DOCKED -> EuthopiarRadii.card
     }
-    val innerRadiusPx = (outerRadiusDp - 4.dp).coerceAtLeast(0.dp).toPx()
+    val innerRadiusPx = EuthopiarRadii.concentric(outerRadiusDp, Dimens.spacing4).toPx()
     val radius = CornerRadius(innerRadiusPx, innerRadiusPx)
     val tl = Offset(left, top)
     val sz = Size(w, h)
 
-    // 1. Apple TV Liquid Glass Lens capsule fill with subtle vertical gradient
+    // 1. Liquid Glass Lens capsule fill with subtle vertical gradient
     drawRoundRect(
         brush = Brush.verticalGradient(
             colors = listOf(
@@ -500,9 +855,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGlassLens(
     )
 
     // 4. Specular streak near top curved edge
-    val y = top + 2.dp.toPx()
-    val xs = left + 12.dp.toPx()
-    val xe = left + w - 12.dp.toPx()
+    val y = top + Dimens.spacing2.toPx()
+    val xs = left + Dimens.spacing12.toPx()
+    val xe = left + w - Dimens.spacing12.toPx()
     if (xe > xs) {
         drawLine(
             brush = Brush.horizontalGradient(
@@ -523,72 +878,144 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGlassLens(
 }
 
 /**
- * Frosted-glass backdrop surface for the navbar container.
- * - Backdrop blur using Haze with GlassDefaults.BlurRadius (24 dp).
- * - Milky subtle white tint overlay (GlassDefaults.TintColor, 8% white).
- * - Underlying content/posters diffuse and diffract vibrant rich colors through the blur.
- * - Frosted noise grain texture via GlassDefaults.NoiseFactor (0.045f).
- * - Top-down diffuse ambient environmental light wash.
- * - Inner refraction bevel stroke along the shape perimeter.
- * - Specular rim border using GlassDefaults.BorderBrush top-down gradient highlight (1 dp).
- * - Fallback for API < 31 (no native blur): solid dark charcoal (GlassDefaults.NavbarFallbackColor).
+ * Apple Liquid Glass active lens droplet capsule:
+ * - Strict concentricity (`R_outer - 4.dp`)
+ * - At rest: quiet, borderless translucent fill (`White 14%`) with zero glass-on-glass outlines.
+ * - While pressed or sliding (`travelNormalized > 0` or `swell > 0`): swells subtly into a raised
+ *   liquid droplet with a single-direction overhead specular catchlight and soft underside shadow.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLiquidDropletLens(
+    cellLeft: Float,
+    cellTop: Float,
+    cellRight: Float,
+    cellBottom: Float,
+    style: NavbarStyle = NavbarStyle.FLOATING,
+    travelNormalized: Float = 0f,
+    swell: Float = 0f,
+    velocityNormalized: Float = 0f
+) {
+    val insetX = Dimens.spacing4.toPx()
+    val insetY = Dimens.spacing4.toPx()
+    val hair = Dimens.StrokeWidth.toPx()
+    val w = (cellRight - cellLeft) - insetX * 2
+    val h = (cellBottom - cellTop) - insetY * 2
+    if (w <= 0f || h <= 0f) return
+    val top = cellTop + insetY
+    val left = cellLeft + insetX
+
+    val outerRadiusDp = when (style) {
+        NavbarStyle.FLOATING -> EuthopiarRadii.pill
+        NavbarStyle.DOCKED -> EuthopiarRadii.card
+    }
+    val innerRadiusPx = EuthopiarRadii.concentric(outerRadiusDp, Dimens.spacing4).toPx()
+    val radius = CornerRadius(innerRadiusPx, innerRadiusPx)
+    val tl = Offset(left, top)
+    val sz = Size(w, h)
+
+    val dynamicEnergy = maxOf(travelNormalized, swell).coerceIn(0f, 1f)
+    val velShift = velocityNormalized.coerceIn(-1f, 1f)
+
+    // 1. Subtle lifted separation shadow ONLY when actively pressed/gliding
+    if (dynamicEnergy > 0.01f) {
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color.Black.copy(alpha = com.netvio.ui.theme.EuthopiarLiquidGlassTokens.DropletUndersideShadowAlpha * dynamicEnergy)
+                ),
+                startY = top,
+                endY = top + h + Dimens.spacing2.toPx()
+            ),
+            topLeft = Offset(left, top + Dimens.HairlineWidth.toPx()),
+            size = Size(w, h + Dimens.spacing2.toPx()),
+            cornerRadius = radius
+        )
+    }
+
+    // 2. Balanced calm frosted-crystal capsule at rest -> bright lifted liquid droplet while sliding/pressed
+    val restingAlpha = com.netvio.ui.theme.EuthopiarLiquidGlassTokens.DropletRestFillAlpha +
+        com.netvio.ui.theme.EuthopiarLiquidGlassTokens.DropletActiveFillBoost * dynamicEnergy
+    drawRoundRect(
+        color = Color.White.copy(alpha = restingAlpha),
+        topLeft = tl,
+        size = sz,
+        cornerRadius = radius
+    )
+
+    // Delicate 360° perimeter crystal definition at rest; surges into dual-caustic specular halo in motion
+    val restRim = 0.14f + 0.56f * dynamicEnergy
+    val counterRim = 0.08f + 0.30f * dynamicEnergy
+    drawRoundRect(
+        brush = Brush.linearGradient(
+            0.0f to Color.White.copy(alpha = restRim.coerceAtMost(0.76f)),
+            0.28f to Color.White.copy(alpha = (0.06f + 0.16f * dynamicEnergy)),
+            0.62f to Color.White.copy(alpha = (0.05f + 0.14f * dynamicEnergy)),
+            1.0f to Color.White.copy(alpha = counterRim.coerceAtMost(0.46f)),
+            start = Offset(left, top),
+            end = Offset(left + w, top + h)
+        ),
+        topLeft = tl,
+        size = sz,
+        cornerRadius = radius,
+        style = Stroke(width = hair)
+    )
+
+    // 3. Fluid internal caustic light pool shifting smoothly with droplet velocity
+    if (dynamicEnergy > 0.02f) {
+        val focalX = left + w * (0.5f + 0.24f * velShift)
+        drawRoundRect(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.28f * dynamicEnergy),
+                    Color.Transparent
+                ),
+                center = Offset(focalX, top + h * 0.42f),
+                radius = maxOf(w, h) * 0.68f
+            ),
+            topLeft = tl,
+            size = sz,
+            cornerRadius = radius
+        )
+    }
+}
+
+/**
+ * Frosted-glass backdrop surface for floating navigation chrome.
+ * Honors [LocalUiBlurEnabled], [LocalAmoledMode], [Context.isLowEndHardware], and API >= 31,
+ * with unified 0.5dp specular hairline border and zero artificial elevation shadow.
  */
 private fun Modifier.frostedGlassSurface(
     shape: Shape,
     hazeState: HazeState?
 ): Modifier = composed {
-    val uiBlurEnabled = com.netvio.ui.theme.LocalUiBlurEnabled.current
+    val uiBlurEnabled = LocalUiBlurEnabled.current
+    val isAmoled = LocalAmoledMode.current
+    val isLowEnd = LocalContext.current.isLowEndHardware()
+    val fallbackColor = GlassDefaults.navbarFallback(isAmoled)
+    val canBlur = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
+
     this
         .clip(shape)
         .then(
-            if (uiBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                Modifier.hazeEffect(state = hazeState) {
-                    blurRadius = GlassDefaults.BlurRadius
-                    tints = listOf(HazeTint(GlassDefaults.TintColor))
-                    noiseFactor = GlassDefaults.NoiseFactor
-                    fallbackTint = HazeTint(GlassDefaults.NavbarFallbackColor)
+            if (canBlur) {
+                Modifier.hazeEffect(state = hazeState!!) {
+                    backgroundColor = EuthopiarGlassTokens.backdropBaseColor(isAmoled)
+                    blurRadius = EuthopiarGlassTokens.AppleFrostBlurRadius
+                    tints = GlassDefaults.appleNavbarTints(isAmoled)
+                    noiseFactor = EuthopiarGlassTokens.AppleFrostNoiseFactor
+                    fallbackTint = HazeTint(fallbackColor)
                 }
             } else {
-                Modifier.background(GlassDefaults.NavbarFallbackColor, shape)
+                Modifier.background(fallbackColor, shape)
             }
         )
-        .drawWithCache {
-            val outline = shape.createOutline(size, layoutDirection, this)
-            val path = Path().apply { addOutline(outline) }
-            val topLightBrush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.08f),
-                    Color.White.copy(alpha = 0.02f),
-                    Color.Transparent
-                ),
-                startY = 0f,
-                endY = size.height * 0.45f
-            )
-            val innerBevelBrush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.16f),
-                    Color.White.copy(alpha = 0.03f)
-                ),
-                startY = 0f,
-                endY = size.height
-            )
-            val hair = 1.dp.toPx()
-
-            onDrawWithContent {
-                clipPath(path) {
-                    // Diffuse top-down ambient environmental light wash
-                    drawRect(brush = topLightBrush)
-                    // Inner refraction bevel stroke along the shape boundary
-                    drawPath(
-                        path = path,
-                        brush = innerBevelBrush,
-                        style = Stroke(width = hair)
-                    )
-                }
-                drawContent()
-            }
-        }
-        .border(width = 1.dp, brush = GlassDefaults.BorderBrush, shape = shape)
+        .appleFrostedEdgeIllumination(
+            shape = shape,
+            isAmoled = isAmoled,
+            borderWidth = 0.85.dp,
+            showBodySheen = false,
+            showInnerTopGlow = canBlur
+        )
 }
 
 /**
@@ -610,8 +1037,6 @@ fun calculateSideRailStartClearance(
 
 /**
  * Apple Liquid Glass Navigation Rail for Tablets, Foldables, Landscape Phones, and TV.
- * Matches [FloatingNavbar]'s exact 5-layer optical glass surface, sliding liquid glass capsule lens,
- * AMOLED true-black awareness, UI blur toggle support, display-cutout safety, and scroll-to-hide.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -626,6 +1051,7 @@ fun FrostedNavigationRail(
 ) {
     val hazeState = LocalNavbarHazeState.current
     val reduceMotion = LocalReduceMotion.current
+    val density = LocalDensity.current
     val effectivelyVisible = style == NavbarStyle.DOCKED || isVisible
 
     val layoutDirection = LocalLayoutDirection.current
@@ -635,18 +1061,16 @@ fun FrostedNavigationRail(
         NavbarStyle.FLOATING -> if (isCompactHeight) Dimens.navRailWidthCompact else Dimens.navRailTabletFloatingWidth
         NavbarStyle.DOCKED -> if (isCompactHeight) Dimens.navRailWidthCompact else Dimens.navRailWidthTablet
     }
-    val hideDistance = leftSysInset + Dimens.navRailOuterMargin + railBodyWidth + 24.dp
+    val hideDistancePx = with(density) { (leftSysInset + Dimens.navRailOuterMargin + railBodyWidth + Dimens.spacing12).toPx() }
 
-    val railOffsetX by animateDpAsState(
-        targetValue = if (effectivelyVisible) 0.dp else -hideDistance,
-        animationSpec = if (reduceMotion) {
-            snap()
-        } else if (effectivelyVisible) {
-            spring(dampingRatio = 0.82f, stiffness = 380f)
-        } else {
-            spring(dampingRatio = 0.88f, stiffness = 420f)
+    val visibilityProgress by animateFloatAsState(
+        targetValue = if (effectivelyVisible) 1f else 0f,
+        animationSpec = when {
+            reduceMotion -> snap()
+            effectivelyVisible -> EuthopiarMotionTokens.SpringNavbarEnter
+            else -> EuthopiarMotionTokens.SpringNavbarExit
         },
-        label = "railScrollOffsetX"
+        label = "railVisibilityProgress"
     )
 
     val tabs = NavTab.entries
@@ -654,21 +1078,54 @@ fun FrostedNavigationRail(
     val selectedIndex = tabs.indexOfFirst { it.route == normalizedRoute }.coerceAtLeast(0)
 
     val shape = when (style) {
-        NavbarStyle.FLOATING -> RoundedCornerShape(24.dp)
-        NavbarStyle.DOCKED -> RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)
+        NavbarStyle.FLOATING -> RoundedCornerShape(EuthopiarRadii.pill)
+        NavbarStyle.DOCKED -> RoundedCornerShape(topEnd = EuthopiarRadii.card, bottomEnd = EuthopiarRadii.card)
     }
+    val outerCornerRadius = when (style) {
+        NavbarStyle.FLOATING -> EuthopiarRadii.pill
+        NavbarStyle.DOCKED -> EuthopiarRadii.card
+    }
+    val glassStyle = LocalGlassStyle.current
+    val isLiquidGlass = glassStyle == GlassStyle.LIQUID
+
+    val railIndicatorIndex by animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = when {
+            reduceMotion -> snap()
+            isLiquidGlass -> EuthopiarMotionTokens.SpringNavbarLiquidSlide
+            else -> spring(dampingRatio = 0.76f, stiffness = 420f)
+        },
+        label = "railLiquidLensIndex"
+    )
+    var railAnyTabPressed by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val railPressProgress by animateFloatAsState(
+        targetValue = if (railAnyTabPressed && !reduceMotion) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringMicro,
+        label = "railPressGlow"
+    )
 
     Box(
         modifier = modifier
             .fillMaxHeight()
             .graphicsLayer {
-                val hidePx = hideDistance.toPx()
-                translationX = railOffsetX.toPx()
-                alpha = if (hidePx > 0f) (1f - (kotlin.math.abs(railOffsetX.toPx()) / hidePx)).coerceIn(0f, 1f) else 1f
+                val t = visibilityProgress.coerceIn(0f, 1f)
+                val smoothT = t * t * (3f - 2f * t)
+                translationX = -(1f - t) * hideDistancePx
+                alpha = if (reduceMotion) {
+                    t
+                } else {
+                    ((t - 0.12f) / 0.78f).coerceIn(0f, 1f)
+                }
+                if (!reduceMotion && style == NavbarStyle.FLOATING) {
+                    val s = 0.94f + 0.06f * smoothT
+                    scaleX = s
+                    scaleY = s
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.15f, 0.5f)
+                }
             },
         contentAlignment = Alignment.CenterStart
     ) {
-        val containerModifier = when (style) {
+        val placementModifier = when (style) {
             NavbarStyle.FLOATING -> {
                 Modifier
                     .padding(start = leftSysInset + Dimens.navRailOuterMargin)
@@ -676,65 +1133,100 @@ fun FrostedNavigationRail(
                     .navigationBarsPadding()
                     .padding(vertical = Dimens.spacing12)
                     .width(railBodyWidth)
-                    .shadow(
-                        elevation = 16.dp,
-                        shape = shape,
-                        ambientColor = Color.Black.copy(alpha = 0.18f),
-                        spotColor = Color.Black.copy(alpha = 0.22f)
-                    )
-                    .frostedGlassSurface(
-                        shape = shape,
-                        hazeState = hazeState
-                    )
             }
             NavbarStyle.DOCKED -> {
                 Modifier
                     .fillMaxHeight()
                     .width(leftSysInset + railBodyWidth)
-                    .shadow(
-                        elevation = 8.dp,
-                        shape = shape,
-                        ambientColor = Color.Black.copy(alpha = 0.18f),
-                        spotColor = Color.Black.copy(alpha = 0.22f)
-                    )
-                    .frostedGlassSurface(
-                        shape = shape,
-                        hazeState = hazeState
-                    )
-                    .padding(start = leftSysInset)
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(vertical = Dimens.spacing12)
             }
+        }
+        val innerContentPadding = when (style) {
+            NavbarStyle.FLOATING -> Modifier
+            NavbarStyle.DOCKED -> Modifier
+                .padding(start = leftSysInset)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(vertical = Dimens.spacing12)
+        }
+
+        val railShadowModifier = if (isLiquidGlass && style == NavbarStyle.FLOATING) {
+            Modifier.drawBehind {
+                val rPx = with(density) { outerCornerRadius.toPx().coerceAtMost(size.width * 0.5f) }
+                val layers = listOf(
+                    2.dp.toPx() to 0.14f,
+                    5.dp.toPx() to 0.10f,
+                    9.dp.toPx() to 0.06f,
+                    14.dp.toPx() to 0.03f
+                )
+                val dropY = 3.dp.toPx()
+                layers.forEach { (spread, alpha) ->
+                    drawRoundRect(
+                        color = Color.Black.copy(alpha = alpha),
+                        topLeft = Offset(-spread * 0.45f, dropY - spread * 0.25f),
+                        size = Size(size.width + spread * 0.9f, size.height + spread),
+                        cornerRadius = CornerRadius(rPx + spread * 0.5f, rPx + spread * 0.5f)
+                    )
+                }
+            }
+        } else {
+            Modifier
         }
 
         Box(
-            modifier = containerModifier,
-            contentAlignment = Alignment.Center
+            modifier = if (isLiquidGlass) {
+                placementModifier
+                    .then(railShadowModifier)
+                    .clip(shape)
+            } else {
+                placementModifier.frostedGlassSurface(shape = shape, hazeState = hazeState)
+            }
         ) {
-            if (style == NavbarStyle.DOCKED && !isCompactHeight) {
-                Text(
-                    text = "N",
-                    style = AppTypography.titleLarge,
-                    fontWeight = FontWeight.Black,
-                    color = Color.White.copy(alpha = 0.88f),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = Dimens.spacing12)
+            if (isLiquidGlass && visibilityProgress > 0.01f) {
+                val normY = ((railIndicatorIndex + 0.5f) / tabs.size.coerceAtLeast(1)).coerceIn(0.08f, 0.92f)
+                LiquidGlassBackdropLayer(
+                    shape = shape,
+                    cornerRadius = outerCornerRadius,
+                    hazeState = hazeState,
+                    lensCenterNormalized = Offset(0.5f, normY),
+                    pressProgress = railPressProgress,
+                    preset = com.netvio.ui.theme.LiquidGlassPreset.RAIL,
+                    modifier = Modifier.matchParentSize()
                 )
             }
 
-            NavbarRailColumn(
-                tabs = tabs,
-                selectedIndex = selectedIndex,
-                tabSlotHeight = if (isCompactHeight) 54.dp else 64.dp,
-                showLabels = !isCompactHeight,
-                reduceMotion = reduceMotion,
-                style = style,
-                onTabSelected = onTabSelected,
-                onTabReselected = onTabReselected,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Box(
+                modifier = innerContentPadding.let { base ->
+                    if (isCompactHeight) base.verticalScroll(rememberScrollState()) else base
+                },
+                contentAlignment = Alignment.Center
+            ) {
+                if (style == NavbarStyle.DOCKED && !isCompactHeight) {
+                    Text(
+                        text = "N",
+                        style = AppTypography.titleLarge,
+                        fontWeight = FontWeight.Black,
+                        color = Color.White.copy(alpha = 0.88f),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = Dimens.spacing12)
+                    )
+                }
+
+                NavbarRailColumn(
+                    tabs = tabs,
+                    selectedIndex = selectedIndex,
+                    tabSlotHeight = if (isCompactHeight) Dimens.spacing56 else Dimens.spacing64,
+                    showLabels = !isCompactHeight,
+                    reduceMotion = reduceMotion,
+                    style = style,
+                    glassStyle = glassStyle,
+                    indicatorIndex = railIndicatorIndex,
+                    onAnyTabPressedChanged = { railAnyTabPressed = it },
+                    onTabSelected = onTabSelected,
+                    onTabReselected = onTabReselected,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }
@@ -747,6 +1239,9 @@ private fun NavbarRailColumn(
     showLabels: Boolean,
     reduceMotion: Boolean,
     style: NavbarStyle,
+    glassStyle: GlassStyle = GlassStyle.FROSTED,
+    indicatorIndex: Float = selectedIndex.toFloat(),
+    onAnyTabPressedChanged: (Boolean) -> Unit = {},
     onTabSelected: (NavTab) -> Unit,
     onTabReselected: ((NavTab) -> Unit)?,
     modifier: Modifier = Modifier
@@ -754,18 +1249,13 @@ private fun NavbarRailColumn(
     val haptic = LocalHapticFeedback.current
     val count = tabs.size
     val totalHeight = tabSlotHeight * count
+    val isLiquidGlass = glassStyle == GlassStyle.LIQUID
 
-    val indicatorIndex by animateFloatAsState(
-        targetValue = selectedIndex.toFloat(),
-        animationSpec = if (reduceMotion) {
-            snap()
-        } else {
-            spring(
-                dampingRatio = 0.76f,
-                stiffness = 420f
-            )
-        },
-        label = "railPillIndicator"
+    var activePressed by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val dropletSwell by animateFloatAsState(
+        targetValue = if (activePressed && !reduceMotion && isLiquidGlass) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringPress,
+        label = "railDropletSwell"
     )
 
     Box(
@@ -778,9 +1268,35 @@ private fun NavbarRailColumn(
                 .drawBehind {
                     if (count == 0 || size.height <= 0f) return@drawBehind
                     val tabH = size.height / count
-                    val t = indicatorIndex * tabH
-                    val b = t + tabH
-                    drawGlassLens(0f, t, size.width, b, style)
+                    val delta = abs(selectedIndex - indicatorIndex).coerceIn(0f, 1.5f)
+                    val stretchFactor = if (reduceMotion) 0f else delta
+                    val flightStretch = if (isLiquidGlass) {
+                        stretchFactor * Dimens.spacing12.toPx()
+                    } else {
+                        stretchFactor.coerceAtMost(1f) * Dimens.spacing4.toPx()
+                    }
+                    val horizontalPinch = if (isLiquidGlass && !reduceMotion) {
+                        (delta.coerceAtMost(1f) * Dimens.spacing4.toPx()) - (dropletSwell * Dimens.spacing2.toPx())
+                    } else {
+                        0f
+                    }
+                    val t = (indicatorIndex * tabH - flightStretch * 0.5f - dropletSwell * Dimens.spacing2.toPx()).coerceAtLeast(0f)
+                    val b = (t + tabH + flightStretch + dropletSwell * Dimens.spacing4.toPx()).coerceAtMost(size.height)
+                    val l = horizontalPinch.coerceAtLeast(0f)
+                    val r = (size.width - horizontalPinch).coerceAtMost(size.width)
+                    if (isLiquidGlass) {
+                        drawLiquidDropletLens(
+                            cellLeft = l,
+                            cellTop = t,
+                            cellRight = r,
+                            cellBottom = b,
+                            style = style,
+                            travelNormalized = (delta / 1.5f).coerceIn(0f, 1f),
+                            swell = dropletSwell
+                        )
+                    } else {
+                        drawGlassLens(0f, t, size.width, b, style)
+                    }
                 }
         )
 
@@ -792,22 +1308,33 @@ private fun NavbarRailColumn(
                 val isSelected = i == selectedIndex
                 val interaction = remember { MutableInteractionSource() }
                 val pressed by interaction.collectIsPressedAsState()
+                androidx.compose.runtime.LaunchedEffect(pressed) {
+                    if (pressed) {
+                        activePressed = true
+                        onAnyTabPressedChanged(true)
+                    } else {
+                        activePressed = false
+                        onAnyTabPressedChanged(false)
+                    }
+                }
                 val scale = animateFloatAsState(
-                    targetValue = if (pressed) NetvioMotionTokens.PressScaleCompact else 1f,
-                    animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
+                    targetValue = if (pressed && !reduceMotion) EuthopiarMotionTokens.PressScaleCompact else 1f,
+                    animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringPress,
                     label = "rail_press_${tab.name}"
                 )
+                val selectedInk = if (isLiquidGlass) NetvioColors.TextWhite96 else NetvioColors.TextDark
+                val unselectedInk = if (isLiquidGlass) NetvioColors.TextWhite72 else NetvioColors.TextWhite54
                 val tint by animateColorAsState(
-                    targetValue = if (isSelected) Color(0xFF0B0B0F) else Color.White.copy(alpha = 0.50f),
+                    targetValue = if (isSelected) selectedInk else unselectedInk,
                     animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationMicro),
                     label = "rail_tint_${tab.name}"
                 )
 
                 val tabOuterRadius = when (style) {
-                    NavbarStyle.FLOATING -> 24.dp
-                    NavbarStyle.DOCKED -> 16.dp
+                    NavbarStyle.FLOATING -> EuthopiarRadii.pill
+                    NavbarStyle.DOCKED -> EuthopiarRadii.card
                 }
-                val tabInnerRadius = (tabOuterRadius - 4.dp).coerceAtLeast(0.dp)
+                val tabInnerRadius = EuthopiarRadii.concentric(tabOuterRadius, Dimens.spacing4)
                 val tabFocusShape = RoundedCornerShape(tabInnerRadius)
 
                 val activateTab: () -> Unit = {
@@ -840,7 +1367,7 @@ private fun NavbarRailColumn(
                             role = Role.Tab,
                             onClick = activateTab
                         )
-                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                        .padding(horizontal = Dimens.spacing4, vertical = Dimens.spacing4)
                         .tvFocusable(
                             shape = tabFocusShape,
                             focusedScale = 1.0f,
@@ -850,20 +1377,20 @@ private fun NavbarRailColumn(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Box(
-                        modifier = Modifier.size(if (showLabels) 26.dp else 28.dp),
+                        modifier = Modifier.size(Dimens.spacing24),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = tab.iconSet.forState(isSelected),
                             contentDescription = if (showLabels) null else tab.title,
                             tint = tint,
-                            modifier = Modifier.size(if (showLabels) 22.dp else 23.dp)
+                            modifier = Modifier.size(if (showLabels) Dimens.iconM else Dimens.iconL)
                         )
                     }
 
                     if (showLabels) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                        Spacer(modifier = Modifier.height(Dimens.spacing2))
+                        val fontScale = LocalDensity.current.fontScale
                         val effectiveFontSize = if (fontScale > 1.15f) {
                             (10.5f / fontScale.coerceAtMost(1.35f)).sp
                         } else {

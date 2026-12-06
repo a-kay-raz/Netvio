@@ -1,8 +1,8 @@
 package com.netvio.ui.components
 
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,9 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,8 +54,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.netvio.ui.icons.LucideIcons
 import com.netvio.ui.theme.AppTypography
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.EuthopiarRadii
+import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeCard
+import com.netvio.ui.theme.ShapeFull
+import com.netvio.ui.theme.ShapeM
+import com.netvio.ui.theme.ShapeS
+import com.netvio.ui.theme.ShapeXS
+import com.netvio.ui.theme.originPopoverReveal
 
 /**
  * Data model for an option in [GlassDropdownRow].
@@ -73,7 +84,7 @@ data class DropdownOption<T>(
 /**
  * Shared reusable frosted glass dropdown row.
  * Displays a label + optional description on the start, and a glass pill trigger
- * that opens an aligned DropdownMenu on the end.
+ * that opens an origin-aware aligned DropdownMenu on the end.
  */
 @Composable
 fun <T> GlassDropdownRow(
@@ -90,6 +101,8 @@ fun <T> GlassDropdownRow(
 
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val reduceMotion = LocalReduceMotion.current
+    val isAmoled = LocalAmoledMode.current
 
     val selectedOption = remember(options, selected) {
         options.firstOrNull { it.value == selected }
@@ -98,28 +111,23 @@ fun <T> GlassDropdownRow(
 
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(durationMillis = 200, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint),
         label = "chevronRotation",
     )
 
-    // Remembered shapes, brushes and tokens to prevent per-frame allocations
-    val triggerShape = remember { RoundedCornerShape(20.dp) }
-    val triggerBorderBrush = remember { SolidColor(Color.White.copy(alpha = 0.12f)) }
-    val triggerFillColor = remember { Color.White.copy(alpha = 0.08f) }
-    val menuShape = remember { RoundedCornerShape(16.dp) }
-    val menuBorderStroke = remember { BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)) }
-    val menuContainerColor = remember { Color(0xFF1F1F25) }
-    val itemShape = remember { RoundedCornerShape(10.dp) }
-    val dividerColor = remember { Color.White.copy(alpha = 0.08f) }
-    val menuDividerColor = remember { Color.White.copy(alpha = 0.10f) }
+    val triggerBorderBrush = remember { SolidColor(NetvioColors.HairlineBorder) }
+    val triggerFillColor = NetvioColors.SurfaceSubtle
+    val menuBorderStroke = remember { BorderStroke(Dimens.HairlineWidth, NetvioColors.HairlineBorder) }
+    val menuContainerColor = EuthopiarGlassTokens.fallbackFill(isAmoled)
+    val itemShape = remember { EuthopiarRadii.concentricShape(EuthopiarRadii.card, Dimens.spacing4) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
     ) {
         if (showTopDivider) {
             HorizontalDivider(
-                thickness = 1.dp,
-                color = dividerColor,
+                thickness = Dimens.HairlineWidth,
+                color = NetvioColors.HairlineDivider,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -127,7 +135,7 @@ fun <T> GlassDropdownRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 12.dp),
+                .padding(vertical = Dimens.spacing12),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -135,42 +143,52 @@ fun <T> GlassDropdownRow(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = 12.dp),
+                    .padding(end = Dimens.spacing12),
             ) {
                 Text(
                     text = label,
-                    style = AppTypography.titleSmall.copy(
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    color = Color.White,
+                    style = AppTypography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = NetvioColors.TextWhite96,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 if (!description.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing2))
                     Text(
                         text = description,
-                        style = AppTypography.bodySmall.copy(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Normal,
-                        ),
-                        color = Color.White.copy(alpha = 0.50f),
+                        style = AppTypography.bodySmall,
+                        fontWeight = FontWeight.Normal,
+                        color = NetvioColors.TextWhite54,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            // End: Trigger and DropdownMenu anchor
+            // End: Trigger and DropdownMenu anchor (48dp minimum touch target)
             Box(
                 modifier = Modifier
-                    .sizeIn(minHeight = 48.dp)
+                    .sizeIn(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
                     .wrapContentHeight(Alignment.CenterVertically)
                     .onGloballyPositioned { coordinates ->
                         triggerWidthDp = with(density) { coordinates.size.width.toDp() }
                     },
                 contentAlignment = Alignment.CenterEnd,
             ) {
-                Row(
+                Box(
                     modifier = Modifier
+                        .sizeIn(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
+                        .clip(ShapeFull)
+                        .tvFocusable(shape = ShapeFull, focusedScale = 1.02f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.DropdownList,
+                            onClickLabel = if (expanded) "Collapse $label menu" else "Expand $label menu",
+                            onClick = { expanded = !expanded },
+                        )
                         .semantics {
                             role = Role.DropdownList
                             contentDescription = if (description != null) {
@@ -179,60 +197,56 @@ fun <T> GlassDropdownRow(
                                 "$label, $selectedTitle"
                             }
                             stateDescription = if (expanded) "Expanded" else "Collapsed"
-                        }
-                        .clip(triggerShape)
-                        .background(triggerFillColor)
-                        .border(1.dp, triggerBorderBrush, triggerShape)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClickLabel = if (expanded) "Collapse $label menu" else "Expand $label menu",
-                            onClick = {
-                                expanded = !expanded
-                            },
-                        )
-                        .padding(start = 14.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (selectedOption?.colorBadge != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(selectedOption.colorBadge)
-                                .border(0.5.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(3.dp))
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                    }
-
-                    Text(
-                        text = selectedTitle,
-                        style = AppTypography.labelMedium.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-
-                    Spacer(modifier = Modifier.width(6.dp))
-
-                    Icon(
-                        imageVector = Icons.Filled.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = Color.White,
+                    Row(
                         modifier = Modifier
-                            .size(16.dp)
-                            .graphicsLayer {
-                                rotationZ = chevronRotation
-                            },
-                    )
+                            .clip(ShapeFull)
+                            .background(triggerFillColor)
+                            .border(Dimens.HairlineWidth, triggerBorderBrush, ShapeFull)
+                            .padding(start = Dimens.spacing12, end = Dimens.spacing8, top = Dimens.spacing8, bottom = Dimens.spacing8),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        if (selectedOption?.colorBadge != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(Dimens.iconXS)
+                                    .clip(ShapeXS)
+                                    .background(selectedOption.colorBadge)
+                                    .border(Dimens.HairlineWidth, NetvioColors.HairlineBorderActive, ShapeXS)
+                            )
+                            Spacer(modifier = Modifier.width(Dimens.spacing8))
+                        }
+
+                        Text(
+                            text = selectedTitle,
+                            style = AppTypography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = NetvioColors.TextWhite96,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+
+                        Spacer(modifier = Modifier.width(Dimens.spacing4))
+
+                        Icon(
+                            imageVector = LucideIcons.ChevronDown,
+                            contentDescription = null,
+                            tint = NetvioColors.TextWhite96,
+                            modifier = Modifier
+                                .size(Dimens.iconS)
+                                .graphicsLayer {
+                                    rotationZ = chevronRotation
+                                },
+                        )
+                    }
                 }
 
                 // DropdownMenu aligned to trigger's end edge, opening below it
-                val menuWidth = 236.dp
+                val menuWidth = 240.dp
                 val xOffset = if (triggerWidthDp > 0.dp) triggerWidthDp - menuWidth else 0.dp
 
                 MaterialTheme(
@@ -243,8 +257,8 @@ fun <T> GlassDropdownRow(
                     DropdownMenu(
                         expanded = expanded,
                         onDismissRequest = { expanded = false },
-                        offset = DpOffset(x = xOffset, y = 4.dp),
-                        shape = menuShape,
+                        offset = DpOffset(x = xOffset, y = Dimens.spacing4),
+                        shape = ShapeCard,
                         containerColor = menuContainerColor,
                         shadowElevation = 0.dp,
                         tonalElevation = 0.dp,
@@ -254,16 +268,17 @@ fun <T> GlassDropdownRow(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(6.dp),
+                                .originPopoverReveal(visible = expanded, pivotFractionX = 1f, pivotFractionY = 0f)
+                                .padding(Dimens.spacing4),
                         ) {
                             options.forEach { option ->
                                 if (option.dividerBefore) {
                                     HorizontalDivider(
-                                        thickness = 1.dp,
-                                        color = menuDividerColor,
+                                        thickness = Dimens.HairlineWidth,
+                                        color = NetvioColors.HairlineDivider,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4),
                                     )
                                 }
 
@@ -274,10 +289,12 @@ fun <T> GlassDropdownRow(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .defaultMinSize(minHeight = Dimens.minTouchTarget)
                                         .clip(itemShape)
                                         .background(
-                                            if (isPressed) Color.White.copy(alpha = 0.06f) else Color.Transparent,
+                                            if (isPressed) NetvioColors.SurfaceSubtle else Color.Transparent,
                                         )
+                                        .tvFocusable(shape = itemShape, focusedScale = 1.0f)
                                         .selectable(
                                             selected = isSelected,
                                             interactionSource = itemInteractionSource,
@@ -295,35 +312,35 @@ fun <T> GlassDropdownRow(
                                                 expanded = false
                                             },
                                         )
-                                        .padding(horizontal = 8.dp, vertical = 9.dp),
+                                        .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing8),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    // Fixed 18dp leading slot
+                                    // Fixed 16dp leading slot
                                     Box(
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(Dimens.iconS),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         if (isSelected) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Check,
+                                                imageVector = LucideIcons.Check,
                                                 contentDescription = "Selected",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(16.dp),
+                                                tint = NetvioColors.TextWhite96,
+                                                modifier = Modifier.size(Dimens.iconS),
                                             )
                                         }
                                     }
 
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Spacer(modifier = Modifier.width(Dimens.spacing8))
 
                                     if (option.colorBadge != null) {
                                         Box(
                                             modifier = Modifier
-                                                .size(12.dp)
-                                                .clip(RoundedCornerShape(3.dp))
+                                                .size(Dimens.iconXS)
+                                                .clip(ShapeXS)
                                                 .background(option.colorBadge)
-                                                .border(0.5.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(3.dp))
+                                                .border(Dimens.HairlineWidth, NetvioColors.HairlineBorderActive, ShapeXS)
                                         )
-                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Spacer(modifier = Modifier.width(Dimens.spacing8))
                                     }
 
                                     Column(
@@ -331,24 +348,20 @@ fun <T> GlassDropdownRow(
                                     ) {
                                         Text(
                                             text = option.title,
-                                            style = AppTypography.titleSmall.copy(
-                                                fontSize = 14.sp,
-                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                            ),
-                                            color = Color.White,
+                                            style = AppTypography.labelLarge,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = NetvioColors.TextWhite96,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
 
                                         if (!option.subtitle.isNullOrBlank()) {
-                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Spacer(modifier = Modifier.height(Dimens.spacing2))
                                             Text(
                                                 text = option.subtitle,
-                                                style = AppTypography.bodySmall.copy(
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Normal,
-                                                ),
-                                                color = Color.White.copy(alpha = 0.50f),
+                                                style = AppTypography.bodySmall,
+                                                fontWeight = FontWeight.Normal,
+                                                color = NetvioColors.TextWhite54,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )

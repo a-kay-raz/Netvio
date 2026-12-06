@@ -2,8 +2,8 @@ package com.netvio.ui.longpress
 
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,14 +25,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import com.netvio.ui.icons.LucideIcons
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,35 +36,47 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import com.netvio.core.model.MediaType
-import com.netvio.ui.components.AppAsyncImage
 import com.netvio.ui.theme.Accent
+import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.Dimens
+import com.netvio.data.preferences.GlassStyle
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.EuthopiarLiquidGlassTokens
+import com.netvio.ui.theme.LiquidGlassVariant
+import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalGlassStyle
+import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.LocalUiBlurEnabled
+import com.netvio.ui.theme.liquidGlassButtonEdgeOverlay
+import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.ShapeFull
+import com.netvio.ui.theme.ShapeSheet
+import com.netvio.ui.theme.ShapeXS
+import com.netvio.ui.theme.TextPrimary
+import com.netvio.ui.theme.TextWhite72
+import com.netvio.ui.theme.isLowEndHardware
 import com.netvio.ui.theme.pressable
+import com.netvio.ui.theme.tabularNumbers
 
 import com.netvio.ui.theme.GlassDefaults
 import androidx.compose.ui.graphics.Shape
@@ -86,47 +94,80 @@ fun getOnAccentColor(accentColor: Color = Accent): Color {
     return if (accentColor.luminance() < 0.48f) Color.White else Color.Black
 }
 
-// Shared Design Tokens (Section 3)
-val LongPressSheetBackground = Color(0xFF18181C)
-val LongPressPrimaryText = Color.White
-val LongPressSecondaryText = Color.White.copy(alpha = 0.65f)
-val LongPressDivider = Color.White.copy(alpha = 0.14f)
-val LongPressSoftButtonFill = Color.White.copy(alpha = 0.12f)
-val LongPressDestructive = Color(0xFFFF7A7A)
-val LongPressPlaceholder = Color(0xFF26262B)
-val LongPressSheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+// Shared Design Tokens (unified with ui/theme/)
+val LongPressSheetBackground = NetvioColors.SurfaceLow
+val LongPressPrimaryText = TextPrimary
+val LongPressSecondaryText = TextWhite72
+val LongPressDivider = NetvioGlassTokens.HairlineDivider
+val LongPressSoftButtonFill = NetvioColors.SurfacePressed
+val LongPressDestructive = NetvioColors.DestructiveText
+val LongPressPlaceholder = NetvioColors.SurfaceHigh
+val LongPressSheetShape = ShapeSheet
 
 val LongPressSheetBorder = Modifier.border(
-    width = 0.5.dp,
-    color = Color.White.copy(alpha = 0.10f),
+    width = Dimens.HairlineWidth,
+    color = NetvioGlassTokens.HairlineBorder,
     shape = LongPressSheetShape
 )
 
 /**
  * Frosted-glass modifier matching the FloatingNavbar and "More Details" hero button.
- * Uses Haze backdrop blur (24dp), 10% white milky tint, 0.03 noise grain, and 1dp crystal gradient rim border.
+ * Uses Haze backdrop blur (24dp) when enabled and supported, with AMOLED/low-end solid fallbacks.
  */
+@Composable
 fun Modifier.frostedGlassSurface(
     shape: Shape = ShapeFull,
     hazeState: HazeState? = null,
     fallbackColor: Color = GlassDefaults.PillFallbackColor,
     customTint: Color = GlassDefaults.TintColor
 ): Modifier {
+    val context = LocalContext.current
+    val isAmoled = LocalAmoledMode.current
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val uiBlurEnabled = LocalUiBlurEnabled.current
+    val canBlur = uiBlurEnabled &&
+        !context.isLowEndHardware() &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        hazeState != null
+    val resolvedFallback = if (isAmoled) NetvioColors.GlassFallbackAmoled else fallbackColor
+
     return this
         .clip(shape)
         .then(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                Modifier.hazeEffect(state = hazeState) {
-                    blurRadius = GlassDefaults.BlurRadius
-                    tints = listOf(HazeTint(customTint))
-                    fallbackTint = HazeTint(fallbackColor)
-                    noiseFactor = GlassDefaults.NoiseFactor
+            if (canBlur) {
+                Modifier.hazeEffect(state = hazeState!!) {
+                    backgroundColor = NetvioGlassTokens.backdropBaseColor(isAmoled)
+                    blurRadius = if (isLiquidGlass) {
+                        EuthopiarLiquidGlassTokens.CrystalBlurRadius
+                    } else {
+                        NetvioGlassTokens.AppleFrostBlurRadius
+                    }
+                    tints = if (isLiquidGlass && customTint == GlassDefaults.TintColor) {
+                        EuthopiarLiquidGlassTokens.crystalHazeTints(
+                            isAmoled = isAmoled,
+                            variant = LiquidGlassVariant.DARK_CRYSTAL
+                        )
+                    } else {
+                        NetvioGlassTokens.appleDarkTints(
+                            material = NetvioGlassTokens.AppleHazeMaterial.THIN,
+                            isAmoled = isAmoled,
+                            customFill = if (customTint == GlassDefaults.TintColor) null else customTint
+                        )
+                    }
+                    fallbackTint = HazeTint(resolvedFallback)
+                    noiseFactor = if (isLiquidGlass) 0f else NetvioGlassTokens.AppleFrostNoiseFactor
                 }
             } else {
-                Modifier.background(fallbackColor, shape)
+                Modifier.background(resolvedFallback, shape)
             }
         )
-        .border(width = 1.dp, brush = GlassDefaults.BorderBrush, shape = shape)
+        .then(
+            if (isLiquidGlass) {
+                Modifier.liquidGlassButtonEdgeOverlay(shape = shape, isAmoled = isAmoled)
+            } else {
+                Modifier.border(width = Dimens.HairlineWidth, brush = GlassDefaults.BorderBrush, shape = shape)
+            }
+        )
 }
 
 /**
@@ -198,7 +239,10 @@ fun PrimaryPill(
             text = label,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
-            color = Color.Black
+            color = Color.Black,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
         )
     }
 }
@@ -276,9 +320,15 @@ fun MetaRow(
         if (!extraMeta.isNullOrBlank()) parts.add(extraMeta)
 
         Text(
-            text = parts.joinToString(" • "),
-            fontSize = 12.sp,
-            color = LongPressSecondaryText
+            text = parts.joinToString(" · "),
+            style = TextStyle(
+                fontFamily = AppFontFamily,
+                fontSize = 12.sp,
+                color = LongPressSecondaryText
+            ).tabularNumbers(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
         )
 
         val cert = item.certificate
@@ -293,7 +343,7 @@ fun MetaRow(
 }
 
 /**
- * 1 dp outline meta chip: 4 dp corners, 10 sp text.
+ * Hairline outline meta chip: 4 dp corners, 10 sp tabular text.
  */
 @Composable
 fun MetaChip(
@@ -303,17 +353,22 @@ fun MetaChip(
     Box(
         modifier = modifier
             .border(
-                width = 1.dp,
+                width = Dimens.HairlineWidth,
                 color = Color.White.copy(alpha = 0.40f),
-                shape = RoundedCornerShape(4.dp)
+                shape = ShapeXS
             )
-            .padding(horizontal = 5.dp, vertical = 2.dp)
+            .padding(horizontal = Dimens.spacing8, vertical = 2.dp)
     ) {
         Text(
             text = text,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Medium,
-            color = Color.White.copy(alpha = 0.85f)
+            style = TextStyle(
+                fontFamily = AppFontFamily,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = 0.85f)
+            ).tabularNumbers(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -353,19 +408,25 @@ fun WatchlistIcon(
     tint: Color = Color.White,
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val rotation by animateFloatAsState(
         targetValue = if (inWatchlist) 90f else 0f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationFast, easing = Motion.EaseOutQuint),
         label = "WatchlistIconRotate"
     )
 
     AnimatedContent(
         targetState = inWatchlist,
         transitionSpec = {
-            fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(180))
+            if (reduceMotion) {
+                fadeIn(snap()) togetherWith fadeOut(snap())
+            } else {
+                fadeIn(animationSpec = tween(Motion.DurationFast)) togetherWith
+                    fadeOut(animationSpec = tween(Motion.DurationExit))
+            }
         },
         label = "WatchlistIconCrossfade",
-        modifier = modifier.rotate(rotation)
+        modifier = modifier.graphicsLayer { rotationZ = rotation }
     ) { active ->
         Icon(
             imageVector = if (active) Icons.Rounded.Check else Icons.Rounded.Add,
@@ -378,10 +439,8 @@ fun WatchlistIcon(
 
 /**
  * Shared full-screen background scrim (Rule 1.1):
- * - Draws full-screen Haze surface over the home screen container:
- *   blur 16 dp, animated from 0 over 280 ms on open and back to 0 over 200 ms on close.
- * - Scrim opacity: 70% black for styles A, C, D, F; 78% black for styles B and E.
- * - On older Android versions / when blur is not supported: 85% solid black scrim, no blur.
+ * - Draws full-screen Haze surface over the home screen container when enabled & supported.
+ * - Falls back to dark solid scrim on older Android, low-end devices, or when blur is off.
  * - Tapping the scrim dismisses the sheet.
  */
 @Composable
@@ -392,8 +451,22 @@ fun SharedScrim(
     progress: Float = 1f,
     hazeState: HazeState? = LocalLongPressHazeState.current
 ) {
+    val context = LocalContext.current
+    val isAmoled = LocalAmoledMode.current
+    val uiBlurEnabled = LocalUiBlurEnabled.current
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val resolvedHazeState = hazeState ?: com.netvio.ui.components.LocalActiveHazeState.current
     val clampedProgress = progress.coerceIn(0f, 1f)
-    val isBlurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
+    val isBlurSupported = uiBlurEnabled &&
+        !context.isLowEndHardware() &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        resolvedHazeState != null
+    val fallbackAlpha = if (isAmoled) 0.90f else 0.85f
+    val blurDimAlpha = if (isLiquidGlass) {
+        (scrimAlpha * 0.48f).coerceIn(0.28f, 0.44f)
+    } else {
+        (scrimAlpha * 0.66f).coerceIn(0.42f, 0.60f)
+    }
 
     Box(
         modifier = modifier
@@ -401,17 +474,21 @@ fun SharedScrim(
             .graphicsLayer {
                 alpha = clampedProgress
             }
-            // Ambient dark underlay so transparent/negative space blurs seamlessly without patchy halos
-            .background(Color.Black.copy(alpha = 0.55f))
             .then(
                 if (isBlurSupported) {
-                    Modifier.hazeEffect(state = hazeState) {
-                        blurRadius = 26.dp
-                        tints = listOf(HazeTint(Color.Black.copy(alpha = scrimAlpha)))
-                        fallbackTint = HazeTint(Color.Black.copy(alpha = 0.85f))
+                    Modifier.hazeEffect(state = resolvedHazeState!!) {
+                        backgroundColor = NetvioGlassTokens.backdropBaseColor(isAmoled)
+                        blurRadius = if (isLiquidGlass) {
+                            EuthopiarLiquidGlassTokens.OverlayCrystalBlurRadius
+                        } else {
+                            NetvioGlassTokens.AppleFrostBlurRadius
+                        }
+                        tints = listOf(HazeTint(Color.Black.copy(alpha = blurDimAlpha)))
+                        noiseFactor = if (isLiquidGlass) 0f else NetvioGlassTokens.AppleFrostNoiseFactor
+                        fallbackTint = HazeTint(Color.Black.copy(alpha = fallbackAlpha))
                     }
                 } else {
-                    Modifier.background(Color.Black.copy(alpha = 0.85f))
+                    Modifier.background(Color.Black.copy(alpha = fallbackAlpha))
                 }
             )
             .pointerInput(Unit) {

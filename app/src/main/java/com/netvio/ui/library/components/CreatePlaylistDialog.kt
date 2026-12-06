@@ -1,12 +1,9 @@
 package com.netvio.ui.library.components
 
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -27,16 +24,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -54,6 +49,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -62,33 +58,36 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.netvio.data.repository.Playlist
 import com.netvio.ui.navigation.LocalNavbarVisible
 import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.AppGlassTypography
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
-import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeCard
+import com.netvio.ui.theme.ShapeSheet
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.netvioGlassCard
+import com.netvio.ui.theme.pressable
+import com.netvio.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /**
  * Frosted Glass Bottom Sheet for creating a new playlist:
- * - 28dp top rounded frosted glass panel with 4x36dp handle
- * - In-window overlay supporting 24dp Haze blur
- * - 20sp Bold headline "New playlist"
- * - 48dp glass text field with 0.5dp hairline border
- * - 48dp solid white pill button "Create playlist"
- * - Vertical drag-to-dismiss gesture and animated black scrim
+ * - 28dp top rounded frosted glass panel with 36x4dp handle
+ * - GPU-only slide, drag, and shake transforms (`graphicsLayer`)
+ * - Honors [LocalUiBlurEnabled], [LocalAmoledMode], low-end RAM fallback, and [LocalReduceMotion]
  */
 @Composable
 fun CreatePlaylistDialog(
@@ -102,7 +101,6 @@ fun CreatePlaylistDialog(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val focusRequester = remember { FocusRequester() }
     val reduceMotion = LocalReduceMotion.current
-    val isAmoled = LocalAmoledMode.current
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
@@ -116,7 +114,7 @@ fun CreatePlaylistDialog(
         }
     }
 
-    val sheetProgress = remember { Animatable(0f) }
+    val sheetProgress = remember { Animatable(if (reduceMotion) 1f else 0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var isDismissing by remember { mutableStateOf(false) }
 
@@ -126,7 +124,7 @@ fun CreatePlaylistDialog(
         } else {
             sheetProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = Motion.DurationSheetEnter, easing = Motion.EaseOutQuint)
             )
         }
     }
@@ -141,7 +139,7 @@ fun CreatePlaylistDialog(
                 } else {
                     sheetProgress.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 160, easing = LinearOutSlowInEasing)
+                        animationSpec = tween(durationMillis = Motion.DurationSheetExit, easing = Motion.DrawerCurve)
                     )
                     onComplete?.invoke()
                     onDismiss()
@@ -163,7 +161,7 @@ fun CreatePlaylistDialog(
         trimmed.isNotEmpty() && existingPlaylists.any { it.title.equals(trimmed, ignoreCase = true) }
     }
 
-    val shakeAmplitudePx = with(density) { 8.dp.toPx() }
+    val shakeAmplitudePx = with(density) { 10.dp.toPx() }
 
     fun triggerShake() {
         if (!reduceMotion) {
@@ -174,11 +172,19 @@ fun CreatePlaylistDialog(
             }
             scope.launch {
                 shakeOffset.snapTo(0f)
-                shakeOffset.animateTo(shakeAmplitudePx, tween(40, easing = LinearEasing))
-                shakeOffset.animateTo(-shakeAmplitudePx, tween(40, easing = LinearEasing))
-                shakeOffset.animateTo(shakeAmplitudePx * 0.6f, tween(35, easing = LinearEasing))
-                shakeOffset.animateTo(-shakeAmplitudePx * 0.4f, tween(35, easing = LinearEasing))
-                shakeOffset.animateTo(0f, tween(30, easing = LinearEasing))
+                shakeOffset.animateTo(
+                    targetValue = 0f,
+                    animationSpec = keyframes {
+                        durationMillis = 220
+                        0f at 0
+                        -shakeAmplitudePx at 35
+                        shakeAmplitudePx at 75
+                        (-shakeAmplitudePx * 0.65f) at 115
+                        (shakeAmplitudePx * 0.45f) at 155
+                        (-shakeAmplitudePx * 0.2f) at 190
+                        0f at 220
+                    }
+                )
             }
         }
     }
@@ -187,10 +193,7 @@ fun CreatePlaylistDialog(
     val maxSheetHeight = (configuration.screenHeightDp * 0.85f).dp
     var sheetHeightPx by remember { mutableFloatStateOf(0f) }
 
-    val sheetShape = RoundedCornerShape(topStart = NetvioGlassTokens.RadiusSheet, topEnd = NetvioGlassTokens.RadiusSheet)
-    val sheetFill = NetvioGlassTokens.cardFill(isAmoled)
-    val fallbackFill = NetvioGlassTokens.fallbackFill(isAmoled)
-    val scrimAlpha = if (reduceMotion) NetvioGlassTokens.ScrimAlpha else (NetvioGlassTokens.ScrimAlpha * (animValue / (250f / 340f))).coerceIn(0f, NetvioGlassTokens.ScrimAlpha)
+    val scrimAlpha = if (reduceMotion) NetvioGlassTokens.ScrimAlpha else (NetvioGlassTokens.ScrimAlpha * animValue).coerceIn(0f, NetvioGlassTokens.ScrimAlpha)
 
     Box(
         modifier = modifier
@@ -209,7 +212,7 @@ fun CreatePlaylistDialog(
                 .background(Color.Black.copy(alpha = scrimAlpha))
         )
 
-        // Sheet Container: slides up from bottom
+        // Sheet Container: slides up from bottom strictly on GPU layer
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -220,10 +223,9 @@ fun CreatePlaylistDialog(
                 .onGloballyPositioned { coordinates ->
                     sheetHeightPx = coordinates.size.height.toFloat()
                 }
-                .offset {
+                .graphicsLayer {
                     val slideDistance = if (sheetHeightPx > 0f) sheetHeightPx else with(density) { maxSheetHeight.toPx() }
-                    val currentY = (1f - animValue) * slideDistance + dragOffsetY
-                    IntOffset(0, currentY.roundToInt())
+                    translationY = (1f - animValue) * slideDistance + dragOffsetY
                 }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -244,10 +246,14 @@ fun CreatePlaylistDialog(
                             scope.launch {
                                 Animatable(dragOffsetY).animateTo(
                                     targetValue = 0f,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioLowBouncy,
-                                        stiffness = Spring.StiffnessMedium
-                                    )
+                                    animationSpec = if (reduceMotion) {
+                                        tween(0)
+                                    } else {
+                                        spring(
+                                            dampingRatio = Spring.DampingRatioLowBouncy,
+                                            stiffness = Spring.StiffnessMedium
+                                        )
+                                    }
                                 ) {
                                     dragOffsetY = value
                                 }
@@ -255,22 +261,9 @@ fun CreatePlaylistDialog(
                         }
                     }
                 )
-                .clip(sheetShape)
-                .then(
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                        Modifier.hazeEffect(state = hazeState) {
-                            blurRadius = NetvioGlassTokens.BlurRadius
-                            tints = listOf(HazeTint(sheetFill))
-                            fallbackTint = HazeTint(fallbackFill)
-                        }
-                    } else {
-                        Modifier.background(fallbackFill)
-                    }
-                )
-                .border(
-                    width = NetvioGlassTokens.HairlineWidth,
-                    color = NetvioGlassTokens.HairlineBorder,
-                    shape = sheetShape
+                .netvioGlassCard(
+                    shape = ShapeSheet,
+                    hazeState = hazeState
                 )
         ) {
             Column(
@@ -279,19 +272,19 @@ fun CreatePlaylistDialog(
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp)
+                    .padding(horizontal = Dimens.spacing20)
+                    .padding(bottom = Dimens.spacing24)
             ) {
-                // Drag handle: 36 by 4 dp, white 28%
+                // Drag handle: 36 x 4dp
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 12.dp),
+                        .padding(top = Dimens.spacing12, bottom = Dimens.spacing12),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(width = 36.dp, height = 4.dp)
+                            .size(width = Dimens.dragHandleWidth, height = Dimens.dragHandleHeight)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.28f))
                     )
@@ -299,25 +292,25 @@ fun CreatePlaylistDialog(
 
                 Text(
                     text = "New playlist",
-                    style = NetvioGlassTokens.HeaderTitle
+                    style = AppGlassTypography.sheetTitle
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing16))
 
                 // Glass Text Field (48dp tall, 16dp radius, 0.5dp hairline border)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .offset { IntOffset(shakeOffset.value.roundToInt(), 0) }
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White.copy(alpha = 0.07f))
+                        .graphicsLayer { translationX = shakeOffset.value }
+                        .height(Dimens.buttonHeight)
+                        .clip(ShapeCard)
+                        .background(NetvioColors.SurfaceSubtle)
                         .border(
                             width = NetvioGlassTokens.HairlineWidth,
-                            color = if (errorMessage != null) Color.White.copy(alpha = 0.50f) else NetvioGlassTokens.HairlineBorder,
-                            shape = RoundedCornerShape(16.dp)
+                            color = if (errorMessage != null) NetvioColors.DestructiveText else NetvioGlassTokens.HairlineBorder,
+                            shape = ShapeCard
                         )
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = Dimens.spacing16),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     if (title.isEmpty()) {
@@ -327,8 +320,10 @@ fun CreatePlaylistDialog(
                                 fontFamily = AppFontFamily,
                                 fontWeight = FontWeight.Normal,
                                 fontSize = 14.5.sp,
-                                color = Color.White.copy(alpha = 0.40f)
-                            )
+                                color = NetvioColors.TextWhite42
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -354,12 +349,13 @@ fun CreatePlaylistDialog(
                     )
                 }
 
-                // Inline error message and live character counter
+                // Inline error message and live tabular character counter
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp, start = 4.dp, end = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(top = Dimens.spacing8, start = Dimens.spacing4, end = Dimens.spacing4),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (errorMessage != null) {
                         Text(
@@ -367,34 +363,37 @@ fun CreatePlaylistDialog(
                             style = TextStyle(
                                 fontFamily = AppFontFamily,
                                 fontSize = 12.sp,
-                                color = Color(0xFFFF6B6B)
-                            )
+                                color = NetvioColors.DestructiveText
+                            ),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     } else {
                         Spacer(modifier = Modifier.width(1.dp))
                     }
 
+                    Spacer(modifier = Modifier.width(Dimens.spacing8))
+
                     Text(
                         text = "${title.length}/40",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
+                        style = AppGlassTypography.caption.copy(
                             fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.40f)
-                        )
+                            color = NetvioColors.TextWhite45
+                        ).tabularNumbers()
                     )
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing20))
 
-                // Primary Action Button: 48dp Solid White Pill
+                // Primary Action Button: 48dp Solid White Pill with press recoil
                 val isButtonActive = trimmed.isNotEmpty() && !isDuplicate
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(CircleShape)
-                        .background(if (isButtonActive) Color.White else Color.White.copy(alpha = 0.35f))
-                        .clickable(
+                        .height(Dimens.buttonHeight)
+                        .pressable(
+                            scaleDown = NetvioMotionTokens.PressScaleLarge,
                             role = Role.Button,
                             onClick = {
                                 if (trimmed.isEmpty()) {
@@ -409,12 +408,16 @@ fun CreatePlaylistDialog(
                                     }
                                 }
                             }
-                        ),
+                        )
+                        .clip(CircleShape)
+                        .background(if (isButtonActive) Color.White else Color.White.copy(alpha = 0.35f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Create playlist",
-                        style = NetvioGlassTokens.PrimaryButtonText
+                        style = AppGlassTypography.primaryButton,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

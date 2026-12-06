@@ -12,9 +12,12 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,6 +48,9 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.netvio.core.streams.StreamItem
 import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.EuthopiarRadii
+import com.netvio.ui.theme.HairlineWidth
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -57,6 +63,7 @@ import java.util.Locale
  * - Label cross-fades and slides up 8dp ("Download" -> "Starting…" -> "Added").
  * - Responsive typography scaling for 1.3x font scale to prevent overflow.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DownloadHeroCard(
     stream: StreamItem,
@@ -138,6 +145,12 @@ fun DownloadHeroCard(
     }
 
     val sourceLabel = stream.sourceName?.takeIf { it.isNotBlank() } ?: stream.addonName
+    val hierarchyTitle = remember(stream.server, stream.subServer, stream.name, stream.sourceName, stream.addonName) {
+        DownloadTokens.formatStreamHierarchyLabel(stream)
+    }
+    val metadataPills = remember(stream) {
+        DownloadTokens.buildStreamMetadataPills(stream, includeResolution = true)
+    }
     val accessibilityLabel = "Best match: " + DownloadTokens.getStreamAccessibilityDescription(
         stream = stream,
         displaySize = "${parsedSize.formattedNumeral} ${parsedSize.unit}"
@@ -182,7 +195,7 @@ fun DownloadHeroCard(
                             fontFamily = AppFontFamily,
                             fontWeight = FontWeight.Normal,
                             fontSize = 12.sp,
-                            color = DownloadTokens.textMuted
+                            color = DownloadTokens.onHero.copy(alpha = 0.62f)
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -196,7 +209,7 @@ fun DownloadHeroCard(
                                 fontFamily = AppFontFamily,
                                 fontWeight = FontWeight.Normal,
                                 fontSize = 12.sp,
-                                color = DownloadTokens.textMuted
+                                color = DownloadTokens.onHero.copy(alpha = 0.62f)
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -205,7 +218,7 @@ fun DownloadHeroCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing12))
 
             // Middle row: Size numeral (58sp) + unit, and seeds count or "Direct"
             Row(
@@ -234,10 +247,10 @@ fun DownloadHeroCard(
                             fontFamily = AppFontFamily,
                             fontWeight = FontWeight.Normal,
                             fontSize = 15.sp,
-                            color = DownloadTokens.textMuted
+                            color = DownloadTokens.onHero.copy(alpha = 0.62f)
                         ),
                         modifier = Modifier
-                            .padding(start = 3.dp)
+                            .padding(start = Dimens.spacing4)
                             .alignByBaseline()
                     )
                 }
@@ -260,14 +273,14 @@ fun DownloadHeroCard(
                                 color = DownloadTokens.accentCrimson
                             )
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing4))
                         Text(
                             text = "seeds",
                             style = TextStyle(
                                 fontFamily = AppFontFamily,
                                 fontWeight = FontWeight.Normal,
                                 fontSize = 11.sp,
-                                color = DownloadTokens.textMuted
+                                color = DownloadTokens.onHero.copy(alpha = 0.62f)
                             )
                         )
                     }
@@ -288,14 +301,14 @@ fun DownloadHeroCard(
                                 color = DownloadTokens.onHero
                             )
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing4))
                         Text(
                             text = sourceLabel,
                             style = TextStyle(
                                 fontFamily = AppFontFamily,
                                 fontWeight = FontWeight.Normal,
                                 fontSize = 11.sp,
-                                color = DownloadTokens.textMuted
+                                color = DownloadTokens.onHero.copy(alpha = 0.62f)
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -304,7 +317,55 @@ fun DownloadHeroCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            if (hierarchyTitle.isNotBlank() && !hierarchyTitle.equals(sourceLabel, ignoreCase = true)) {
+                Spacer(modifier = Modifier.height(Dimens.spacing12))
+                Text(
+                    text = hierarchyTitle,
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        color = DownloadTokens.onHero.copy(alpha = 0.78f)
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (metadataPills.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(Dimens.spacing8))
+                val pillShape = EuthopiarRadii.concentricShape(DownloadTokens.heroCornerRadius, DownloadTokens.heroPaddingHorizontal)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing4),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    metadataPills.forEach { pill ->
+                        Box(
+                            modifier = Modifier
+                                .clip(pillShape)
+                                .background(DownloadTokens.onHero.copy(alpha = 0.08f))
+                                .border(HairlineWidth, DownloadTokens.onHero.copy(alpha = 0.12f), pillShape)
+                                .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing2),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = pill,
+                                style = TextStyle(
+                                    fontFamily = AppFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 11.sp,
+                                    fontFeatureSettings = "tnum",
+                                    color = DownloadTokens.onHero.copy(alpha = 0.82f)
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(Dimens.spacing16))
 
             // Download Pill
             Box(

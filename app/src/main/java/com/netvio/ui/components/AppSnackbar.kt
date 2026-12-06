@@ -1,20 +1,24 @@
 package com.netvio.ui.components
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -144,13 +148,18 @@ fun AppSnackbar(
     snackbarData: AppSnackbarData,
     modifier: Modifier = Modifier
 ) {
+    val isAmoled = LocalAmoledMode.current
+
     Row(
         modifier = modifier
             .widthIn(max = 460.dp)
             .fillMaxWidth()
-            .clip(ShapeM)
-            .background(SurfaceMid)
-            .border(HairlineWidth, Outline, ShapeM)
+            .euthopiarGlassCard(
+                shape = ShapeM,
+                isAmoled = isAmoled,
+                blurRadius = EuthopiarGlassTokens.BlurRadiusCompact,
+                useSpecularBrush = true
+            )
             .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12)
             .semantics {
                 liveRegion = LiveRegionMode.Polite
@@ -161,7 +170,9 @@ fun AppSnackbar(
         Text(
             text = snackbarData.message,
             style = AppTypography.bodyMedium,
-            color = TextPrimary,
+            color = NetvioColors.TextWhite96,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
 
@@ -170,7 +181,7 @@ fun AppSnackbar(
             Box(
                 modifier = Modifier
                     .clip(ShapeS)
-                    .defaultMinSize(minWidth = 56.dp, minHeight = 48.dp)
+                    .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
                     .pressable(
                         role = Role.Button,
                         onClickLabel = snackbarData.actionLabel
@@ -179,8 +190,7 @@ fun AppSnackbar(
                     }
                     .tvFocusable(
                         shape = ShapeS,
-                        focusedScale = 1.0f,
-                        onClick = { snackbarData.performAction() }
+                        focusedScale = 1.0f
                     )
                     .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing8),
                 contentAlignment = Alignment.Center
@@ -188,7 +198,10 @@ fun AppSnackbar(
                 Text(
                     text = snackbarData.actionLabel,
                     style = AppTypography.labelLarge,
-                    color = Accent
+                    color = Accent,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -196,7 +209,8 @@ fun AppSnackbar(
 }
 
 /**
- * Host container for AppSnackbar that respects navigation bar insets and bottom navigation bar height.
+ * Host container for AppSnackbar that respects navigation bar insets, reduce motion,
+ * swipe-down dismissal, and bottom navigation bar height.
  */
 @Composable
 fun AppSnackbarHost(
@@ -209,6 +223,9 @@ fun AppSnackbarHost(
     if (currentData != null) {
         displayedData = currentData
     }
+
+    val reduceMotion = LocalReduceMotion.current
+    var dragOffsetY by remember(currentData) { mutableFloatStateOf(0f) }
 
     LaunchedEffect(currentData) {
         if (currentData != null) {
@@ -227,17 +244,45 @@ fun AppSnackbarHost(
     ) {
         AnimatedVisibility(
             visible = currentData != null,
-            enter = fadeIn(tween(Motion.DurationStandard)) + slideInVertically(
-                animationSpec = tween(Motion.DurationStandard),
-                initialOffsetY = { it / 2 }
-            ),
-            exit = fadeOut(tween(Motion.DurationStandard)) + slideOutVertically(
-                animationSpec = tween(Motion.DurationStandard),
-                targetOffsetY = { it / 2 }
-            )
+            enter = if (reduceMotion) fadeIn(snap()) else {
+                fadeIn(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)) +
+                    scaleIn(
+                        initialScale = EuthopiarMotionTokens.PopoverInitialScale,
+                        animationSpec = EuthopiarMotionTokens.SpringDialogScale
+                    ) +
+                    slideInVertically(
+                        animationSpec = tween(Motion.DurationEnter, easing = Motion.EaseOutQuint),
+                        initialOffsetY = { it / 2 }
+                    )
+            },
+            exit = if (reduceMotion) fadeOut(snap()) else {
+                fadeOut(tween(Motion.DurationExit, easing = HudExitEasing)) +
+                    slideOutVertically(
+                        animationSpec = tween(Motion.DurationExit, easing = HudExitEasing),
+                        targetOffsetY = { it / 2 }
+                    )
+            }
         ) {
             displayedData?.let { data ->
-                AppSnackbar(snackbarData = data)
+                AppSnackbar(
+                    snackbarData = data,
+                    modifier = Modifier
+                        .graphicsLayer { translationY = dragOffsetY.coerceAtLeast(0f) }
+                        .pointerInput(data) {
+                            detectVerticalDragGestures(
+                                onDragEnd = {
+                                    if (dragOffsetY > 48f) {
+                                        data.dismiss()
+                                    } else {
+                                        dragOffsetY = 0f
+                                    }
+                                },
+                                onDragCancel = { dragOffsetY = 0f }
+                            ) { _, dragAmount ->
+                                dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
+                            }
+                        }
+                )
             }
         }
     }

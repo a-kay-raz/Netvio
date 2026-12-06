@@ -76,6 +76,19 @@ enum class SectionLabelStyle(
     }
 }
 
+enum class GlassStyle(
+    val id: String,
+    val label: String,
+    val description: String
+) {
+    FROSTED("frosted", "Frosted Glass", "Subtle 24dp frosted acrylic backdrop blur"),
+    LIQUID("liquid", "Liquid Glass", "Optical light bending, edge refraction, and fluid lens morphing");
+
+    companion object {
+        fun fromId(id: String?): GlassStyle = entries.firstOrNull { it.id == id } ?: FROSTED
+    }
+}
+
 /**
  * Thread-safe preferences repository backed by Jetpack DataStore Preferences.
  */
@@ -144,6 +157,7 @@ class PreferencesRepository private constructor(private val context: Context) {
         val HARDWARE_ACCELERATION_ENABLED = booleanPreferencesKey("hardware_acceleration_enabled")
         val AMOLED_MODE = booleanPreferencesKey("amoled_mode")
         val UI_BLUR_ENABLED = booleanPreferencesKey("ui_blur_enabled")
+        val GLASS_STYLE = stringPreferencesKey("glass_style")
         val SMART_FAILOVER_ENABLED = booleanPreferencesKey("smart_failover_enabled")
         val AUDIO_PASSTHROUGH_ENABLED = booleanPreferencesKey("audio_passthrough_enabled")
 
@@ -1008,6 +1022,22 @@ class PreferencesRepository private constructor(private val context: Context) {
             preferences[PreferencesKeys.UI_BLUR_ENABLED] = enabled
         }
     }
+
+    val glassStyle: Flow<GlassStyle> = context.preferencesDataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { preferences ->
+            GlassStyle.fromId(preferences[PreferencesKeys.GLASS_STYLE])
+        }
+        .distinctUntilChanged()
+
+    suspend fun setGlassStyle(style: GlassStyle) {
+        context.preferencesDataStore.edit { preferences ->
+            preferences[PreferencesKeys.GLASS_STYLE] = style.id
+        }
+    }
+
     val favoriteMediaIds: Flow<Set<String>> = context.preferencesDataStore.data
         .catch { exception ->
             if (exception is IOException) emit(emptyPreferences()) else throw exception
@@ -1519,6 +1549,7 @@ class PreferencesRepository private constructor(private val context: Context) {
         prefs[PreferencesKeys.LONG_PRESS_STYLE]?.let { result["long_press_style"] = it }
         prefs[PreferencesKeys.AMOLED_MODE]?.let { result["amoled_mode"] = it.toString() }
         prefs[PreferencesKeys.UI_BLUR_ENABLED]?.let { result["ui_blur_enabled"] = it.toString() }
+        prefs[PreferencesKeys.GLASS_STYLE]?.let { result["glass_style"] = it }
         prefs[PreferencesKeys.DEFAULT_QUALITY]?.let { result["default_quality"] = it }
         prefs[PreferencesKeys.AUTO_PLAY_NEXT_EPISODE]?.let { result["auto_play_next_episode"] = it.toString() }
         prefs[PreferencesKeys.SEEK_INTERVAL_SECONDS]?.let { result["seek_interval_seconds"] = it.toString() }
@@ -1569,6 +1600,7 @@ class PreferencesRepository private constructor(private val context: Context) {
             settings["long_press_style"]?.let { prefs[PreferencesKeys.LONG_PRESS_STYLE] = it }
             settings["amoled_mode"]?.toBooleanStrictOrNull()?.let { prefs[PreferencesKeys.AMOLED_MODE] = it }
             settings["ui_blur_enabled"]?.toBooleanStrictOrNull()?.let { prefs[PreferencesKeys.UI_BLUR_ENABLED] = it }
+            settings["glass_style"]?.let { prefs[PreferencesKeys.GLASS_STYLE] = it }
             settings["default_quality"]?.let { prefs[PreferencesKeys.DEFAULT_QUALITY] = it }
             settings["auto_play_next_episode"]?.toBooleanStrictOrNull()?.let { prefs[PreferencesKeys.AUTO_PLAY_NEXT_EPISODE] = it }
             settings["seek_interval_seconds"]?.toIntOrNull()?.let { prefs[PreferencesKeys.SEEK_INTERVAL_SECONDS] = it }

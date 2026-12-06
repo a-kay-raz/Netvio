@@ -24,8 +24,6 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import com.netvio.ui.theme.Accent
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -48,9 +46,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.rounded.PlayArrow
 import com.netvio.ui.icons.LucideIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -77,6 +72,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
@@ -111,18 +107,32 @@ import com.netvio.ui.details.PlaybackActionState
 import com.netvio.ui.details.PlaybackTargetHelper
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.AppTypography
-import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.EuthopiarMotionTokens
 import com.netvio.ui.theme.Background
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.HairlineWidth
 import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalUiBlurEnabled
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.isLowEndHardware
 import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.rememberReduceMotion
 import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeCard
 import com.netvio.ui.theme.ShapeFull
+import com.netvio.ui.theme.adaptiveGlassSurface
+import com.netvio.ui.theme.animateLiquidPressProgress
+import com.netvio.ui.theme.glassElevationShadow
+import com.netvio.ui.theme.liquidButtonIconMotion
+import com.netvio.ui.theme.liquidButtonLabelMotion
+import com.netvio.ui.theme.liquidGlassPressable
 import com.netvio.ui.theme.pressable
+import com.netvio.ui.theme.rememberLiquidPressState
+import com.netvio.ui.theme.LiquidGlassVariant
 import com.netvio.ui.theme.rememberWindowDimensions
+import com.netvio.ui.theme.tabularNumbers
 import com.netvio.ui.util.TrimTransparentTransformation
 import kotlin.math.abs
 import kotlin.math.pow
@@ -294,12 +304,12 @@ fun HeroCarousel(
         rememberPosterTint(
             itemId = currentSlideItem.id,
             imageUrl = currentSlideItem.backdropUrl ?: currentSlideItem.posterUrl,
-            fallbackColor = Color(0xFF2A2859)
+            fallbackColor = NetvioColors.AmbientIndigo
         )
-    } else Color(0xFF2A2859)
+    } else NetvioColors.AmbientIndigo
     val animatedHazeColor by animateColorAsState(
         targetValue = targetHazeColor,
-        animationSpec = tween(durationMillis = 600, easing = LinearOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 600, easing = LinearOutSlowInEasing),
         label = "heroSlideHazeColor"
     )
 
@@ -311,105 +321,147 @@ fun HeroCarousel(
             .fillMaxWidth()
             .heroStretchHeight(carouselHeight, stretchPx)
             .background(baseBg)
-            .heroPagerGesture(
-                pagerState = pagerState,
-                itemCount = items.size,
-                coroutineScope = coroutineScope,
-                onUserTouchChange = { isUserTouching = it },
-            )
-            .clipToBounds()
             .onFocusChanged { hasFocus = it.hasFocus }
     ) {
-        // Keep Compose's Pager layout measurements fully active in the background
-        HorizontalPager(
-            state = pagerState,
-            userScrollEnabled = false,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = 0.001f },
-        ) {
-            Box(modifier = Modifier.fillMaxSize())
-        }
-
-        // ==========================================
-        // Plane 1: Backdrop Artwork Field & Contrast Scrims
-        // ==========================================
+        // Clipped & swipeable carousel planes (Backdrop Artwork, Logo/Chips/Progress HUD, Pagination)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .hazeSource(state = heroHazeState)
-        ) {
-            visiblePages.forEach { layer ->
-                key(layer.page) {
-                    val item = items[layer.itemIndex]
-                    val isCurrentItem = layer.page == currentVirtualPage
-
-                    HeroBackdropLayer(
-                        layer = layer,
-                        item = item,
-                        heroWidthPx = heroWidthPx,
-                        isCurrentItem = isCurrentItem,
-                        reduceMotion = reduceMotion,
-                        scrollOffsetPx = scrollOffsetPx
-                    )
-                }
-            }
-            HeroScrimsOverlay(
-                baseBg = baseBg,
-                animatedHazeColor = animatedHazeColor,
-                isAmoled = isAmoled,
-                carouselHeight = carouselHeight
-            )
-        }
-
-        // ==========================================
-        // Planes 2 & 3: Floating HUD (Logo, Chips, Actions, Progress, Pagination)
-        // ==========================================
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .heroStretchContentCompress(stretchPx, maxStretchPx)
-        ) {
-            visiblePages.forEach { layer ->
-                key(layer.page) {
-                    val item = items[layer.itemIndex]
-                    val isInteractive = layer.visibility >= 0.7f
-                    val isCurrentItem = layer.page == currentVirtualPage
-
-                    HeroHudContent(
-                        layer = layer,
-                        item = item,
-                        isInteractive = isInteractive,
-                        isCurrentItem = isCurrentItem,
-                        playbackHistory = playbackMap[item.id],
-                        isBookmarked = bookmarkedIds.contains(item.id),
-                        itemsCount = items.size,
-                        heroHazeState = heroHazeState,
-                        heroWidthPx = heroWidthPx,
-                        scrollOffsetPx = scrollOffsetPx,
-                        contentBottomPadding = contentBottomPadding,
-                        playFocusRequester = playFocusRequester,
-                        reduceMotion = reduceMotion,
-                        onPlayClick = onPlayClick,
-                        onDetailsClick = onDetailsClick,
-                        onBookmarkClick = onBookmarkClick
-                    )
-                }
-            }
-
-            // ==========================================
-            // Plane 4: Centered Unified Pagination Bar (Part 3 & Part 7)
-            // ==========================================
-            if (items.size > 1) {
-                HeroPagination(
-                    itemsCount = items.size,
-                    currentVirtualPage = currentVirtualPage,
-                    progressProvider = { autoAdvanceProgress.value },
+                .heroPagerGesture(
+                    pagerState = pagerState,
+                    itemCount = items.size,
+                    coroutineScope = coroutineScope,
                     reduceMotion = reduceMotion,
-                    currentPageOffsetFractionProvider = { pagerState.currentPageOffsetFraction },
+                    onUserTouchChange = { isUserTouching = it },
+                )
+                .clipToBounds()
+        ) {
+            // Keep Compose's Pager layout measurements fully active in the background
+            HorizontalPager(
+                state = pagerState,
+                userScrollEnabled = false,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = 0.001f },
+            ) {
+                Box(modifier = Modifier.fillMaxSize())
+            }
+
+            // ==========================================
+            // Plane 1: Backdrop Artwork Field & Contrast Scrims
+            // ==========================================
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(state = heroHazeState)
+            ) {
+                visiblePages.forEach { layer ->
+                    key(layer.page) {
+                        val item = items[layer.itemIndex]
+                        val isCurrentItem = layer.page == currentVirtualPage
+
+                        HeroBackdropLayer(
+                            layer = layer,
+                            item = item,
+                            heroWidthPx = heroWidthPx,
+                            isCurrentItem = isCurrentItem,
+                            reduceMotion = reduceMotion,
+                            scrollOffsetPx = scrollOffsetPx
+                        )
+                    }
+                }
+                HeroScrimsOverlay(
+                    baseBg = baseBg,
+                    animatedHazeColor = animatedHazeColor,
+                    isAmoled = isAmoled,
+                    carouselHeight = carouselHeight
+                )
+            }
+
+            // ==========================================
+            // Planes 2 & 4: Sliding HUD Metadata & Pagination
+            // ==========================================
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .heroStretchContentCompress(stretchPx, maxStretchPx)
+            ) {
+                visiblePages.forEach { layer ->
+                    key(layer.page) {
+                        val item = items[layer.itemIndex]
+                        val isCurrentItem = layer.page == currentVirtualPage
+
+                        HeroHudContent(
+                            layer = layer,
+                            item = item,
+                            isCurrentItem = isCurrentItem,
+                            playbackHistory = playbackMap[item.id],
+                            itemsCount = items.size,
+                            heroHazeState = heroHazeState,
+                            heroWidthPx = heroWidthPx,
+                            scrollOffsetPx = scrollOffsetPx,
+                            contentBottomPadding = contentBottomPadding,
+                            reduceMotion = reduceMotion
+                        )
+                    }
+                }
+
+                // ==========================================
+                // Plane 4: Centered Unified Pagination Bar (Part 3 & Part 7)
+                // ==========================================
+                if (items.size > 1) {
+                    HeroPagination(
+                        itemsCount = items.size,
+                        currentVirtualPage = currentVirtualPage,
+                        progressProvider = { autoAdvanceProgress.value },
+                        reduceMotion = reduceMotion,
+                        currentPageOffsetFractionProvider = { pagerState.currentPageOffsetFraction },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = contentBottomPadding)
+                    )
+                }
+            }
+        }
+
+        // ==========================================
+        // Plane 3: Delinked Stationary Foreground Action Row (Depth separation & zero swipe conflict/clipping)
+        // ==========================================
+        if (currentSlideItem != null) {
+            val windowDimensions = rememberWindowDimensions()
+            val hudBottomPadding = if (items.size > 1) contentBottomPadding + 22.dp else contentBottomPadding
+            val currentPlayback = playbackMap[currentSlideItem.id]
+            val isCurrentBookmarked = bookmarkedIds.contains(currentSlideItem.id)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .heroStretchContentCompress(stretchPx, maxStretchPx)
+            ) {
+                HeroStationaryActionRow(
+                    item = currentSlideItem,
+                    playbackHistory = currentPlayback,
+                    isBookmarked = isCurrentBookmarked,
+                    heroHazeState = heroHazeState,
+                    scrollOffsetPx = scrollOffsetPx,
+                    playFocusRequester = playFocusRequester,
+                    reduceMotion = reduceMotion,
+                    onPlayClick = onPlayClick,
+                    onDetailsClick = onDetailsClick,
+                    onBookmarkClick = onBookmarkClick,
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = contentBottomPadding)
+                        .fillMaxWidth()
+                        .then(
+                            if (windowDimensions.isWideViewport) {
+                                Modifier.widthIn(max = 580.dp)
+                            } else Modifier
+                        )
+                        .align(Alignment.BottomStart)
+                        .adaptiveHorizontalSafePadding(
+                            baseStart = windowDimensions.horizontalMargin,
+                            baseEnd = windowDimensions.horizontalMargin
+                        )
+                        .padding(bottom = hudBottomPadding + Dimens.spacing12 + Dimens.spacing20)
                 )
             }
         }
@@ -418,26 +470,22 @@ fun HeroCarousel(
 
 /**
  * Floating HUD Content block for a carousel slide with staggered element entrance.
+ * Action buttons sit on a separate stationary foreground layer ([HeroStationaryActionRow]) so
+ * slides transition cleanly beneath them without button clip/drag interference.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BoxScope.HeroHudContent(
     layer: HeroPageLayer,
     item: MediaItem,
-    isInteractive: Boolean,
     isCurrentItem: Boolean,
     playbackHistory: PlaybackHistoryEntity?,
-    isBookmarked: Boolean,
     itemsCount: Int,
     heroHazeState: HazeState,
     heroWidthPx: Float,
     scrollOffsetPx: () -> Float,
     contentBottomPadding: androidx.compose.ui.unit.Dp,
-    playFocusRequester: androidx.compose.ui.focus.FocusRequester?,
-    reduceMotion: Boolean,
-    onPlayClick: (MediaItem, PlaybackHistoryEntity?) -> Unit,
-    onDetailsClick: (MediaItem) -> Unit,
-    onBookmarkClick: (MediaItem) -> Unit
+    reduceMotion: Boolean
 ) {
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
@@ -456,10 +504,6 @@ private fun BoxScope.HeroHudContent(
     val chipsStagger = if (reduceMotion) enterFraction else ((enterFraction - 0.25f) / 0.65f).coerceIn(0f, 1f)
     val chipsAlpha = if (isCurrentItem) outgoingAlpha.coerceAtLeast(chipsStagger) else chipsStagger
     val chipsRise = if (reduceMotion) 0f else (1f - chipsStagger) * tenDpPx
-
-    val actionsStagger = if (reduceMotion) enterFraction else ((enterFraction - 0.35f) / 0.65f).coerceIn(0f, 1f)
-    val actionsAlpha = if (isCurrentItem) outgoingAlpha.coerceAtLeast(actionsStagger) else actionsStagger
-    val actionsRise = if (reduceMotion) 0f else (1f - actionsStagger) * tenDpPx
 
     val progressStagger = if (reduceMotion) enterFraction else ((enterFraction - 0.45f) / 0.55f).coerceIn(0f, 1f)
     val progressAlpha = if (isCurrentItem) outgoingAlpha.coerceAtLeast(progressStagger) else progressStagger
@@ -530,7 +574,7 @@ private fun BoxScope.HeroHudContent(
                 )
             } else {
                 Text(
-                    text = item.title.uppercase(),
+                    text = item.title,
                     style = AppTypography.displayHero.copy(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Medium,
@@ -539,6 +583,7 @@ private fun BoxScope.HeroHudContent(
                     ),
                     color = Color.White,
                     maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics {
                         contentDescription = item.title
                     }
@@ -553,7 +598,7 @@ private fun BoxScope.HeroHudContent(
                     alpha = chipsAlpha
                     translationY = chipsRise
                 }
-                .padding(bottom = 16.dp)
+                .padding(bottom = Dimens.spacing16)
         ) {
             HeroMetadataChips(
                 year = item.year,
@@ -566,201 +611,15 @@ private fun BoxScope.HeroHudContent(
             )
         }
 
-        // 3. Action Row: White Primary Pill (flexes) + Glass Details Pill (hugs)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    alpha = actionsAlpha
-                    translationY = actionsRise
-                },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // Primary Button: Solid White Pill filling remaining width (48px tall, 15sp medium dark text, play icon)
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .clip(ShapeFull)
-                    .background(Color.White)
-                    .pressable(
-                        scaleDown = 0.96f,
-                        pressedAlpha = 0.92f,
-                        onClickLabel = "${actionState.label}, ${item.title}",
-                        enabled = isInteractive,
-                        onClick = { if (isInteractive) onPlayClick(item, playbackHistory) }
-                    )
-                    .then(
-                        if (isInteractive && isCurrentItem && playFocusRequester != null) {
-                            Modifier.focusRequester(playFocusRequester)
-                        } else Modifier
-                    )
-                    .tvFocusable(shape = ShapeFull)
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = LucideIcons.Play,
-                        contentDescription = null,
-                        tint = Color(0xFF0B0B0F),
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = actionState.label,
-                        fontFamily = AppFontFamily,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color(0xFF0B0B0F),
-                        maxLines = 2,
-                        softWrap = true,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            // Secondary Button: Frosted Glass Pill (48px tall, 20px padding, outline info icon, 14sp medium text)
-            val isAmoled = LocalAmoledMode.current
-            val detailsAnchorColor = if (isAmoled) Color.Black else Color(0xFF000000)
-            val detailsFallbackColor = if (isAmoled) Color.Black else Color(0xFF14151F).copy(alpha = 0.94f)
-            val detailsAnchorAlpha = 0.34f
-            val detailsWhiteLiftAlpha = 0.06f
-
-            val detailsBorderBrush = remember {
-                Brush.verticalGradient(
-                    0.00f to Color.White.copy(alpha = 0.32f),
-                    0.35f to Color.White.copy(alpha = 0.10f),
-                    0.65f to Color.White.copy(alpha = 0.06f),
-                    1.00f to Color.White.copy(alpha = 0.16f)
-                )
-            }
-
-            val detailsBackgroundModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Modifier.hazeEffect(state = heroHazeState) {
-                    blurRadius = 18.dp
-                    tints = listOf(
-                        HazeTint(detailsAnchorColor.copy(alpha = detailsAnchorAlpha)),
-                        HazeTint(Color.White.copy(alpha = detailsWhiteLiftAlpha))
-                    )
-                    fallbackTint = HazeTint(detailsFallbackColor)
-                }
-            } else {
-                Modifier
-                    .background(detailsAnchorColor.copy(alpha = detailsAnchorAlpha), ShapeFull)
-                    .background(Color.White.copy(alpha = detailsWhiteLiftAlpha), ShapeFull)
-            }
-
-            Box(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(ShapeFull)
-                    .then(detailsBackgroundModifier)
-                    .border(
-                        width = 1.dp,
-                        brush = detailsBorderBrush,
-                        shape = ShapeFull
-                    )
-                    .drawBehind {
-                        // Subtle 1dp top inner highlight white at 10%
-                        drawLine(
-                            color = Color.White.copy(alpha = 0.10f),
-                            start = Offset(16.dp.toPx(), 1.dp.toPx()),
-                            end = Offset(size.width - 16.dp.toPx(), 1.dp.toPx()),
-                            strokeWidth = 1.dp.toPx()
-                        )
-                    }
-                    .pressable(
-                        scaleDown = 0.96f,
-                        onClickLabel = "Details for ${item.title}",
-                        enabled = isInteractive,
-                        onClick = { if (isInteractive) onDetailsClick(item) }
-                    )
-                    .tvFocusable(shape = ShapeFull)
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Details",
-                        fontFamily = AppFontFamily,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color.White,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            // Watchlist Button: Frosted Glass Button matching Details
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(ShapeFull)
-                    .then(detailsBackgroundModifier)
-                    .border(
-                        width = 1.dp,
-                        brush = detailsBorderBrush,
-                        shape = ShapeFull
-                    )
-                    .drawBehind {
-                        drawLine(
-                            color = Color.White.copy(alpha = 0.10f),
-                            start = Offset(10.dp.toPx(), 1.dp.toPx()),
-                            end = Offset(size.width - 10.dp.toPx(), 1.dp.toPx()),
-                            strokeWidth = 1.dp.toPx()
-                        )
-                    }
-                    .pressable(
-                        scaleDown = 0.96f,
-                        onClickLabel = if (isBookmarked) "Watchlist options for ${item.title}" else "Add ${item.title} to watchlist",
-                        enabled = isInteractive,
-                        onClick = { if (isInteractive) onBookmarkClick(item) }
-                    )
-                    .tvFocusable(shape = ShapeFull),
-                contentAlignment = Alignment.Center
-            ) {
-                AnimatedContent(
-                    targetState = isBookmarked,
-                    transitionSpec = {
-                        (fadeIn(tween(150)) + scaleIn(initialScale = 0.92f, animationSpec = NetvioMotionTokens.SpringMicro))
-                            .togetherWith(fadeOut(tween(120)) + scaleOut(targetScale = 0.92f))
-                    },
-                    label = "heroWatchlistTransition"
-                ) { bookmarked ->
-                    Icon(
-                        imageVector = if (bookmarked) Icons.Outlined.Check else Icons.Outlined.Add,
-                        contentDescription = if (bookmarked) "In watchlist" else "Add to watchlist",
-                        tint = if (bookmarked) Accent else Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
+        // 3. Fixed Spacer matching Stationary Foreground Action Row (delinked so buttons remain steady across slides)
+        Spacer(modifier = Modifier.height(Dimens.buttonHeight))
 
         // 4. Progress Row Slot: Thin 2px Progress Bar + Muted Minutes Left (only for Resume items)
-        // Fixed slot height ensures zero vertical jump when swiping between titles with/without progress (Part 5)
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(Dimens.spacing12))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(20.dp),
+                .height(Dimens.spacing20),
             contentAlignment = Alignment.CenterStart
         ) {
             if (actionState is PlaybackActionState.Resume) {
@@ -772,12 +631,12 @@ private fun BoxScope.HeroHudContent(
                             translationY = progressRise
                         },
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(2.dp)
+                            .height(Dimens.spacing2)
                             .clip(RoundedCornerShape(1.dp))
                             .background(Color.White.copy(alpha = 0.18f))
                     ) {
@@ -794,11 +653,10 @@ private fun BoxScope.HeroHudContent(
                     }
                     Text(
                         text = "${actionState.minutesLeft} min left",
-                        fontFamily = AppFontFamily,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Normal,
-                        color = Color.White.copy(alpha = 0.75f),
-                        style = androidx.compose.ui.text.TextStyle(
+                        style = AppTypography.timeLabel.tabularNumbers().copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = NetvioColors.TextWhite72,
                             shadow = androidx.compose.ui.graphics.Shadow(
                                 color = Color.Black.copy(alpha = 0.40f),
                                 offset = Offset(0f, 1f),
@@ -806,9 +664,259 @@ private fun BoxScope.HeroHudContent(
                             )
                         ),
                         maxLines = 1,
-                        softWrap = false
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Stationary Foreground Action Row (Play + Details + Watchlist) delinked from horizontal slide swipes
+ * to create crisp Z-depth over sliding logos/metadata and prevent zoom/slide clipping against siblings.
+ */
+@Composable
+private fun HeroStationaryActionRow(
+    item: MediaItem,
+    playbackHistory: PlaybackHistoryEntity?,
+    isBookmarked: Boolean,
+    heroHazeState: HazeState,
+    scrollOffsetPx: () -> Float,
+    playFocusRequester: androidx.compose.ui.focus.FocusRequester?,
+    reduceMotion: Boolean,
+    onPlayClick: (MediaItem, PlaybackHistoryEntity?) -> Unit,
+    onDetailsClick: (MediaItem) -> Unit,
+    onBookmarkClick: (MediaItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isAmoled = LocalAmoledMode.current
+    val buttonCornerRadius = Dimens.buttonHeight / 2
+    val actionState = remember(item.id, playbackHistory) {
+        PlaybackTargetHelper.resolveActionState(playbackHistory, item.type)
+    }
+
+    val playPressState = rememberLiquidPressState()
+    val playPressProgress = animateLiquidPressProgress(
+        isPressed = playPressState.isPressed,
+        enabled = true
+    )
+    val detailsPressState = rememberLiquidPressState()
+    val detailsPressProgress = animateLiquidPressProgress(
+        isPressed = detailsPressState.isPressed,
+        enabled = true
+    )
+    val bookmarkPressState = rememberLiquidPressState()
+    val bookmarkPressProgress = animateLiquidPressProgress(
+        isPressed = bookmarkPressState.isPressed,
+        enabled = true
+    )
+
+    Row(
+        modifier = modifier
+            .graphicsLayer {
+                alpha = (1f - (scrollOffsetPx() / 320.dp.toPx())).coerceIn(0f, 1f)
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+    ) {
+        // Primary Button: Prominent Pearl Liquid Glass / Apple Frost Pill
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = Dimens.buttonHeight)
+                .liquidGlassPressable(
+                    pressState = playPressState,
+                    enabled = true,
+                    swellScale = EuthopiarMotionTokens.LiquidButtonSwellScalePill,
+                    onClickLabel = "${actionState.label}, ${item.title}",
+                    onClick = { onPlayClick(item, playbackHistory) }
+                )
+                .then(
+                    if (playFocusRequester != null) Modifier.focusRequester(playFocusRequester) else Modifier
+                )
+                .tvFocusable(shape = ShapeFull)
+                .glassElevationShadow(cornerRadius = buttonCornerRadius, elevationAlpha = 0.22f)
+                .adaptiveGlassSurface(
+                    shape = ShapeFull,
+                    cornerRadius = buttonCornerRadius,
+                    hazeState = heroHazeState,
+                    appleHazeMaterial = EuthopiarGlassTokens.AppleHazeMaterial.THIN,
+                    pressProgress = playPressProgress,
+                    isAmoled = isAmoled,
+                    variant = LiquidGlassVariant.PROMINENT_LIGHT,
+                    touchPointNormalized = playPressState.touchNormalized
+                )
+                .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing8),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = LucideIcons.Play,
+                    contentDescription = null,
+                    tint = NetvioColors.TextDark,
+                    modifier = Modifier
+                        .size(Dimens.iconL)
+                        .liquidButtonIconMotion(
+                            pressProgress = playPressProgress,
+                            nudgeX = 2.5.dp,
+                            scaleBoost = 0.18f,
+                            reduceMotion = reduceMotion
+                        )
+                )
+                Spacer(modifier = Modifier.width(Dimens.spacing8))
+                AnimatedContent(
+                    targetState = actionState.label,
+                    transitionSpec = {
+                        if (reduceMotion) {
+                            fadeIn(snap()) togetherWith fadeOut(snap())
+                        } else {
+                            fadeIn(tween(Motion.DurationMicro)) togetherWith fadeOut(tween(Motion.DurationMicro))
+                        }
+                    },
+                    label = "heroPlayLabelTransition"
+                ) { label ->
+                    Text(
+                        text = label,
+                        fontFamily = AppFontFamily,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = NetvioColors.TextDark,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.liquidButtonLabelMotion(
+                            pressProgress = playPressProgress,
+                            nudgeX = 1.5.dp,
+                            scaleBoost = 0.03f,
+                            reduceMotion = reduceMotion
+                        )
+                    )
+                }
+            }
+        }
+
+        // Secondary Button: Clear Liquid Glass / Apple Frosted Details Pill
+        val detailsContentColor = Color.White
+        Box(
+            modifier = Modifier
+                .heightIn(min = Dimens.buttonHeight)
+                .liquidGlassPressable(
+                    pressState = detailsPressState,
+                    enabled = true,
+                    swellScale = EuthopiarMotionTokens.LiquidButtonSwellScalePill,
+                    onClickLabel = "Details for ${item.title}",
+                    onClick = { onDetailsClick(item) }
+                )
+                .tvFocusable(shape = ShapeFull)
+                .glassElevationShadow(cornerRadius = buttonCornerRadius, elevationAlpha = 0.18f)
+                .adaptiveGlassSurface(
+                    shape = ShapeFull,
+                    cornerRadius = buttonCornerRadius,
+                    hazeState = heroHazeState,
+                    appleHazeMaterial = EuthopiarGlassTokens.AppleHazeMaterial.ULTRA_THIN,
+                    pressProgress = detailsPressProgress,
+                    isAmoled = isAmoled,
+                    variant = LiquidGlassVariant.DARK_CRYSTAL,
+                    touchPointNormalized = detailsPressState.touchNormalized
+                )
+                .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing8),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = LucideIcons.Info,
+                    contentDescription = null,
+                    tint = detailsContentColor,
+                    modifier = Modifier
+                        .size(Dimens.iconM)
+                        .liquidButtonIconMotion(
+                            pressProgress = detailsPressProgress,
+                            rotationDeg = -10f,
+                            scaleBoost = 0.16f,
+                            reduceMotion = reduceMotion
+                        )
+                )
+                Spacer(modifier = Modifier.width(Dimens.spacing8))
+                Text(
+                    text = "Details",
+                    fontFamily = AppFontFamily,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = detailsContentColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.liquidButtonLabelMotion(
+                        pressProgress = detailsPressProgress,
+                        nudgeX = 1.5.dp,
+                        scaleBoost = 0.03f,
+                        reduceMotion = reduceMotion
+                    )
+                )
+            }
+        }
+
+        // Watchlist Button: Spherical Liquid Glass / Apple Frosted Droplet
+        Box(
+            modifier = Modifier
+                .size(Dimens.buttonHeight)
+                .liquidGlassPressable(
+                    pressState = bookmarkPressState,
+                    enabled = true,
+                    swellScale = EuthopiarMotionTokens.LiquidButtonSwellScaleCircle,
+                    onClickLabel = if (isBookmarked) "Watchlist options for ${item.title}" else "Add ${item.title} to watchlist",
+                    onClick = { onBookmarkClick(item) }
+                )
+                .tvFocusable(shape = ShapeFull)
+                .glassElevationShadow(cornerRadius = buttonCornerRadius, elevationAlpha = 0.18f)
+                .adaptiveGlassSurface(
+                    shape = ShapeFull,
+                    cornerRadius = buttonCornerRadius,
+                    hazeState = heroHazeState,
+                    appleHazeMaterial = EuthopiarGlassTokens.AppleHazeMaterial.ULTRA_THIN,
+                    pressProgress = bookmarkPressProgress,
+                    isAmoled = isAmoled,
+                    variant = LiquidGlassVariant.DARK_CRYSTAL,
+                    touchPointNormalized = bookmarkPressState.touchNormalized
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            AnimatedContent(
+                targetState = isBookmarked,
+                transitionSpec = {
+                    if (reduceMotion) {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    } else {
+                        (fadeIn(tween(Motion.DurationPopoverEnter)) + scaleIn(initialScale = 0.92f, animationSpec = EuthopiarMotionTokens.SpringMicro))
+                            .togetherWith(fadeOut(tween(Motion.DurationMicro)) + scaleOut(targetScale = 0.92f))
+                    }
+                },
+                label = "heroWatchlistTransition"
+            ) { bookmarked ->
+                val restTint = if (bookmarked) Accent else Color.White
+                val activeTint = if (bookmarked) lerp(restTint, Color.White, bookmarkPressProgress * 0.45f) else restTint
+                Icon(
+                    imageVector = if (bookmarked) LucideIcons.Check else LucideIcons.Plus,
+                    contentDescription = if (bookmarked) "In watchlist" else "Add to watchlist",
+                    tint = activeTint,
+                    modifier = Modifier
+                        .size(Dimens.iconM)
+                        .liquidButtonIconMotion(
+                            pressProgress = bookmarkPressProgress,
+                            nudgeY = if (bookmarked) (-1.5).dp else 0.dp,
+                            rotationDeg = if (bookmarked) -6f else 90f,
+                            scaleBoost = 0.20f,
+                            reduceMotion = reduceMotion
+                        )
+                )
             }
         }
     }
@@ -847,7 +955,9 @@ private fun HeroPagination(
     val unselectedSizePx = with(density) { 16.dp.toPx() }
     val cornerRadius = CornerRadius(heightPx / 2f, heightPx / 2f)
 
-    if (itemsCount <= 8) { val dotWidths = remember(itemsCount) { FloatArray(itemsCount) }; val dotAlphas = remember(itemsCount) { FloatArray(itemsCount) }
+    if (itemsCount <= 8) {
+        val dotWidths = remember(itemsCount) { FloatArray(itemsCount) }
+        val dotAlphas = remember(itemsCount) { FloatArray(itemsCount) }
         Box(
             modifier = modifier
                 .fillMaxWidth()
@@ -863,7 +973,8 @@ private fun HeroPagination(
                     }
             ) {
                 val offsetFraction = currentPageOffsetFractionProvider().coerceIn(-1f, 1f)
-                val continuousPage = ((activeIndex.toFloat() + offsetFraction) % itemsCount + itemsCount) % itemsCount; var totalWidthPx = (itemsCount - 1) * gapPx
+                val continuousPage = ((activeIndex.toFloat() + offsetFraction) % itemsCount + itemsCount) % itemsCount
+                var totalWidthPx = (itemsCount - 1) * gapPx
 
 
 
@@ -930,12 +1041,12 @@ private fun HeroPagination(
             val targetAlpha = if (isActive) 0.90f else 0.35f
             val animWidth by animateDpAsState(
                 targetValue = targetWidth,
-                animationSpec = tween(durationMillis = 250, easing = LinearOutSlowInEasing),
+                animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationEnter, easing = Motion.EaseOutQuint),
                 label = "compactPaginationWidth_$slot"
             )
             val animAlpha by animateFloatAsState(
                 targetValue = targetAlpha,
-                animationSpec = tween(durationMillis = 250, easing = LinearOutSlowInEasing),
+                animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationEnter, easing = Motion.EaseOutQuint),
                 label = "compactPaginationAlpha_$slot"
             )
             Triple(animWidth, animAlpha, isActive)
@@ -1148,17 +1259,17 @@ private fun HeroBackdropLayer(
         ) {
             Box(
                 modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.07f))
-                    .border(HairlineWidth, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp)),
+                    .size(Dimens.spacing64)
+                    .clip(ShapeCard)
+                    .background(NetvioColors.SurfaceSubtle)
+                    .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeCard),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_type_movie_clapperboard),
                     contentDescription = item.title,
                     tint = Color.White.copy(alpha = 0.60f),
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(Dimens.iconXL)
                 )
             }
         }
@@ -1195,20 +1306,6 @@ private fun HeroBackdropLayer(
     }
 }
 
-/**
- * Resolves soft atmospheric background haze color derived from item characteristics.
- */
-private fun resolveSlideHazeColor(item: MediaItem): Color {
-    val hash = (item.id.hashCode() and 0x7FFFFFFF) % 5
-    return when (hash) {
-        0 -> Color(0xFF2A2859) // Indigo
-        1 -> Color(0xFF5A2542) // Rose
-        2 -> Color(0xFF1A454D) // Teal
-        3 -> Color(0xFF4A3820) // Muted warm
-        else -> Color(0xFF3B2358) // Violet
-    }
-}
-
 private data class HeroPageLayer(
     val page: Int,
     val itemIndex: Int,
@@ -1225,11 +1322,12 @@ private fun Modifier.heroPagerGesture(
     pagerState: PagerState,
     itemCount: Int,
     coroutineScope: CoroutineScope,
+    reduceMotion: Boolean,
     onUserTouchChange: (Boolean) -> Unit = {},
 ): Modifier {
     if (itemCount <= 1) return this
 
-    return pointerInput(pagerState, itemCount) {
+    return pointerInput(pagerState, itemCount, reduceMotion) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             onUserTouchChange(true)
@@ -1265,26 +1363,33 @@ private fun Modifier.heroPagerGesture(
                             widthPx = widthPx,
                         )
                         coroutineScope.launch {
-                            pagerState.animateScrollToPage(
-                                targetPage,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
+                            if (reduceMotion) {
+                                pagerState.scrollToPage(targetPage)
+                            } else {
+                                pagerState.animateScrollToPage(
+                                    targetPage,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
                                 )
-                            )
+                            }
                         }
                     } else if (abs(pagerState.currentPageOffsetFraction) > 0.001f) {
-                        // Settle cleanly if a quick tap or release interrupted an active animation
                         coroutineScope.launch {
                             val targetPage = (pagerState.currentPage + pagerState.currentPageOffsetFraction.roundToInt())
                                 .coerceIn(0, pagerState.pageCount - 1)
-                            pagerState.animateScrollToPage(
-                                targetPage,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
+                            if (reduceMotion) {
+                                pagerState.scrollToPage(targetPage)
+                            } else {
+                                pagerState.animateScrollToPage(
+                                    targetPage,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                     break
@@ -1308,17 +1413,20 @@ private fun Modifier.heroPagerGesture(
                             }
                             onUserTouchChange(false)
                             if (abs(pagerState.currentPageOffsetFraction) > 0.001f) {
-                                // If vertical drag interrupted an auto-shift in flight, settle cleanly with fluid spring
                                 coroutineScope.launch {
                                     val targetPage = (pagerState.currentPage + pagerState.currentPageOffsetFraction.roundToInt())
                                         .coerceIn(0, pagerState.pageCount - 1)
-                                    pagerState.animateScrollToPage(
-                                        targetPage,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                            stiffness = Spring.StiffnessMediumLow
+                                    if (reduceMotion) {
+                                        pagerState.scrollToPage(targetPage)
+                                    } else {
+                                        pagerState.animateScrollToPage(
+                                            targetPage,
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
                                         )
-                                    )
+                                    }
                                 }
                             }
                             break

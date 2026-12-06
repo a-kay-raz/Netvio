@@ -231,33 +231,7 @@ class SearchViewModel(
         isResultsActive.value = true
         searchJob?.cancel()
         commitSearch(trimmed)
-        searchJob = viewModelScope.launch {
-            val hasExistingResults = _uiState.value is SearchUiState.Results
-            if (hasExistingResults) {
-                isRefining.value = true
-            } else {
-                _uiState.value = SearchUiState.Searching
-            }
-            try {
-                val results = withTimeoutOrNull(15000L) {
-                    repository.search(trimmed, isGlobal = true)
-                } ?: emptyList()
-                isRefining.value = false
-                if (results.isEmpty()) {
-                    _uiState.value = SearchUiState.Empty(trimmed)
-                } else {
-                    _uiState.value = SearchUiState.Results(trimmed, results)
-                }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                isRefining.value = false
-                android.util.Log.w("SearchViewModel", "Immediate search failed for query '$trimmed'", e)
-                _uiState.value = SearchUiState.Error(
-                    error = e.toUserError(),
-                    message = ""
-                )
-            }
-        }
+        searchJob = launchGlobalSearch(query = trimmed, debounceMs = 0L)
     }
 
     fun onQueryChange(newQuery: String) {
@@ -278,35 +252,41 @@ class SearchViewModel(
         // Live discovery: if query length >= 2, automatically activate Results screen with debounce
         if (clean.length >= 2) {
             isResultsActive.value = true
-            val hasExistingResults = _uiState.value is SearchUiState.Results
-            if (hasExistingResults) {
-                isRefining.value = true
-            }
-            searchJob = viewModelScope.launch {
-                delay(350)
-                if (!hasExistingResults) {
-                    _uiState.value = SearchUiState.Searching
-                }
-                try {
-                    val results = withTimeoutOrNull(15000L) {
-                        repository.search(clean, isGlobal = true)
-                    } ?: emptyList()
-                    isRefining.value = false
-                    if (results.isEmpty()) {
-                        _uiState.value = SearchUiState.Empty(clean)
-                    } else {
-                        _uiState.value = SearchUiState.Results(clean, results)
+            searchJob = launchGlobalSearch(query = clean, debounceMs = 350L)
+        }
+    }
+
+    private fun launchGlobalSearch(query: String, debounceMs: Long): Job = viewModelScope.launch {
+        val hasExistingResults = _uiState.value is SearchUiState.Results
+        if (hasExistingResults) {
+            isRefining.value = true
+        }
+        if (debounceMs > 0L) {
+            delay(debounceMs)
+        }
+        if (!hasExistingResults && _uiState.value !is SearchUiState.Results) {
+            _uiState.value = SearchUiState.Searching
+        }
+        try {
+            repository.searchGlobalProgressive(query).collect { snapshot ->
+                isRefining.value = snapshot.isRefining
+                when {
+                    snapshot.items.isNotEmpty() -> {
+                        _uiState.value = SearchUiState.Results(query, snapshot.items)
                     }
-                } catch (e: Exception) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    isRefining.value = false
-                    android.util.Log.w("SearchViewModel", "Search failed for query '$clean'", e)
-                    _uiState.value = SearchUiState.Error(
-                        error = e.toUserError(),
-                        message = ""
-                    )
+                    !snapshot.isRefining -> {
+                        _uiState.value = SearchUiState.Empty(query)
+                    }
                 }
             }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            isRefining.value = false
+            android.util.Log.w("SearchViewModel", "Search failed for query '$query'", e)
+            _uiState.value = SearchUiState.Error(
+                error = e.toUserError(),
+                message = ""
+            )
         }
     }
 

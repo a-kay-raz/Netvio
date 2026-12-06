@@ -41,6 +41,7 @@ import com.netvio.data.preferences.CardScaleMode
 import com.netvio.ui.library.sanitizeTitle
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.SurfaceLow
 import com.netvio.ui.theme.TextPrimary
 import com.netvio.ui.theme.pressable
@@ -215,7 +216,7 @@ fun MediaCard(
                 .aspectRatio(Dimens.posterAspectRatio)
                 .clip(cardShape)
                 .background(SurfaceLow)
-                .border(0.5.dp, Color.White.copy(alpha = 0.08f), cardShape)
+                .border(Dimens.HairlineWidth, NetvioColors.HairlineDividerSubtle, cardShape)
         ) {
             AppAsyncImage(
                 model = item.posterUrl ?: item.backdropUrl,
@@ -230,7 +231,7 @@ fun MediaCard(
                 releaseDate = item.releaseDate,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(9.dp)
+                    .padding(Dimens.spacing8)
             )
         }
 

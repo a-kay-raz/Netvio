@@ -1,7 +1,6 @@
 package com.netvio.ui.settings.models
 
 import androidx.compose.material.icons.Icons
-import com.netvio.ui.icons.LucideIcons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.netvio.data.profile.UserProfile
@@ -45,7 +44,7 @@ enum class SettingsPage(
         title = "Playback",
         subtitle = "Quality, auto-skip, buffer and captions",
         category = SettingsCategory.General,
-        icon = LucideIcons.Play
+        icon = androidx.compose.material.icons.Icons.Outlined.PlayArrow
     ),
     Appearance(
         route = "settings/appearance",

@@ -7,12 +7,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -20,10 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.Dimens
-import com.netvio.ui.theme.ShapeFull
 import com.netvio.ui.theme.TextPrimary
 
 /**
@@ -42,7 +35,7 @@ fun AppTopBar(
             .fillMaxWidth()
             .background(backgroundColor)
             .statusBarsPadding()
-            .height(56.dp)
+            .height(Dimens.spacing56)
             .padding(horizontal = Dimens.spacing8),
         contentAlignment = Alignment.CenterStart
     ) {
@@ -51,18 +44,12 @@ fun AppTopBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (onBack != null) {
-                IconButton(
+                AppIconButton(
+                    imageVector = LucideIcons.ArrowBack,
+                    contentDescription = "Back",
                     onClick = onBack,
-                    modifier = Modifier
-                        .size(Dimens.minTouchTarget)
-                        .tvFocusable(shape = ShapeFull)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = TextPrimary
-                    )
-                }
+                    tint = TextPrimary
+                )
             }
 
             Text(

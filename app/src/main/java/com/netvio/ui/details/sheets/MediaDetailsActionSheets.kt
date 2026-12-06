@@ -1,19 +1,11 @@
 package com.netvio.ui.details.sheets
 
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -34,46 +26,33 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.PlayArrow
 import com.netvio.ui.icons.LucideIcons
 import androidx.compose.material.icons.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.VideoLibrary
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import com.netvio.ui.theme.pressable
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -89,7 +68,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -101,36 +79,34 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
 import coil3.compose.AsyncImage
 import com.netvio.data.repository.Playlist
 import com.netvio.data.repository.PlaylistItem
 import com.netvio.data.repository.PlaylistRepository
-import com.netvio.ui.library.LibraryColors
-import com.netvio.ui.library.LibraryDimens
 import com.netvio.ui.library.sanitizeTitle
 import com.netvio.ui.navigation.LocalNavbarVisible
 import com.netvio.ui.theme.AppFontFamily
-import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalReduceMotion
-import com.netvio.ui.theme.Dimens
-import com.netvio.ui.theme.LocalUiBlurEnabled
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeM
+import com.netvio.ui.theme.ShapeS
+import com.netvio.ui.theme.ShapeSheet
+import com.netvio.ui.theme.TextPrimary
+import com.netvio.ui.theme.TextWhite54
+import com.netvio.ui.theme.TextWhite72
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.euthopiarGlassCard
+import com.netvio.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -197,7 +173,7 @@ fun MediaDetailsActionSheet(
         } else {
             sheetProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f)
+                animationSpec = NetvioMotionTokens.SpringSheet
             )
         }
     }
@@ -211,7 +187,7 @@ fun MediaDetailsActionSheet(
                 } else {
                     sheetProgress.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 160, easing = LinearOutSlowInEasing)
+                        animationSpec = tween(durationMillis = Motion.DurationSheetExit, easing = Motion.DrawerCurve)
                     )
                     onDismiss()
                 }
@@ -257,14 +233,10 @@ fun MediaDetailsActionSheet(
     }
 
     val isAmoled = LocalAmoledMode.current
-    val uiBlurEnabled = LocalUiBlurEnabled.current
     val animValue = sheetProgress.value
     val maxSheetHeight = (configuration.screenHeightDp * 0.85f).dp
     var sheetHeightPx by remember { mutableFloatStateOf(0f) }
 
-    val sheetShape = RoundedCornerShape(topStart = NetvioGlassTokens.RadiusSheet, topEnd = NetvioGlassTokens.RadiusSheet)
-    val sheetFill = NetvioGlassTokens.cardFill(isAmoled)
-    val fallbackFill = NetvioGlassTokens.fallbackFill(isAmoled)
     val scrimAlpha = if (reduceMotion) NetvioGlassTokens.ScrimAlpha else (NetvioGlassTokens.ScrimAlpha * (animValue / (250f / 340f))).coerceIn(0f, NetvioGlassTokens.ScrimAlpha)
 
     Box(
@@ -295,10 +267,9 @@ fun MediaDetailsActionSheet(
                 .onGloballyPositioned { coordinates ->
                     sheetHeightPx = coordinates.size.height.toFloat()
                 }
-                .offset {
+                .graphicsLayer {
                     val slideDistance = if (sheetHeightPx > 0f) sheetHeightPx else with(density) { maxSheetHeight.toPx() }
-                    val currentY = (1f - animValue) * slideDistance + dragOffsetY
-                    IntOffset(0, currentY.roundToInt())
+                    translationY = (1f - animValue) * slideDistance + dragOffsetY
                 }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -332,22 +303,10 @@ fun MediaDetailsActionSheet(
                         }
                     }
                 )
-                .clip(sheetShape)
-                .then(
-                    if (uiBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                        Modifier.hazeEffect(state = hazeState) {
-                            blurRadius = NetvioGlassTokens.BlurRadius
-                            tints = listOf(HazeTint(sheetFill))
-                            fallbackTint = HazeTint(fallbackFill)
-                        }
-                    } else {
-                        Modifier.background(fallbackFill)
-                    }
-                )
-                .border(
-                    width = NetvioGlassTokens.HairlineWidth,
-                    color = NetvioGlassTokens.HairlineBorder,
-                    shape = sheetShape
+                .euthopiarGlassCard(
+                    shape = ShapeSheet,
+                    hazeState = hazeState,
+                    isAmoled = isAmoled
                 )
         ) {
             Column(
@@ -355,18 +314,18 @@ fun MediaDetailsActionSheet(
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(bottom = 16.dp)
+                    .padding(bottom = Dimens.spacing16)
             ) {
                 // Drag handle: 36 by 4 dp, white 28%
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 6.dp),
+                        .padding(top = Dimens.spacing12, bottom = Dimens.spacing8),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(width = 36.dp, height = 4.dp)
+                            .size(width = Dimens.dragHandleWidth, height = Dimens.dragHandleHeight)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.28f))
                     )
@@ -376,7 +335,7 @@ fun MediaDetailsActionSheet(
                     targetState = currentScreen,
                     transitionSpec = {
                         if (reduceMotion) {
-                            fadeIn(tween(120)) togetherWith fadeOut(tween(120))
+                            fadeIn(snap()) togetherWith fadeOut(snap())
                         } else {
                             val isMovingForward = when {
                                 initialState == SheetScreen.WATCHLIST_CATEGORY && targetState == SheetScreen.ADD_TO_PLAYLIST -> true
@@ -384,11 +343,19 @@ fun MediaDetailsActionSheet(
                                 else -> false
                             }
                             if (isMovingForward) {
-                                (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { 24 } + fadeIn(tween(200)))
-                                    .togetherWith(slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { -24 } + fadeOut(tween(150)))
+                                (slideInHorizontally(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)) { 24 } +
+                                    fadeIn(tween(Motion.DurationEnter)))
+                                    .togetherWith(
+                                        slideOutHorizontally(tween(Motion.DurationExit, easing = Motion.DrawerCurve)) { -24 } +
+                                            fadeOut(tween(Motion.DurationExit))
+                                    )
                             } else {
-                                (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -24 } + fadeIn(tween(200)))
-                                    .togetherWith(slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { 24 } + fadeOut(tween(150)))
+                                (slideInHorizontally(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)) { -24 } +
+                                    fadeIn(tween(Motion.DurationEnter)))
+                                    .togetherWith(
+                                        slideOutHorizontally(tween(Motion.DurationExit, easing = Motion.DrawerCurve)) { 24 } +
+                                            fadeOut(tween(Motion.DurationExit))
+                                    )
                             }
                         }
                     },
@@ -503,17 +470,17 @@ private fun WatchlistCategoryContent(
             overflow = TextOverflow.Ellipsis
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
-        HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
+        Spacer(modifier = Modifier.height(Dimens.spacing12))
+        HorizontalDivider(thickness = Dimens.HairlineWidth, color = NetvioGlassTokens.HairlineDivider)
 
         // Category rows
         val categories = listOf(
-            Triple("TO_BE_WATCHED", "To be watched", "Save it for later"),
-            Triple("WATCHING", "Watching", "Pick up where you left off"),
-            Triple("COMPLETED", "Completed", "Finished it")
+            "TO_BE_WATCHED" to "To be watched",
+            "WATCHING" to "Watching",
+            "COMPLETED" to "Completed"
         )
 
-        categories.forEachIndexed { index, (key, label, hint) ->
+        categories.forEach { (key, label) ->
             val icon = when (key) {
                 "TO_BE_WATCHED" -> LucideIcons.Bookmark
                 "WATCHING" -> LucideIcons.Play
@@ -524,7 +491,7 @@ private fun WatchlistCategoryContent(
             SheetActionRow(
                 icon = icon,
                 title = label,
-                hint = hint,
+                hint = null,
                 isSelected = isSelected,
                 showRadio = true,
                 onClick = {
@@ -533,7 +500,7 @@ private fun WatchlistCategoryContent(
                 }
             )
 
-            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
+            HorizontalDivider(thickness = Dimens.HairlineWidth, color = NetvioGlassTokens.HairlineDivider)
         }
 
         // "Add to playlist" row
@@ -547,12 +514,12 @@ private fun WatchlistCategoryContent(
 
         // "Remove from watchlist" action (only if already on watchlist)
         if (!currentStatus.isNullOrBlank()) {
-            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
-            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(thickness = Dimens.HairlineWidth, color = NetvioGlassTokens.HairlineDivider)
+            Spacer(modifier = Modifier.height(Dimens.spacing8))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .heightIn(min = Dimens.minTouchTarget)
                     .clickable(
                         role = Role.Button,
                         onClick = onRemoveFromWatchlist
@@ -565,7 +532,7 @@ private fun WatchlistCategoryContent(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Normal,
                         fontSize = 13.sp,
-                        color = Color.White.copy(alpha = 0.50f)
+                        color = TextWhite72
                     )
                 )
             }
@@ -599,27 +566,27 @@ private fun AddToPlaylistContent(
             if (hasBackButton) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(Dimens.minTouchTarget)
                         .pressable(onClick = onBack),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
                             .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.White.copy(alpha = 0.07f))
-                            .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
+                            .clip(ShapeM)
+                            .background(NetvioColors.SurfaceHigh)
+                            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeM),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Back to categories",
-                            tint = Color.White,
+                            tint = TextPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(Dimens.spacing8))
             }
 
             Column(modifier = Modifier.weight(1f)) {
@@ -650,69 +617,48 @@ private fun AddToPlaylistContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-        HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
+        Spacer(modifier = Modifier.height(Dimens.spacing12))
+        HorizontalDivider(thickness = Dimens.HairlineWidth, color = NetvioGlassTokens.HairlineDivider)
 
         // "New playlist" row
         SheetActionRow(
             icon = Icons.Outlined.Add,
             title = "New playlist",
-            hint = "Name it and add this title",
+            hint = null,
             trailingIcon = Icons.Outlined.ChevronRight,
             onClick = onNewPlaylistClick
         )
 
-        HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
+        HorizontalDivider(thickness = Dimens.HairlineWidth, color = NetvioGlassTokens.HairlineDivider)
 
         if (playlists.isEmpty()) {
             // Empty State
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 34.dp, bottom = 26.dp),
+                    .padding(vertical = Dimens.spacing32),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color.White.copy(alpha = 0.07f))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.PlaylistAdd,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.70f),
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Outlined.PlaylistAdd,
+                    contentDescription = null,
+                    tint = TextWhite54,
+                    modifier = Modifier.size(28.dp)
+                )
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing12))
 
                 Text(
                     text = "No playlists yet",
                     style = TextStyle(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 16.sp,
-                        color = Color.White
-                    )
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Text(
-                    text = "Create one to group titles you love.",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = 12.sp,
-                        color = Color.White.copy(alpha = 0.55f)
+                        fontSize = 15.sp,
+                        color = TextPrimary
                     )
                 )
             }
-            HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
+            HorizontalDivider(thickness = Dimens.HairlineWidth, color = NetvioGlassTokens.HairlineDivider)
         } else {
             // Populated State (scrollable up to 75% screen height)
             LazyColumn(
@@ -739,7 +685,7 @@ private fun AddToPlaylistContent(
                         onClick = { onTogglePlaylist(playlist, isAlreadyIn) }
                     )
 
-                    HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
+                    HorizontalDivider(thickness = Dimens.HairlineWidth, color = NetvioGlassTokens.HairlineDivider)
                 }
             }
         }
@@ -796,28 +742,28 @@ private fun NewPlaylistNamingContent(
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(Dimens.minTouchTarget)
                     .pressable(onClick = onBack),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = 0.07f))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
+                        .clip(ShapeM)
+                        .background(NetvioColors.SurfaceHigh)
+                        .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeM),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                         contentDescription = "Back",
-                        tint = Color.White,
+                        tint = TextPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing8))
 
             Text(
                 text = "New playlist",
@@ -827,27 +773,30 @@ private fun NewPlaylistNamingContent(
                     fontSize = 26.sp,
                     lineHeight = (26 * 1.05).sp,
                     letterSpacing = (-0.02).sp,
-                    color = Color.White
+                    color = TextPrimary
                 )
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(Dimens.spacing16))
 
-        // Glass Text Field (46dp tall, 0.5px hairline, 14-16dp radius)
+        // Glass Text Field (48dp tall, 0.5dp hairline, 12dp radius)
+        val density = LocalDensity.current
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(shakeOffset.value.roundToInt(), 0) }
-                .height(46.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color.White.copy(alpha = 0.07f))
+                .graphicsLayer {
+                    translationX = with(density) { shakeOffset.value.dp.toPx() }
+                }
+                .height(Dimens.minTouchTarget)
+                .clip(ShapeM)
+                .background(NetvioColors.SurfaceHigh)
                 .border(
-                    width = 0.5.dp,
-                    color = if (errorMessage != null) Color.White.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.20f),
-                    shape = RoundedCornerShape(14.dp)
+                    width = Dimens.HairlineWidth,
+                    color = if (errorMessage != null) NetvioColors.HairlineBorderStrong else NetvioColors.HairlineBorder,
+                    shape = ShapeM
                 )
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = Dimens.spacing16),
             contentAlignment = Alignment.CenterStart
         ) {
             if (name.isEmpty()) {
@@ -857,7 +806,7 @@ private fun NewPlaylistNamingContent(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Normal,
                         fontSize = 15.sp,
-                        color = Color.White.copy(alpha = 0.40f)
+                        color = NetvioColors.TextMuted
                     )
                 )
             }
@@ -875,9 +824,9 @@ private fun NewPlaylistNamingContent(
                     fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Normal,
                     fontSize = 15.sp,
-                    color = Color.White
+                    color = TextPrimary
                 ),
-                cursorBrush = SolidColor(Color.White),
+                cursorBrush = SolidColor(TextPrimary),
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester)
@@ -888,7 +837,7 @@ private fun NewPlaylistNamingContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 6.dp, start = 4.dp, end = 4.dp),
+                .padding(top = Dimens.spacing8, start = Dimens.spacing4, end = Dimens.spacing4),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             if (errorMessage != null) {
@@ -897,7 +846,7 @@ private fun NewPlaylistNamingContent(
                     style = TextStyle(
                         fontFamily = AppFontFamily,
                         fontSize = 12.sp,
-                        color = Color.White.copy(alpha = 0.70f)
+                        color = TextWhite72
                     )
                 )
             } else {
@@ -910,22 +859,22 @@ private fun NewPlaylistNamingContent(
                     style = TextStyle(
                         fontFamily = AppFontFamily,
                         fontSize = 11.sp,
-                        color = Color.White.copy(alpha = 0.50f)
-                    )
+                        color = TextWhite54
+                    ).tabularNumbers()
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(Dimens.spacing16))
 
         // White Pill Button "Create and add"
         val isButtonActive = trimmed.isNotEmpty() && !isDuplicate
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(if (isButtonActive) Color.White else Color.White.copy(alpha = 0.30f))
+                .height(Dimens.minTouchTarget)
+                .clip(ShapeM)
+                .background(if (isButtonActive) TextPrimary else TextPrimary.copy(alpha = 0.30f))
                 .clickable(
                     role = Role.Button,
                     onClick = {
@@ -948,7 +897,7 @@ private fun NewPlaylistNamingContent(
                     fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 15.sp,
-                    color = if (isButtonActive) Color(0xFF0B0B0F) else Color(0xFF0B0B0F).copy(alpha = 0.6f)
+                    color = if (isButtonActive) NetvioColors.TextDark else NetvioColors.TextDark.copy(alpha = 0.6f)
                 )
             )
         }
@@ -977,14 +926,14 @@ private fun SheetActionRow(
     val reduceMotion = LocalReduceMotion.current
     val scale by animateFloatAsState(
         targetValue = if (isPressed && !reduceMotion) 0.98f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
+        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
         label = "rowScale"
     )
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = Dimens.minTouchTarget)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -995,27 +944,17 @@ private fun SheetActionRow(
                 role = if (showRadio) Role.RadioButton else Role.Button,
                 onClick = onClick
             )
-            .padding(vertical = 10.dp),
+            .padding(vertical = Dimens.spacing12),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Glass Icon Tile: 36x36 px, 12 px radius
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color.White.copy(alpha = 0.07f))
-                .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.85f),
-                modifier = Modifier.size(18.dp)
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = TextPrimary.copy(alpha = 0.85f),
+            modifier = Modifier.size(20.dp)
+        )
 
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(Dimens.spacing12))
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -1024,7 +963,7 @@ private fun SheetActionRow(
                     fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Normal,
                     fontSize = 16.sp,
-                    color = Color.White
+                    color = TextPrimary
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1038,7 +977,7 @@ private fun SheetActionRow(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Normal,
                         fontSize = 12.sp,
-                        color = Color.White.copy(alpha = 0.55f)
+                        color = TextWhite54
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1047,14 +986,14 @@ private fun SheetActionRow(
         }
 
         if (showRadio) {
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
             RoundSelectionIndicator(isSelected = isSelected)
         } else if (trailingIcon != null) {
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
             Icon(
                 imageVector = trailingIcon,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.45f),
+                tint = TextWhite54,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -1076,14 +1015,14 @@ private fun SheetPlaylistRow(
     val reduceMotion = LocalReduceMotion.current
     val scale by animateFloatAsState(
         targetValue = if (isPressed && !reduceMotion) 0.98f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
+        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
         label = "plRowScale"
     )
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = Dimens.minTouchTarget)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -1094,16 +1033,16 @@ private fun SheetPlaylistRow(
                 role = Role.Checkbox,
                 onClick = onClick
             )
-            .padding(vertical = 10.dp),
+            .padding(vertical = Dimens.spacing12),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Thumbnail or glass tile
+        // Thumbnail or fallback icon tile
         Box(
             modifier = Modifier
                 .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color.White.copy(alpha = 0.07f))
-                .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
+                .clip(ShapeS)
+                .background(NetvioColors.SurfaceHigh)
+                .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeS),
             contentAlignment = Alignment.Center
         ) {
             if (!posterUrl.isNullOrBlank()) {
@@ -1117,13 +1056,13 @@ private fun SheetPlaylistRow(
                 Icon(
                     imageVector = Icons.Outlined.VideoLibrary,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.70f),
+                    tint = TextWhite72,
                     modifier = Modifier.size(18.dp)
                 )
             }
         }
 
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(Dimens.spacing12))
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -1132,7 +1071,7 @@ private fun SheetPlaylistRow(
                     fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Normal,
                     fontSize = 16.sp,
-                    color = Color.White
+                    color = TextPrimary
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1146,14 +1085,14 @@ private fun SheetPlaylistRow(
                     fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Normal,
                     fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.55f)
-                ),
+                    color = TextWhite54
+                ).tabularNumbers(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(Dimens.spacing12))
 
         RoundSelectionIndicator(isSelected = isSelected)
     }
@@ -1172,7 +1111,7 @@ fun RoundSelectionIndicator(
     val reduceMotion = LocalReduceMotion.current
     val checkScale by animateFloatAsState(
         targetValue = if (isSelected) 1f else 0.92f,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.6f, stiffness = 500f),
+        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
         label = "checkScale"
     )
 
@@ -1195,7 +1134,7 @@ fun RoundSelectionIndicator(
             Icon(
                 imageVector = Icons.Outlined.Check,
                 contentDescription = "Selected",
-                tint = Color(0xFF0B0B0F),
+                tint = NetvioColors.TextDark,
                 modifier = Modifier
                     .size(14.dp)
                     .graphicsLayer {

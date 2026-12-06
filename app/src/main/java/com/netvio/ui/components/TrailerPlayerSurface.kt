@@ -9,6 +9,7 @@ import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,16 +26,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeMute
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.rounded.Close
 import com.netvio.ui.icons.LucideIcons
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.HudExitEasing
+import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeFull
+import com.netvio.ui.theme.ShapeM
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -292,9 +293,13 @@ fun TrailerPlayerSurface(
         exoPlayer?.volume = if (isMuted) 0f else 1f
     }
 
+    val reduceMotion = LocalReduceMotion.current
+    val isAmoled = LocalAmoledMode.current
+    val overlayFill = EuthopiarGlassTokens.chromeFill(isAmoled)
+
     val surfaceAlpha by animateFloatAsState(
         targetValue = if (hasRenderedFirstFrame) 1f else 0f,
-        animationSpec = tween(durationMillis = 400),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationEnter, easing = Motion.EaseOutQuint),
         label = "trailerSurfaceAlpha"
     )
 
@@ -361,102 +366,114 @@ fun TrailerPlayerSurface(
         )
 
         if (showBuiltInTopChrome) {
-            // 3. Top gradient scrim so native overlay buttons remain legible
+            // Top gradient scrim so native overlay buttons remain legible
             ImageTopScrim(modifier = Modifier.align(Alignment.TopCenter))
 
-            // 4. Center Loading spinner while initializing/buffering
+            // Center Loading spinner while initializing/buffering
             AnimatedVisibility(
                 visible = isBuffering && !isPlaying,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)),
+                exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationExit, easing = HudExitEasing)),
                 modifier = Modifier.align(Alignment.Center)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(Dimens.minTouchTarget)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.65f)),
+                        .background(overlayFill),
                     contentAlignment = Alignment.Center
                 ) {
                     CircularProgressIndicator(
                         color = Color.White,
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(26.dp)
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(Dimens.iconL)
                     )
                 }
             }
 
-            // 5. Center Play / Pause momentary flash indicator
+            // Center Play / Pause momentary flash indicator
             AnimatedVisibility(
                 visible = showPlayPauseIndicator,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(Motion.DurationSnap, easing = Motion.EaseOutQuint)),
+                exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationExit, easing = HudExitEasing)),
                 modifier = Modifier.align(Alignment.Center)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(54.dp)
+                        .size(Dimens.spacing56)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.60f)),
+                        .background(overlayFill),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (isPlaying) LucideIcons.Play else LucideIcons.Pause,
                         contentDescription = if (isPlaying) "Playing" else "Paused",
                         tint = Color.White,
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier.size(Dimens.iconXL)
                     )
                 }
             }
 
-            // 6. Top-Right Native Controls: Mute toggle & Close button
+            // Top-Right Native Controls: Mute toggle & Close button (48dp touch targets)
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(Dimens.spacing8),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Mute / Unmute button
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.20f), CircleShape)
-                        .clickable {
-                            isMuted = !isMuted
-                        },
+                        .size(Dimens.minTouchTarget)
+                        .clip(ShapeFull)
+                        .clickable { isMuted = !isMuted }
+                        .tvFocusable(shape = ShapeFull),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = if (isMuted) LucideIcons.VolumeMute else LucideIcons.VolumeUp,
-                        contentDescription = if (isMuted) "Unmute" else "Mute",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                // Close button (if provided)
-                if (onCloseVideo != null) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.55f))
-                            .border(0.5.dp, Color.White.copy(alpha = 0.20f), CircleShape)
-                        .clickable {
-                            exoPlayer?.pause()
-                            onCloseVideo()
-                        },
+                            .background(overlayFill)
+                            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close trailer",
+                            imageVector = if (isMuted) LucideIcons.VolumeMute else LucideIcons.VolumeUp,
+                            contentDescription = if (isMuted) "Unmute" else "Mute",
                             tint = Color.White,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(Dimens.iconM)
                         )
+                    }
+                }
+
+                if (onCloseVideo != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(Dimens.minTouchTarget)
+                            .clip(ShapeFull)
+                            .clickable {
+                                exoPlayer?.pause()
+                                onCloseVideo()
+                            }
+                            .tvFocusable(shape = ShapeFull),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(overlayFill)
+                                .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = LucideIcons.Close,
+                                contentDescription = "Close trailer",
+                                tint = Color.White,
+                                modifier = Modifier.size(Dimens.iconM)
+                            )
+                        }
                     }
                 }
             }
@@ -464,17 +481,17 @@ fun TrailerPlayerSurface(
             // Clean Cinema mode controls overlay
             AnimatedVisibility(
                 visible = controlsVisible || !isPlaying || isBuffering,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(220)),
+                enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint)),
+                exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationExit, easing = HudExitEasing)),
                 modifier = Modifier.fillMaxSize()
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Subtle bottom gradient scrim (height 64.dp, aligned BottomCenter)
+                    // Subtle bottom gradient scrim
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .height(64.dp)
+                            .height(Dimens.spacing64)
                             .background(
                                 Brush.verticalGradient(
                                     listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))
@@ -482,7 +499,7 @@ fun TrailerPlayerSurface(
                             )
                     )
 
-                    // Center Play/Pause Glass Pill (56.dp circle)
+                    // Center Play/Pause Glass Pill (56dp circle)
                     Box(
                         modifier = Modifier.align(Alignment.Center),
                         contentAlignment = Alignment.Center
@@ -490,27 +507,28 @@ fun TrailerPlayerSurface(
                         if (isBuffering && !hasRenderedFirstFrame) {
                             Box(
                                 modifier = Modifier
-                                    .size(56.dp)
+                                    .size(Dimens.spacing56)
                                     .clip(CircleShape)
-                                    .background(Color(0xFF0E1017).copy(alpha = 0.72f))
-                                    .border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+                                    .background(overlayFill)
+                                    .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 CircularProgressIndicator(
                                     color = Color.White,
-                                    strokeWidth = 2.2.dp,
-                                    modifier = Modifier.size(26.dp)
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(Dimens.iconL)
                                 )
                             }
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .size(56.dp)
+                                    .size(Dimens.spacing56)
                                     .clip(CircleShape)
-                                    .background(Color(0xFF0E1017).copy(alpha = 0.72f))
-                                    .border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                                    .background(overlayFill)
+                                    .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, CircleShape)
                                     .pressable(
                                         role = Role.Button,
+                                        onClickLabel = if (isPlaying) "Pause" else "Play",
                                         onClick = {
                                             exoPlayer?.let { player ->
                                                 if (player.isPlaying) {
@@ -521,74 +539,91 @@ fun TrailerPlayerSurface(
                                             }
                                             interactionTick++
                                         }
-                                    ),
+                                    )
+                                    .tvFocusable(shape = CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = if (isPlaying) LucideIcons.Pause else LucideIcons.Play,
                                     contentDescription = if (isPlaying) "Pause" else "Play",
                                     tint = Color.White,
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(Dimens.iconL)
                                 )
                             }
                         }
                     }
 
-                    // Bottom-Right Control Pill Row
+                    // Bottom-Right Control Pill Row (48dp touch targets)
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(Dimens.spacing8),
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Mute / Unmute Button
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF0E1017).copy(alpha = 0.72f))
-                                .border(0.5.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+                                .size(Dimens.minTouchTarget)
+                                .clip(ShapeM)
                                 .pressable(
                                     role = Role.Button,
+                                    onClickLabel = if (isMuted) "Unmute" else "Mute",
                                     onClick = {
                                         isMuted = !isMuted
                                         interactionTick++
                                     }
-                                ),
+                                )
+                                .tvFocusable(shape = ShapeM),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = if (isMuted) LucideIcons.VolumeMute else LucideIcons.VolumeUp,
-                                contentDescription = if (isMuted) "Unmute" else "Mute",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(Dimens.spacing40)
+                                    .clip(ShapeM)
+                                    .background(overlayFill)
+                                    .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeM),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isMuted) LucideIcons.VolumeMute else LucideIcons.VolumeUp,
+                                    contentDescription = if (isMuted) "Unmute" else "Mute",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(Dimens.iconM)
+                                )
+                            }
                         }
 
-                        // Fullscreen / Orientation Toggle Button
                         if (onToggleFullscreen != null) {
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF0E1017).copy(alpha = 0.72f))
-                                    .border(0.5.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+                                    .size(Dimens.minTouchTarget)
+                                    .clip(ShapeM)
                                     .pressable(
                                         role = Role.Button,
+                                        onClickLabel = if (isFullscreen) "Exit Fullscreen" else "Fullscreen",
                                         onClick = {
                                             onToggleFullscreen()
                                             interactionTick++
                                         }
-                                    ),
+                                    )
+                                    .tvFocusable(shape = ShapeM),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = if (isFullscreen) LucideIcons.FullscreenExit else LucideIcons.Fullscreen,
-                                    contentDescription = if (isFullscreen) "Exit Fullscreen" else "Fullscreen",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(Dimens.spacing40)
+                                        .clip(ShapeM)
+                                        .background(overlayFill)
+                                        .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeM),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isFullscreen) LucideIcons.FullscreenExit else LucideIcons.Fullscreen,
+                                        contentDescription = if (isFullscreen) "Exit Fullscreen" else "Fullscreen",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(Dimens.iconM)
+                                    )
+                                }
                             }
                         }
                     }

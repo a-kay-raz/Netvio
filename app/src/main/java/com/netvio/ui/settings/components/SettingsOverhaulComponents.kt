@@ -1,25 +1,16 @@
 package com.netvio.ui.settings.components
 
-import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -27,11 +18,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -41,156 +31,204 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.netvio.ui.components.NetvioStickyHeaderBar
+import com.netvio.ui.components.HeaderGlassActionButton
+import com.netvio.ui.components.LocalGlassOverlayHost
+import com.netvio.ui.components.RegisterInWindowGlassOverlay
 import com.netvio.ui.components.tvFocusable
 import com.netvio.ui.theme.AppFontFamily
-import com.netvio.ui.theme.NetvioMotionTokens
-import com.netvio.ui.theme.LocalAmoledMode
-import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.data.preferences.GlassStyle
+import com.netvio.ui.theme.AppGlassTypography
+import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.ApplyWindowBlurEffect
 import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.LiquidGlassVariant
+import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalGlassStyle
+import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.NetvioLiquidGlassTokens
+import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.NetvioRadii
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
 import com.netvio.ui.theme.rememberWindowDimensions
 import com.netvio.ui.theme.LocalUiBlurEnabled
+import com.netvio.ui.theme.liquidGlassButtonEdgeOverlay
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeL
+import com.netvio.ui.theme.ShapeM
+import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.netvioGlassCard
+import com.netvio.ui.theme.isLowEndHardware
+import com.netvio.ui.theme.liquidBackdropSource
+import com.netvio.ui.theme.liquidButtonIconMotion
+import com.netvio.ui.theme.originPopoverReveal
+import com.netvio.ui.theme.pressable
+import com.netvio.ui.theme.rememberActiveScreenLiquidBackdropController
+import com.netvio.ui.theme.rememberGpuToggleProgress
+import com.netvio.ui.theme.rememberWindowDimensions
+import com.netvio.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Global Design Tokens for the Netvio Settings Overhaul.
- * Strict monochrome, white-on-dark, and pure architectural frosted-glass design language.
+ * Delegates internally to canonical `ui/theme/` tokens while preserving public tested API fields.
  */
 object SettingsTokens {
-    val LcdBackground = Color(0xFF09090D)
-    val AmoledBackground = Color(0xFF000000)
+    val LcdBackground = NetvioColors.LcdBackground
+    val AmoledBackground = NetvioColors.AmoledBackground
 
     val GlassFillLcd = Color.White.copy(alpha = 0.07f)
-    val GlassFillAmoled = Color.White.copy(alpha = 0.06f)
-    val GlassFillPressed = Color.White.copy(alpha = 0.10f)
-    val GlassFillDisabled = Color.White.copy(alpha = 0.04f)
+    val GlassFillAmoled = NetvioColors.SurfaceSubtle
+    val GlassFillPressed = NetvioColors.SurfaceElevated
+    val GlassFillDisabled = NetvioColors.SurfaceDisabled
 
-    val HairlineBorder = Color.White.copy(alpha = 0.16f)
+    val HairlineBorder = NetvioColors.HairlineBorder
     val HairlineBorderBright = Color.White.copy(alpha = 0.32f)
     val HairlineDivider = Color.White.copy(alpha = 0.14f)
-    val HairlineDividerSubtle = Color.White.copy(alpha = 0.12f)
+    val HairlineDividerSubtle = NetvioColors.SurfacePressed
 
-    val HairlineWidth = 0.5.dp
+    val HairlineWidth = Dimens.HairlineWidth
 
-    val LowEndFallback = Color(0xEB16161B) // #16161B at ~92%
-    val PopoverFallback = Color(0xF516161B) // #16161B at ~96%
+    val LowEndFallback = NetvioColors.GlassFallbackDark
+    val PopoverFallback = NetvioColors.GlassFallbackDark
 
-    val PopoverFillLcd = Color(0x9E0E0F14) // #0E0F14 at ~62% translucent obsidian
-    val PopoverFillAmoled = Color(0xAD07070B) // #07070B at ~68% translucent obsidian
+    val PopoverFillLcd = NetvioColors.GlassBaseDark.copy(alpha = 0.72f)
+    val PopoverFillAmoled = NetvioColors.GlassAmoledBase.copy(alpha = 0.78f)
 
-    val TextWhite96 = Color.White.copy(alpha = 0.96f)
-    val TextWhite88 = Color.White.copy(alpha = 0.88f)
-    val TextWhite82 = Color.White.copy(alpha = 0.82f)
-    val TextWhite72 = Color.White.copy(alpha = 0.72f)
-    val TextWhite54 = Color.White.copy(alpha = 0.54f)
-    val TextWhite45 = Color.White.copy(alpha = 0.45f)
-    val TextWhite42 = Color.White.copy(alpha = 0.42f)
+    val TextWhite96 = NetvioColors.TextWhite96
+    val TextWhite88 = NetvioColors.TextWhite88
+    val TextWhite82 = NetvioColors.TextWhite82
+    val TextWhite72 = NetvioColors.TextWhite72
+    val TextWhite54 = NetvioColors.TextWhite54
+    val TextWhite45 = NetvioColors.TextWhite45
+    val TextWhite42 = NetvioColors.TextWhite42
     val TextWhite40 = Color.White.copy(alpha = 0.40f)
     val TextWhite30 = Color.White.copy(alpha = 0.30f)
-    val TextDark = Color(0xFF0B0B0F)
+    val TextDark = NetvioColors.TextDark
 
-    // Corner Radii
-    val RadiusChip = 8.dp
-    val RadiusControl = 12.dp
+    // Corner Radii (preserving test-contract field values while aligning shared shapes to NetvioRadii)
+    val RadiusChip = NetvioRadii.s
+    val RadiusControl = NetvioRadii.m
     val RadiusTile = 13.dp
     val RadiusTileEmblem = 15.dp
     val RadiusPopover = 18.dp
-    val RadiusPreviewCard = 20.dp
-    val RadiusDialog = 28.dp
+    val RadiusPreviewCard = NetvioRadii.l
+    val RadiusDialog = NetvioRadii.dialog
     val RadiusPill = 999.dp
 
-    // Ambient Haze blobbing colors for LCD dark mode
-    val HazeIndigoBlob = Color(0xFF232845)
-    val HazeVioletBlob = Color(0xFF2C2245)
-    val HazeTealBlob = Color(0xFF1B2F3B)
+    // Ambient Haze washes for LCD dark mode (delegated to NetvioColors)
+    val HazeIndigoBlob = NetvioColors.AmbientIndigo
+    val HazeVioletBlob = NetvioColors.AmbientViolet
+    val HazeTealBlob = NetvioColors.AmbientTeal
 }
 
 /**
  * Checks if the device is low RAM to disable heavy GPU RenderEffects.
  */
-fun isDeviceLowEnd(context: Context): Boolean {
-    return try {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        am?.isLowRamDevice == true
-    } catch (_: Exception) {
-        false
-    }
-}
+fun isDeviceLowEnd(context: Context): Boolean = context.isLowEndHardware()
 
 /**
  * Universal frosted glass modifier with Haze blur, AMOLED true black, and low-end fallback.
+ * Reserves Haze blur exclusively for elevated overlays/bars/popovers and avoids double-painting
+ * opaque backgrounds on top of [hazeEffect].
  */
 fun Modifier.settingsGlass(
     shape: Shape = RoundedCornerShape(SettingsTokens.RadiusControl),
     hazeState: HazeState? = null,
-    blurRadius: Dp = 18.dp,
+    blurRadius: Dp = NetvioGlassTokens.AppleFrostBlurRadius,
     customBorderColor: Color = SettingsTokens.HairlineBorder,
     borderWidth: Dp = SettingsTokens.HairlineWidth,
     customFill: Color? = null
 ): Modifier = composed {
     val isAmoled = LocalAmoledMode.current
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
     val uiBlurEnabled = LocalUiBlurEnabled.current
-    val context = LocalContext.current
-    val isLowEnd = remember(context) { isDeviceLowEnd(context) }
-
-    val baseFill = customFill ?: when {
-        isLowEnd -> SettingsTokens.LowEndFallback
-        isAmoled -> SettingsTokens.GlassFillAmoled
-        else -> SettingsTokens.GlassFillLcd
-    }
+    val isLowEnd = LocalContext.current.isLowEndHardware()
 
     val canBlur = uiBlurEnabled && !isLowEnd && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
-    val blurModifier = if (canBlur) {
-        Modifier.hazeEffect(state = hazeState!!) {
-            this.blurRadius = blurRadius
-        }
-    } else {
-        Modifier
+    val fallback = customFill ?: if (isLowEnd) NetvioGlassTokens.fallbackFill(isAmoled) else {
+        if (isAmoled) SettingsTokens.GlassFillAmoled else SettingsTokens.GlassFillLcd
     }
 
     this
         .clip(shape)
-        .then(blurModifier)
-        .background(baseFill, shape)
-        .border(borderWidth, customBorderColor, shape)
+        .then(
+            if (canBlur) {
+                Modifier.hazeEffect(state = hazeState) {
+                    backgroundColor = NetvioGlassTokens.backdropBaseColor(isAmoled)
+                    this.blurRadius = if (isLiquidGlass) {
+                        NetvioLiquidGlassTokens.CrystalBlurRadius
+                    } else {
+                        blurRadius
+                    }
+                    tints = if (isLiquidGlass) {
+                        NetvioLiquidGlassTokens.crystalHazeTints(
+                            isAmoled = isAmoled,
+                            variant = LiquidGlassVariant.DARK_CRYSTAL
+                        )
+                    } else {
+                        NetvioGlassTokens.appleDarkTints(
+                            material = NetvioGlassTokens.AppleHazeMaterial.THIN,
+                            isAmoled = isAmoled,
+                            customFill = customFill
+                        )
+                    }
+                    noiseFactor = if (isLiquidGlass) 0f else NetvioGlassTokens.AppleFrostNoiseFactor
+                    fallbackTint = HazeTint(NetvioGlassTokens.fallbackFill(isAmoled))
+                }
+            } else {
+                Modifier.background(fallback, shape)
+            }
+        )
+        .then(
+            when {
+                isLiquidGlass && borderWidth > 0.dp -> Modifier.liquidGlassButtonEdgeOverlay(
+                    shape = shape,
+                    isAmoled = isAmoled
+                )
+                borderWidth > 0.dp -> Modifier.border(borderWidth, customBorderColor, shape)
+                else -> Modifier
+            }
+        )
 }
 
 /**
  * Tactile physics press scale modifier for interactive rows, buttons, and settings surfaces.
- * Standardized on Emil Kowalski / Apple Fluid Interface physics with subtle natural bounce.
+ * Delegates to canonical [Modifier.pressable] in `ui/theme/Motion.kt`.
  */
 fun Modifier.settingsPressable(
     enabled: Boolean = true,
@@ -199,52 +237,22 @@ fun Modifier.settingsPressable(
     role: Role? = Role.Button,
     onClickLabel: String? = null,
     onClick: () -> Unit
-): Modifier = composed {
-    val reduceMotion = LocalReduceMotion.current
-    val haptic = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled && !reduceMotion) scaleDown else 1f,
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else NetvioMotionTokens.SpringPress,
-        label = "settingsPressScale"
-    )
-    val alpha by animateFloatAsState(
-        targetValue = if (isPressed && enabled && !reduceMotion) pressedAlpha else 1f,
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else NetvioMotionTokens.SpringPress,
-        label = "settingsPressAlpha"
-    )
-
-    this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            this.alpha = alpha
-        }
-        .clickable(
-            interactionSource = interactionSource,
-            indication = null,
-            enabled = enabled,
-            role = role,
-            onClickLabel = onClickLabel,
-            onClick = {
-                try {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                } catch (_: Exception) {}
-                onClick()
-            }
-        )
-}
+): Modifier = pressable(
+    enabled = enabled,
+    scaleDown = scaleDown,
+    pressedAlpha = pressedAlpha,
+    role = role,
+    onClickLabel = onClickLabel,
+    onClick = onClick
+)
 
 /**
  * Architectural Settings Page Scaffold with:
- * - Dynamic AMOLED True Black (#000000) vs LCD Dark (#09090D) Canvas transition (280ms)
- * - Muted ambient Haze blobs behind scrolling content in LCD mode (completely disabled in AMOLED)
+ * - Dynamic AMOLED True Black (#000000) vs LCD Dark (#09090D) Canvas transition
+ * - Subtle ambient radial washes behind scrolling content in LCD mode (disabled in AMOLED)
  * - Pinned frosted glass top bar with crossfading title on scroll
- * - 40x40dp rounded-square glass back button (13dp radius)
- * - Large 32sp Medium headline with letter spacing -0.025em
- * - 20dp horizontal screen margins and generous bottom clearance
+ * - 40x40dp glass back button inside a 48x48dp touch target
+ * - Large 32sp Medium headline with tight tracking
  */
 @Composable
 fun SettingsScaffold(
@@ -256,27 +264,27 @@ fun SettingsScaffold(
     content: @Composable ColumnScope.(HazeState) -> Unit
 ) {
     val isAmoled = LocalAmoledMode.current
+    val uiBlurEnabled = LocalUiBlurEnabled.current
     val reduceMotion = LocalReduceMotion.current
     val scrollState = rememberScrollState()
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val isLowEnd = LocalContext.current.isLowEndHardware()
 
     // Smooth canvas background transition
     val animatedBgColor by animateColorAsState(
         targetValue = if (isAmoled) SettingsTokens.AmoledBackground else SettingsTokens.LcdBackground,
-        animationSpec = tween(280, easing = FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationEnter, easing = Motion.EaseOutQuint),
         label = "scaffoldBg"
     )
 
-    // Collapsing header threshold: when user scrolls past the top headline (~80dp)
-    val isScrolledPastHeadline by remember {
-        derivedStateOf { scrollState.value > 160 }
+    // Collapsing header threshold in px (~80dp)
+    val collapseThresholdPx = with(density) { 80.dp.roundToPx() }
+    val isScrolledPastHeadline by remember(collapseThresholdPx) {
+        derivedStateOf { scrollState.value > collapseThresholdPx }
     }
-
-    val compactTopBarAlpha by animateFloatAsState(
-        targetValue = if (isScrolledPastHeadline) 1f else 0f,
-        animationSpec = tween(if (reduceMotion) 0 else 180, easing = FastOutSlowInEasing),
-        label = "compactTopBarAlpha"
-    )
+    val settingsBackdropController = rememberActiveScreenLiquidBackdropController()
+    val settingsAmbientHazeState = rememberHazeState()
 
     val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val statusBarTopInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -285,197 +293,175 @@ fun SettingsScaffold(
         modifier = modifier
             .fillMaxSize()
             .background(animatedBgColor)
-            .then(
-                if (!isAmoled) {
-                    Modifier.drawBehind {
-                        val maxDim = maxOf(size.width, size.height)
-                        // Soft Indigo wash top-right
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                0.00f to SettingsTokens.HazeIndigoBlob.copy(alpha = 0.24f),
-                                0.40f to SettingsTokens.HazeIndigoBlob.copy(alpha = 0.12f),
-                                0.70f to SettingsTokens.HazeIndigoBlob.copy(alpha = 0.03f),
-                                1.00f to Color.Transparent,
-                                center = Offset(size.width * 0.88f, size.height * 0.12f),
-                                radius = maxDim * 0.80f
-                            )
-                        )
-                        // Soft Violet / Teal wash mid-left
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                0.00f to SettingsTokens.HazeTealBlob.copy(alpha = 0.20f),
-                                0.45f to SettingsTokens.HazeVioletBlob.copy(alpha = 0.09f),
-                                0.80f to Color.Transparent,
-                                center = Offset(size.width * 0.12f, size.height * 0.52f),
-                                radius = maxDim * 0.72f
-                            )
-                        )
-                    }
-                } else Modifier
-            )
     ) {
-        // Main Scrolling Content
-        Column(
+        // Outer source captures BOTH ambient gradient and scrolling content for sticky header + modal overlays.
+        // Inner sibling Box captures ONLY the ambient gradient into settingsAmbientHazeState so in-page glass cards never self-nest.
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .hazeSource(state = hazeState)
-                .verticalScroll(scrollState)
-                .adaptiveHorizontalSafePadding(baseStart = 20.dp, baseEnd = 20.dp, includeRailClearance = false)
-                .padding(
-                    top = statusBarTopInset + 8.dp,
-                    bottom = navBarBottomInset + 32.dp
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .liquidBackdropSource(settingsBackdropController, active = settingsBackdropController != null)
         ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = Dimens.maxContentWidth)
-                    .fillMaxWidth()
-            ) {
-            // Expanded Header Area
-            // Top Row: 40x40dp Glass Back Button (with 48x48dp touch target)
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .settingsPressable(
+                    .fillMaxSize()
+                    .hazeSource(state = settingsAmbientHazeState)
+                    .background(animatedBgColor)
+                    .then(
+                        if (!isAmoled) {
+                            Modifier.drawBehind {
+                                val maxDim = maxOf(size.width, size.height)
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        0.00f to SettingsTokens.HazeIndigoBlob.copy(alpha = 0.14f),
+                                        0.45f to SettingsTokens.HazeIndigoBlob.copy(alpha = 0.07f),
+                                        0.80f to Color.Transparent,
+                                        center = Offset(size.width * 0.88f, size.height * 0.12f),
+                                        radius = maxDim * 0.80f
+                                    )
+                                )
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        0.00f to SettingsTokens.HazeTealBlob.copy(alpha = 0.12f),
+                                        0.45f to SettingsTokens.HazeVioletBlob.copy(alpha = 0.06f),
+                                        0.80f to Color.Transparent,
+                                        center = Offset(size.width * 0.12f, size.height * 0.52f),
+                                        radius = maxDim * 0.72f
+                                    )
+                                )
+                            }
+                        } else Modifier
+                    )
+            )
+            // Main Scrolling Content
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false)
+                    .padding(
+                        top = statusBarTopInset + Dimens.spacing8,
+                        bottom = navBarBottomInset + Dimens.spacing32
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = Dimens.maxContentWidth)
+                        .fillMaxWidth()
+                ) {
+                    // Expanded Header Area: Glass Back Button matching pinned Sticky Header action style
+                    HeaderGlassActionButton(
                         onClickLabel = "Navigate back",
                         onClick = {
                             try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
                             onBack()
-                        }
-                    ),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .settingsGlass(
-                            shape = RoundedCornerShape(SettingsTokens.RadiusTile),
-                            hazeState = hazeState,
-                            blurRadius = 18.dp
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Back",
-                        tint = SettingsTokens.TextWhite96,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // Large 32sp Medium Headline
-            Text(
-                text = title,
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 32.sp,
-                    lineHeight = 33.sp,
-                    letterSpacing = (-0.8).sp,
-                    color = SettingsTokens.TextWhite96
-                ),
-                modifier = Modifier.semantics { heading() }
-            )
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            // Screen Specific Body Content
-            content(hazeState)
-            }
-        }
-
-        // Pinned Compact Frosted Glass Top Bar (56dp + status bar inset)
-        if (compactTopBarAlpha > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp + statusBarTopInset)
-                    .graphicsLayer { alpha = compactTopBarAlpha }
-                    .background(
-                        if (isAmoled) SettingsTokens.AmoledBackground.copy(alpha = 0.88f)
-                        else SettingsTokens.LcdBackground.copy(alpha = 0.82f)
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { /* Consume clicks to prevent touch leak to underlying items */ }
-                    .settingsGlass(
-                        shape = RoundedCornerShape(0.dp),
-                        hazeState = hazeState,
-                        blurRadius = 18.dp,
-                        borderWidth = 0.dp
-                    )
-                    .drawBehind {
-                        // 0.5dp bottom hairline divider
-                        drawLine(
-                            color = SettingsTokens.HairlineDivider,
-                            start = Offset(0f, size.height),
-                            end = Offset(size.width, size.height),
-                            strokeWidth = SettingsTokens.HairlineWidth.toPx()
+                        },
+                        floatingOverArtwork = false,
+                        hazeState = settingsAmbientHazeState,
+                        isAmoled = isAmoled,
+                        reduceMotion = reduceMotion
+                    ) { pressProgress ->
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Back",
+                            tint = SettingsTokens.TextWhite96,
+                            modifier = Modifier
+                                .size(Dimens.iconM)
+                                .liquidButtonIconMotion(
+                                    pressProgress = pressProgress,
+                                    nudgeX = (-2).dp,
+                                    scaleBoost = 0.16f,
+                                    reduceMotion = reduceMotion
+                                )
                         )
                     }
-                    .padding(top = statusBarTopInset)
-                    .adaptiveHorizontalSafePadding(baseStart = 20.dp, baseEnd = 20.dp, includeRailClearance = false),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    modifier = Modifier
-                        .widthIn(max = Dimens.maxContentWidth)
-                        .fillMaxSize()
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Pinned 40x40dp Glass Back Button
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .settingsPressable(
-                                onClickLabel = "Navigate back",
-                                onClick = {
-                                    try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
-                                    onBack()
-                                }
-                            ),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .settingsGlass(
-                                    shape = RoundedCornerShape(SettingsTokens.RadiusTile),
-                                    hazeState = hazeState,
-                                    blurRadius = 18.dp
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                contentDescription = "Back",
-                                tint = SettingsTokens.TextWhite96,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing16))
 
+                    // Large 32sp Medium Headline
                     Text(
                         text = title,
                         style = TextStyle(
                             fontFamily = AppFontFamily,
                             fontWeight = FontWeight.Medium,
-                            fontSize = 16.sp,
-                            lineHeight = 20.sp,
+                            fontSize = 32.sp,
+                            lineHeight = 36.sp,
+                            letterSpacing = (-0.8).sp,
                             color = SettingsTokens.TextWhite96
                         ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        modifier = Modifier.semantics { heading() }
+                    )
+
+                    Spacer(modifier = Modifier.height(Dimens.spacing24))
+
+                    // Screen Specific Body Content
+                    content(settingsAmbientHazeState)
+                }
+            }
+        }
+
+        // Pinned Compact Top Bar matching Home Header Frosted/Liquid tokens & appear/disappear motion physics
+        NetvioStickyHeaderBar(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .then(
+                    if (isScrolledPastHeadline) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { /* Absorb header touches when visible */ }
+                    } else {
+                        Modifier
+                    }
+                ),
+            visible = isScrolledPastHeadline,
+            glassFraction = { 1f },
+            hazeState = hazeState,
+            liquidBackdropController = settingsBackdropController,
+            horizontalBasePadding = Dimens.spacing20,
+            includeRailClearance = false,
+            maxContentWidth = Dimens.maxContentWidth
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HeaderGlassActionButton(
+                    onClickLabel = "Navigate back",
+                    onClick = {
+                        try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
+                        onBack()
+                    },
+                    floatingOverArtwork = false,
+                    hazeState = hazeState,
+                    isAmoled = isAmoled,
+                    reduceMotion = reduceMotion
+                ) { pressProgress ->
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "Back",
+                        tint = SettingsTokens.TextWhite96,
+                        modifier = Modifier
+                            .size(Dimens.iconM)
+                            .liquidButtonIconMotion(
+                                pressProgress = pressProgress,
+                                nudgeX = (-2).dp,
+                                scaleBoost = 0.16f,
+                                reduceMotion = reduceMotion
+                            )
                     )
                 }
+
+                Spacer(modifier = Modifier.width(Dimens.spacing12))
+
+                Text(
+                    text = title,
+                    style = AppTypography.titleSmall.copy(color = SettingsTokens.TextWhite96),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
@@ -485,10 +471,7 @@ fun SettingsScaffold(
 }
 
 /**
- * Open Section Header:
- * - 11sp Medium ALL CAPS, letter spacing +0.08em, white 45%
- * - 26dp top margin, 10dp bottom padding
- * - 0.5dp white 14% hairline divider directly below the label
+ * Clean sentence-case section header with a 0.5dp hairline divider below.
  */
 @Composable
 fun OpenSettingsSectionHeader(
@@ -498,20 +481,15 @@ fun OpenSettingsSectionHeader(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 26.dp)
+            .padding(top = Dimens.spacing24)
     ) {
         Text(
-            text = title.uppercase(),
-            style = TextStyle(
-                fontFamily = AppFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                letterSpacing = (11 * 0.08).sp,
-                color = SettingsTokens.TextWhite45
-            ),
+            text = title,
+            style = AppGlassTypography.sectionLabel,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .padding(bottom = 10.dp)
+                .padding(bottom = Dimens.spacing8)
                 .semantics { heading() }
         )
 
@@ -524,12 +502,9 @@ fun OpenSettingsSectionHeader(
 
 /**
  * Open Settings Row:
- * - Minimum height 56dp, vertical padding 15dp
- * - Bottom border 0.5dp white 14% hairline divider
- * - Left column (weight 1f, min 16dp gap before right accessory)
- * - Title: 15sp Medium white 96%
- * - Subtitle: 12sp Regular white 54%
- * - Right accessory slot (wrap content)
+ * - Minimum height 56dp, vertical padding 16dp
+ * - Bottom border 0.5dp hairline divider
+ * - Left column (weight 1f, 16dp gap before right accessory)
  */
 @Composable
 fun OpenSettingsRow(
@@ -544,26 +519,15 @@ fun OpenSettingsRow(
     val haptic = LocalHapticFeedback.current
     val isClickable = onClick != null && enabled
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .drawBehind {
-                drawLine(
-                    color = SettingsTokens.HairlineDivider,
-                    start = Offset(0f, size.height),
-                    end = Offset(size.width, size.height),
-                    strokeWidth = SettingsTokens.HairlineWidth.toPx()
-                )
-            }
-    ) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 56.dp)
+                .defaultMinSize(minHeight = Dimens.spacing56)
                 .then(
                     if (isClickable) {
                         Modifier
-                            .tvFocusable(shape = RoundedCornerShape(SettingsTokens.RadiusControl))
+                            .tvFocusable(shape = ShapeM)
                             .settingsPressable(
                                 enabled = enabled,
                                 onClick = {
@@ -573,18 +537,18 @@ fun OpenSettingsRow(
                             )
                     } else Modifier
                 )
-                .padding(vertical = 15.dp),
+                .padding(vertical = Dimens.spacing16),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Left Content Column
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = 16.dp)
+                    .padding(end = Dimens.spacing16)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
                     Text(
                         text = title,
@@ -592,9 +556,12 @@ fun OpenSettingsRow(
                             fontFamily = AppFontFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = 15.sp,
-                            lineHeight = 19.sp,
+                            lineHeight = 20.sp,
                             color = if (enabled) SettingsTokens.TextWhite96 else SettingsTokens.TextWhite40
-                        )
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
 
                     if (titleBadge != null) {
@@ -603,14 +570,10 @@ fun OpenSettingsRow(
                 }
 
                 if (!subtitle.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing4))
                     Text(
                         text = subtitle,
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
+                        style = AppGlassTypography.caption.copy(
                             color = if (enabled) SettingsTokens.TextWhite54 else SettingsTokens.TextWhite30
                         ),
                         maxLines = 3,
@@ -629,17 +592,18 @@ fun OpenSettingsRow(
                 }
             }
         }
+
+        HorizontalDivider(
+            thickness = SettingsTokens.HairlineWidth,
+            color = SettingsTokens.HairlineDivider
+        )
     }
 }
 
 /**
  * Open Settings Toggle Row:
- * - Minimum height 56dp, vertical padding 15dp
- * - Bottom border 0.5dp white 14% hairline divider
- * - Left column (weight 1f, min 16dp gap before toggle)
- * - Title: 15sp Medium white 96%
- * - Subtitle: 12sp Regular white 54%
- * - Tapping anywhere on the row or on the switch toggles the state with 98% press scale
+ * - Minimum height 56dp, vertical padding 16dp
+ * - Bottom border 0.5dp hairline divider
  * - Merged semantics with Role.Switch for screen readers
  */
 @Composable
@@ -661,43 +625,32 @@ fun OpenSettingsToggleRow(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .drawBehind {
-                drawLine(
-                    color = SettingsTokens.HairlineDivider,
-                    start = Offset(0f, size.height),
-                    end = Offset(size.width, size.height),
-                    strokeWidth = SettingsTokens.HairlineWidth.toPx()
-                )
-            }
-    ) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 56.dp)
+                .defaultMinSize(minHeight = Dimens.spacing56)
                 .semantics(mergeDescendants = true) {
                     this.role = Role.Switch
                 }
-                .tvFocusable(shape = RoundedCornerShape(SettingsTokens.RadiusControl))
+                .tvFocusable(shape = ShapeM)
                 .settingsPressable(
                     enabled = enabled,
                     role = Role.Switch,
                     onClick = toggleAction
                 )
-                .padding(vertical = 15.dp),
+                .padding(vertical = Dimens.spacing16),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Left Content Column
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = 16.dp)
+                    .padding(end = Dimens.spacing16)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
                     Text(
                         text = title,
@@ -705,9 +658,12 @@ fun OpenSettingsToggleRow(
                             fontFamily = AppFontFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = 15.sp,
-                            lineHeight = 19.sp,
+                            lineHeight = 20.sp,
                             color = if (enabled) SettingsTokens.TextWhite96 else SettingsTokens.TextWhite40
-                        )
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
 
                     if (titleBadge != null) {
@@ -716,14 +672,10 @@ fun OpenSettingsToggleRow(
                 }
 
                 if (!subtitle.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing4))
                     Text(
                         text = subtitle,
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
+                        style = AppGlassTypography.caption.copy(
                             color = if (enabled) SettingsTokens.TextWhite54 else SettingsTokens.TextWhite30
                         ),
                         maxLines = 3,
@@ -740,15 +692,18 @@ fun OpenSettingsToggleRow(
                 hazeState = hazeState
             )
         }
+
+        HorizontalDivider(
+            thickness = SettingsTokens.HairlineWidth,
+            color = SettingsTokens.HairlineDivider
+        )
     }
 }
 
 /**
- * Custom Frosted Glass Toggle (Switch):
- * - Dimensions: 48dp wide by 28dp tall, full pill radius (999dp), 3dp internal padding
- * - OFF State: White 7% fill, 18dp blur, 0.5dp white 16% hairline border, 20dp thumb on left in white 48%
- * - ON State: White 72% tinted glass lens fill, 0.5dp white 35% border, 20dp thumb translated 20dp right in solid #0B0B0F
- * - 200ms smooth spring/ease translation, 180ms track opacity crossfade, 98% press scale
+ * Custom Frosted Glass Toggle (Switch) driven purely by GPU `graphicsLayer { translationX }`.
+ * - Dimensions: 48dp wide by 28dp tall, full pill radius, 4dp internal padding, 20dp knob
+ * - Touch target: 54x48dp
  */
 @Composable
 fun CustomGlassToggle(
@@ -756,22 +711,21 @@ fun CustomGlassToggle(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    hazeState: HazeState? = null
+    @Suppress("UNUSED_PARAMETER") hazeState: HazeState? = null
 ) {
-    val haptic = LocalHapticFeedback.current
     val reduceMotion = LocalReduceMotion.current
     val isAmoled = LocalAmoledMode.current
-    val uiBlurEnabled = LocalUiBlurEnabled.current
+    val density = LocalDensity.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
-    val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 20.dp else 0.dp,
-        animationSpec = if (reduceMotion) tween(0) else NetvioMotionTokens.SpringToggleKnob,
-        label = "glassToggleThumb"
-    )
+    val thumbProgress by rememberGpuToggleProgress(checked)
+    val thumbTravelPx = with(density) { Dimens.spacing20.toPx() }
+
+    val colorSpec = if (reduceMotion) snap<Color>() else tween<Color>(Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint)
 
     val trackBorderColor by animateColorAsState(
         targetValue = if (checked) Color.White.copy(alpha = 0.35f) else SettingsTokens.HairlineBorder,
-        animationSpec = tween(if (reduceMotion) 0 else 180),
+        animationSpec = colorSpec,
         label = "trackBorder"
     )
 
@@ -781,47 +735,43 @@ fun CustomGlassToggle(
             isAmoled -> SettingsTokens.GlassFillAmoled
             else -> SettingsTokens.GlassFillLcd
         },
-        animationSpec = tween(if (reduceMotion) 0 else 180),
+        animationSpec = colorSpec,
         label = "trackBg"
     )
 
     val thumbColor by animateColorAsState(
         targetValue = if (checked) SettingsTokens.TextDark else Color.White.copy(alpha = 0.48f),
-        animationSpec = tween(if (reduceMotion) 0 else 180),
+        animationSpec = colorSpec,
         label = "thumbColor"
     )
 
     Box(
         modifier = modifier
-            .size(width = 54.dp, height = 48.dp) // Touch target >= 48dp
+            .size(width = 54.dp, height = Dimens.minTouchTarget)
             .settingsPressable(
                 enabled = enabled,
-                scaleDown = 1f, // Keep container steady; only knob slides
+                scaleDown = 1f,
                 role = Role.Switch,
-                onClick = {
-                    onCheckedChange(!checked)
-                }
+                onClick = { onCheckedChange(!checked) }
             ),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .size(width = 48.dp, height = 28.dp)
+                .size(width = Dimens.spacing48, height = 28.dp)
                 .clip(CircleShape)
-                .then(
-                    if (!checked && uiBlurEnabled && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        Modifier.hazeEffect(state = hazeState) { blurRadius = 18.dp }
-                    } else Modifier
-                )
                 .background(trackBgColor, CircleShape)
                 .border(SettingsTokens.HairlineWidth, trackBorderColor, CircleShape)
-                .padding(3.dp),
+                .padding(Dimens.spacing4),
             contentAlignment = Alignment.CenterStart
         ) {
             Box(
                 modifier = Modifier
-                    .offset(x = thumbOffset)
-                    .size(20.dp)
+                    .graphicsLayer {
+                        val sign = if (isRtl) -1f else 1f
+                        translationX = sign * thumbProgress * thumbTravelPx
+                    }
+                    .size(Dimens.spacing20)
                     .clip(CircleShape)
                     .background(thumbColor)
             )
@@ -830,12 +780,7 @@ fun CustomGlassToggle(
 }
 
 /**
- * Monochrome Segmented Pill Row:
- * - Equal-width horizontal row (`Modifier.weight(1f)`)
- * - 8dp horizontal gap, 12dp top gap below row's title
- * - Unselected: 36dp tall (48dp touch target), 12dp radius, white 7% fill, 18dp blur, 0.5dp white 16% border, 12sp Medium white 72%
- * - Selected: 36dp tall, 12dp radius, solid white (#FFFFFF) fill, 0.5dp white 100% border, 12sp Medium near-black #0B0B0F
- * - Selection transition: 160ms crossfade, 98% press scale
+ * Monochrome Segmented Pill Row (48dp touch target wrappers, 36dp visual pills, 12dp radius).
  */
 @Composable
 fun <T> MonochromeSegmentedPillRow(
@@ -843,20 +788,20 @@ fun <T> MonochromeSegmentedPillRow(
     selected: T,
     onSelected: (T) -> Unit,
     modifier: Modifier = Modifier,
-    hazeState: HazeState? = null,
+    @Suppress("UNUSED_PARAMETER") hazeState: HazeState? = null,
     labelProvider: (T) -> String = { it.toString() },
     isAllowed: (T) -> Boolean = { true }
 ) {
     val haptic = LocalHapticFeedback.current
     val reduceMotion = LocalReduceMotion.current
     val isAmoled = LocalAmoledMode.current
-    val uiBlurEnabled = LocalUiBlurEnabled.current
+    val colorSpec = if (reduceMotion) snap<Color>() else tween<Color>(Motion.DurationPopoverExit, easing = Motion.EaseOutQuint)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(top = Dimens.spacing12),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
     ) {
         options.forEach { option ->
             val isCurrentSelected = option == selected
@@ -869,7 +814,7 @@ fun <T> MonochromeSegmentedPillRow(
                     isAmoled -> SettingsTokens.GlassFillAmoled
                     else -> SettingsTokens.GlassFillLcd
                 },
-                animationSpec = tween(if (reduceMotion) 0 else 160),
+                animationSpec = colorSpec,
                 label = "segBg"
             )
 
@@ -879,7 +824,7 @@ fun <T> MonochromeSegmentedPillRow(
                     isCurrentSelected -> Color.White
                     else -> SettingsTokens.HairlineBorder
                 },
-                animationSpec = tween(if (reduceMotion) 0 else 160),
+                animationSpec = colorSpec,
                 label = "segBorder"
             )
 
@@ -889,14 +834,14 @@ fun <T> MonochromeSegmentedPillRow(
                     isCurrentSelected -> SettingsTokens.TextDark
                     else -> SettingsTokens.TextWhite72
                 },
-                animationSpec = tween(if (reduceMotion) 0 else 160),
+                animationSpec = colorSpec,
                 label = "segText"
             )
 
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp) // Touch target >= 48dp
+                    .defaultMinSize(minHeight = Dimens.minTouchTarget)
                     .settingsPressable(
                         enabled = enabled,
                         role = Role.RadioButton,
@@ -912,30 +857,16 @@ fun <T> MonochromeSegmentedPillRow(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(SettingsTokens.RadiusControl))
-                        .then(
-                            if (!isCurrentSelected && uiBlurEnabled && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                Modifier.hazeEffect(state = hazeState) { blurRadius = 18.dp }
-                            } else Modifier
-                        )
-                        .background(bgColor, RoundedCornerShape(SettingsTokens.RadiusControl))
-                        .border(
-                            SettingsTokens.HairlineWidth,
-                            borderColor,
-                            RoundedCornerShape(SettingsTokens.RadiusControl)
-                        ),
+                        .height(Dimens.chipHeight)
+                        .clip(ShapeM)
+                        .background(bgColor, ShapeM)
+                        .border(SettingsTokens.HairlineWidth, borderColor, ShapeM)
+                        .padding(horizontal = Dimens.spacing8),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = labelProvider(option),
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 12.sp,
-                            lineHeight = 15.sp,
-                            color = textColor
-                        ),
+                        style = AppTypography.labelMedium.copy(color = textColor),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -956,14 +887,7 @@ data class PopoverOption<T>(
 )
 
 /**
- * Frosted Glass Dropdown Trigger Pill with Floating Popover Menu:
- * - Trigger: 36dp tall, 12dp radius, white 7% glass fill, 18dp blur, 0.5dp white 16% border (brightens to 32% when open).
- * - Label in 12sp Medium white 96% + 7dp gap + 14dp outline chevron-down (rotates 180° when expanded).
- * - Optional color swatch (10x10dp with 3dp radius).
- * - Floating Popover: 18dp corner radius, dark frosted glass base (#101016 at 78% / #0A0A0E at 84%) with 22dp blur, 0.5dp white 18% border.
- * - Backdrop: black at 28% opacity dismiss layer.
- * - Rows: 0.5dp white 12% hairlines. Title 14sp Medium white 96%, description 11.5sp Regular white 54%.
- * - Selected Indicator: 20dp solid white circle with 12dp outline checkmark in #0B0B0F.
+ * Frosted Glass Dropdown Trigger Pill with origin-aware Floating Popover Menu (`TransformOrigin(1f, 0f)`).
  */
 @Composable
 fun <T> FrostedGlassDropdown(
@@ -975,10 +899,12 @@ fun <T> FrostedGlassDropdown(
     popoverWidth: Dp = 240.dp
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var dialogVisible by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     val reduceMotion = LocalReduceMotion.current
     val isAmoled = LocalAmoledMode.current
     val uiBlurEnabled = LocalUiBlurEnabled.current
+    val scope = rememberCoroutineScope()
 
     val currentOption = remember(options, selected) {
         options.firstOrNull { it.value == selected }
@@ -986,39 +912,54 @@ fun <T> FrostedGlassDropdown(
 
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.80f, stiffness = 420f),
+        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringSnappy,
         label = "chevronRot"
     )
 
     val triggerBorderColor by animateColorAsState(
         targetValue = if (expanded) SettingsTokens.HairlineBorderBright else SettingsTokens.HairlineBorder,
-        animationSpec = tween(if (reduceMotion) 0 else 180),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint),
         label = "triggerBorder"
     )
 
-    // Trigger Pill
+    val dismissPopover: () -> Unit = {
+        if (reduceMotion) {
+            dialogVisible = false
+            expanded = false
+        } else {
+            scope.launch {
+                dialogVisible = false
+                delay(Motion.DurationPopoverExit.toLong())
+                expanded = false
+            }
+        }
+    }
+
+    // Trigger Pill (48dp touch target around 36dp visual pill)
     Box(
         modifier = modifier
-            .defaultMinSize(minHeight = 48.dp) // 48dp touch target
+            .defaultMinSize(minHeight = Dimens.minTouchTarget)
             .settingsPressable(
                 onClickLabel = "Change selection",
                 onClick = {
                     try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
-                    expanded = !expanded
+                    if (expanded) {
+                        dismissPopover()
+                    } else {
+                        dialogVisible = reduceMotion
+                        expanded = true
+                    }
                 }
             ),
         contentAlignment = Alignment.CenterEnd
     ) {
         Box(
             modifier = Modifier
-                .height(36.dp)
-                .settingsGlass(
-                    shape = RoundedCornerShape(SettingsTokens.RadiusControl),
-                    hazeState = hazeState,
-                    blurRadius = 18.dp,
-                    customBorderColor = triggerBorderColor
-                )
-                .padding(start = 14.dp, end = 12.dp),
+                .height(Dimens.chipHeight)
+                .clip(ShapeM)
+                .background(if (isAmoled) SettingsTokens.GlassFillAmoled else SettingsTokens.GlassFillLcd, ShapeM)
+                .border(SettingsTokens.HairlineWidth, triggerBorderColor, ShapeM)
+                .padding(start = Dimens.spacing12, end = Dimens.spacing12),
             contentAlignment = Alignment.Center
         ) {
             Row(
@@ -1028,225 +969,223 @@ fun <T> FrostedGlassDropdown(
                 if (currentOption?.colorSwatch != null) {
                     Box(
                         modifier = Modifier
-                            .size(10.dp)
-                            .clip(RoundedCornerShape(3.dp))
+                            .size(Dimens.spacing12 - Dimens.spacing2)
+                            .clip(RoundedCornerShape(NetvioRadii.xs))
                             .background(currentOption.colorSwatch)
-                            .border(SettingsTokens.HairlineWidth, Color.White.copy(alpha = 0.35f), RoundedCornerShape(3.dp))
+                            .border(SettingsTokens.HairlineWidth, Color.White.copy(alpha = 0.35f), RoundedCornerShape(NetvioRadii.xs))
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(Dimens.spacing8))
                 }
 
                 Text(
                     text = currentOption?.title ?: selected.toString(),
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 12.sp,
-                        lineHeight = 15.sp,
-                        color = SettingsTokens.TextWhite96
-                    ),
+                    style = AppTypography.labelMedium.copy(color = SettingsTokens.TextWhite96),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
 
-                Spacer(modifier = Modifier.width(7.dp))
+                Spacer(modifier = Modifier.width(Dimens.spacing8))
 
                 Icon(
                     imageVector = Icons.Outlined.KeyboardArrowDown,
                     contentDescription = null,
                     tint = Color.White.copy(alpha = 0.75f),
                     modifier = Modifier
-                        .size(14.dp)
+                        .size(Dimens.iconS)
                         .graphicsLayer { rotationZ = chevronRotation }
                 )
             }
         }
     }
 
-    // Floating Popover Menu Dialog
-    if (expanded) {
-        var dialogVisible by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { dialogVisible = true }
-        val scrimAlpha by animateFloatAsState(
-            targetValue = if (dialogVisible) 0.28f else 0f,
-            animationSpec = tween(150),
-            label = "dropdownScrimAlpha"
-        )
-        val cardScale by animateFloatAsState(
-            targetValue = if (dialogVisible) 1f else NetvioMotionTokens.DialogInitialScale,
-            animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else NetvioMotionTokens.SpringDialogScale,
-            label = "dropdownCardScale"
-        )
+    // Origin-Aware Floating Popover Menu (renders in-window over real Haze when overlay host is present)
+    val overlayHost = LocalGlassOverlayHost.current
+    val popoverKey = remember { Any() }
 
-        Dialog(
-            onDismissRequest = { expanded = false },
-            properties = DialogProperties(
-                dismissOnBackPress = true,
-                dismissOnClickOutside = true,
-                usePlatformDefaultWidth = false
-            )
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            dialogVisible = true
+        }
+    }
+
+    val scrimAlpha by animateFloatAsState(
+        targetValue = if (expanded && dialogVisible) 0.34f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(
+            if (dialogVisible) Motion.DurationPopoverEnter else Motion.DurationPopoverExit,
+            easing = Motion.EaseOutQuint
+        ),
+        label = "dropdownScrimAlpha"
+    )
+
+    val renderPopoverContent: @Composable (HazeState?) -> Unit = { hostHazeState ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = scrimAlpha))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = dismissPopover
+                ),
+            contentAlignment = Alignment.Center
         ) {
-            ApplyWindowBlurEffect(enabled = uiBlurEnabled, blurRadiusPx = 42)
-            // Dismiss Backdrop (black at 28% opacity)
+            val popoverWindowDims = rememberWindowDimensions()
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = scrimAlpha))
+                    .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false)
+                    .widthIn(min = 200.dp, max = popoverWidth.coerceAtLeast(240.dp))
+                    .heightIn(max = popoverWindowDims.dialogMaxHeight(verticalMargin = Dimens.spacing32).coerceAtMost(390.dp))
+                    .originPopoverReveal(
+                        visible = dialogVisible,
+                        pivotFractionX = 1f,
+                        pivotFractionY = 0f
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = { expanded = false }
-                    ),
-                contentAlignment = Alignment.Center
+                        onClick = {}
+                    )
+                    .netvioGlassCard(
+                        shape = ShapeL,
+                        hazeState = hostHazeState ?: hazeState,
+                        isAmoled = isAmoled,
+                        blurRadius = NetvioGlassTokens.AppleFrostBlurRadius,
+                        useSpecularBrush = true
+                    )
             ) {
-                // Floating Popover Card
-                val popoverFill = when {
-                    !uiBlurEnabled -> SettingsTokens.PopoverFallback
-                    isAmoled -> SettingsTokens.PopoverFillAmoled
-                    else -> SettingsTokens.PopoverFillLcd
-                }
-                val popoverWindowDims = rememberWindowDimensions()
-                Box(
+                Column(
                     modifier = Modifier
-                        .adaptiveHorizontalSafePadding(baseStart = 20.dp, baseEnd = 20.dp, includeRailClearance = false)
-                        .widthIn(min = 200.dp, max = popoverWidth.coerceAtLeast(240.dp))
-                        .heightIn(max = popoverWindowDims.dialogMaxHeight(verticalMargin = 32.dp).coerceAtMost(390.dp))
-                        .graphicsLayer {
-                            scaleX = cardScale
-                            scaleY = cardScale
-                            alpha = if (dialogVisible) 1f else 0f
-                        }
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {} // Intercept clicks inside card
-                        )
-                        .settingsGlass(
-                            shape = RoundedCornerShape(SettingsTokens.RadiusPopover),
-                            hazeState = hazeState,
-                            blurRadius = 22.dp,
-                            customBorderColor = Color.White.copy(alpha = 0.18f),
-                            customFill = popoverFill
-                        )
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = Dimens.spacing8)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(vertical = 6.dp)
-                    ) {
-                        options.forEachIndexed { index, option ->
-                            val isSelected = option.value == selected
+                    options.forEachIndexed { index, option ->
+                        val isSelected = option.value == selected
 
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .settingsPressable(
-                                        onClick = {
-                                            try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
-                                            onSelected(option.value)
-                                            expanded = false
-                                        }
-                                    )
-                                    .padding(vertical = 12.dp, horizontal = 16.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    // Left Column: Title + Optional Description
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .padding(end = 12.dp)
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            if (option.colorSwatch != null) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(10.dp)
-                                                        .clip(RoundedCornerShape(3.dp))
-                                                        .background(option.colorSwatch)
-                                                        .border(SettingsTokens.HairlineWidth, Color.White.copy(alpha = 0.35f), RoundedCornerShape(3.dp))
-                                                )
-                                            }
-
-                                            Text(
-                                                text = option.title,
-                                                style = TextStyle(
-                                                    fontFamily = AppFontFamily,
-                                                    fontWeight = FontWeight.Medium,
-                                                    fontSize = 14.sp,
-                                                    lineHeight = 18.sp,
-                                                    color = SettingsTokens.TextWhite96
-                                                )
-                                            )
-                                        }
-
-                                        if (!option.description.isNullOrBlank()) {
-                                            Spacer(modifier = Modifier.height(3.dp))
-                                            Text(
-                                                text = option.description,
-                                                style = TextStyle(
-                                                    fontFamily = AppFontFamily,
-                                                    fontWeight = FontWeight.Normal,
-                                                    fontSize = 11.5.sp,
-                                                    lineHeight = 15.sp,
-                                                    color = SettingsTokens.TextWhite54
-                                                )
-                                            )
-                                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                .settingsPressable(
+                                    onClick = {
+                                        try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
+                                        onSelected(option.value)
+                                        dismissPopover()
                                     }
-
-                                    // Right Column: 20x20dp Reservation Slot
-                                    Box(
-                                        modifier = Modifier.size(20.dp),
-                                        contentAlignment = Alignment.Center
+                                )
+                                .padding(vertical = Dimens.spacing12, horizontal = Dimens.spacing16)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = Dimens.spacing12)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                                     ) {
-                                        if (isSelected) {
+                                        if (option.colorSwatch != null) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(20.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color.White),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Check,
-                                                    contentDescription = "Selected",
-                                                    tint = SettingsTokens.TextDark,
-                                                    modifier = Modifier.size(12.dp)
-                                                )
-                                            }
+                                                    .size(Dimens.spacing12 - Dimens.spacing2)
+                                                    .clip(RoundedCornerShape(NetvioRadii.xs))
+                                                    .background(option.colorSwatch)
+                                                    .border(SettingsTokens.HairlineWidth, Color.White.copy(alpha = 0.35f), RoundedCornerShape(NetvioRadii.xs))
+                                            )
+                                        }
+
+                                        Text(
+                                            text = option.title,
+                                            style = AppTypography.bodyMedium.copy(
+                                                fontWeight = FontWeight.Medium,
+                                                color = SettingsTokens.TextWhite96
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                    }
+
+                                    if (!option.description.isNullOrBlank()) {
+                                        Spacer(modifier = Modifier.height(Dimens.spacing4))
+                                        Text(
+                                            text = option.description,
+                                            style = AppGlassTypography.caption,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier.size(Dimens.spacing20),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSelected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(Dimens.spacing20)
+                                                .clip(CircleShape)
+                                                .background(Color.White),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Check,
+                                                contentDescription = "Selected",
+                                                tint = SettingsTokens.TextDark,
+                                                modifier = Modifier.size(Dimens.iconXS)
+                                            )
                                         }
                                     }
                                 }
                             }
+                        }
 
-                            // 0.5dp divider between items
-                            if (index < options.lastIndex) {
-                                HorizontalDivider(
-                                    thickness = SettingsTokens.HairlineWidth,
-                                    color = SettingsTokens.HairlineDividerSubtle
-                                )
-                            }
+                        if (index < options.lastIndex) {
+                            HorizontalDivider(
+                                thickness = SettingsTokens.HairlineWidth,
+                                color = SettingsTokens.HairlineDividerSubtle
+                            )
                         }
                     }
                 }
             }
         }
     }
+
+    if (overlayHost != null) {
+        if (expanded) {
+            BackHandler { dismissPopover() }
+        }
+        RegisterInWindowGlassOverlay(
+            host = overlayHost,
+            key = popoverKey,
+            visible = expanded
+        ) { hostHaze ->
+            renderPopoverContent(hostHaze)
+        }
+    } else if (expanded) {
+        Dialog(
+            onDismissRequest = dismissPopover,
+            properties = DialogProperties(
+                dismissOnBackPress = true,
+                dismissOnClickOutside = true,
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            ApplyWindowBlurEffect(enabled = uiBlurEnabled, blurRadiusPx = 76)
+            renderPopoverContent(hazeState)
+        }
+    }
 }
 
 /**
- * Custom Frosted Glass Stepper (`− 10s +` and `− 18sp +`):
- * - Container: 36dp tall, 12dp radius, white 7% glass fill, 18dp blur, 0.5dp white 16% border, 4dp internal padding
- * - Minus & Plus: 28x28dp hitbox (8dp corner radius) with 14dp outline icon in white 85% (dims to white 30% when disabled)
- * - Press feedback: 95% scale + white 12% highlight
- * - Center readout: min width 44dp, centered, 12sp Medium white 100%, tabular numerals (`tnum`)
+ * Custom Frosted Glass Stepper (`− 10s +` and `− 18sp +`) with 48dp touch targets and tabular numerals.
  */
 @Composable
 fun CustomGlassStepper(
@@ -1257,38 +1196,34 @@ fun CustomGlassStepper(
     max: Int,
     step: Int = 1,
     modifier: Modifier = Modifier,
-    hazeState: HazeState? = null,
+    @Suppress("UNUSED_PARAMETER") hazeState: HazeState? = null,
     enabled: Boolean = true
 ) {
-    val haptic = LocalHapticFeedback.current
-
+    val isAmoled = LocalAmoledMode.current
     val canDecrease = enabled && value > min
     val canIncrease = enabled && value < max
 
     Box(
-        modifier = modifier.defaultMinSize(minHeight = 48.dp),
+        modifier = modifier.defaultMinSize(minHeight = Dimens.minTouchTarget),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .height(38.dp)
-                .settingsGlass(
-                    shape = RoundedCornerShape(SettingsTokens.RadiusControl),
-                    hazeState = hazeState,
-                    blurRadius = 18.dp
-                )
-                .padding(horizontal = 4.dp),
+                .height(Dimens.chipHeight)
+                .clip(ShapeM)
+                .background(if (isAmoled) SettingsTokens.GlassFillAmoled else SettingsTokens.GlassFillLcd, ShapeM)
+                .border(SettingsTokens.HairlineWidth, SettingsTokens.HairlineBorder, ShapeM)
+                .padding(horizontal = Dimens.spacing4),
             contentAlignment = Alignment.Center
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
             ) {
-                // Minus Button
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .size(width = Dimens.spacing40, height = Dimens.minTouchTarget)
+                        .clip(RoundedCornerShape(NetvioRadii.s))
                         .settingsPressable(
                             enabled = canDecrease,
                             scaleDown = NetvioMotionTokens.PressScaleCompact,
@@ -1305,34 +1240,28 @@ fun CustomGlassStepper(
                         imageVector = Icons.Outlined.Remove,
                         contentDescription = "Decrease",
                         tint = if (canDecrease) Color.White.copy(alpha = 0.85f) else SettingsTokens.TextWhite30,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(Dimens.iconS)
                     )
                 }
 
-                // Center Readout
                 Box(
-                    modifier = Modifier.widthIn(min = 46.dp),
+                    modifier = Modifier.widthIn(min = Dimens.spacing48),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "$value$unit",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            fontFeatureSettings = "tnum",
+                        style = AppTypography.timeLabel.copy(
                             color = if (enabled) Color.White else SettingsTokens.TextWhite40
                         ),
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
                     )
                 }
 
-                // Plus Button
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .size(width = Dimens.spacing40, height = Dimens.minTouchTarget)
+                        .clip(RoundedCornerShape(NetvioRadii.s))
                         .settingsPressable(
                             enabled = canIncrease,
                             scaleDown = NetvioMotionTokens.PressScaleCompact,
@@ -1349,7 +1278,7 @@ fun CustomGlassStepper(
                         imageVector = Icons.Outlined.Add,
                         contentDescription = "Increase",
                         tint = if (canIncrease) Color.White.copy(alpha = 0.85f) else SettingsTokens.TextWhite30,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(Dimens.iconS)
                     )
                 }
             }
@@ -1358,10 +1287,7 @@ fun CustomGlassStepper(
 }
 
 /**
- * Standard Settings Pill Button:
- * - Solid White Pill: #FFFFFF background with #0B0B0F dark 13sp Medium label
- * - Frosted Glass Pill: white 7% fill, 18dp blur, 0.5dp white 16% border with white 96% 13sp Medium label
- * - 36dp tall with 48dp minimum touch target
+ * Standard Settings Pill Button (36dp visual pill inside 48dp minimum touch target).
  */
 @Composable
 fun SettingsPillButton(
@@ -1371,15 +1297,16 @@ fun SettingsPillButton(
     isSolidWhite: Boolean = false,
     isLoading: Boolean = false,
     enabled: Boolean = true,
-    hazeState: HazeState? = null,
+    @Suppress("UNUSED_PARAMETER") hazeState: HazeState? = null,
     fillMaxWidth: Boolean = false
 ) {
     val haptic = LocalHapticFeedback.current
+    val isAmoled = LocalAmoledMode.current
 
     Box(
         modifier = modifier
             .then(if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier)
-            .defaultMinSize(minHeight = 48.dp)
+            .defaultMinSize(minHeight = Dimens.minTouchTarget)
             .settingsPressable(
                 enabled = enabled && !isLoading,
                 onClick = {
@@ -1392,36 +1319,32 @@ fun SettingsPillButton(
         Box(
             modifier = Modifier
                 .then(if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier)
-                .height(36.dp)
+                .height(Dimens.chipHeight)
                 .clip(CircleShape)
                 .then(
                     if (isSolidWhite) {
                         Modifier.background(if (enabled) Color.White else Color.White.copy(alpha = 0.5f), CircleShape)
                     } else {
-                        Modifier.settingsGlass(
-                            shape = CircleShape,
-                            hazeState = hazeState,
-                            blurRadius = 18.dp
-                        )
+                        Modifier
+                            .background(if (isAmoled) SettingsTokens.GlassFillAmoled else SettingsTokens.GlassFillLcd, CircleShape)
+                            .border(SettingsTokens.HairlineWidth, SettingsTokens.HairlineBorder, CircleShape)
                     }
                 )
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = Dimens.spacing16),
             contentAlignment = Alignment.Center
         ) {
             if (isLoading) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(Dimens.iconS),
                     color = if (isSolidWhite) SettingsTokens.TextDark else Color.White,
                     strokeWidth = 1.7.dp
                 )
             } else {
                 Text(
                     text = text,
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Medium,
+                    style = AppTypography.labelLarge.copy(
                         fontSize = 13.sp,
-                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.Medium,
                         color = when {
                             !enabled -> SettingsTokens.TextWhite40
                             isSolidWhite -> SettingsTokens.TextDark
@@ -1437,28 +1360,27 @@ fun SettingsPillButton(
 }
 
 /**
- * Bottom "Reset Defaults" Glass Pill:
- * - 42dp tall, full pill (999dp), white 7% fill, 18dp blur, 0.5dp white 16% border, 20dp horizontal padding
- * - 15dp outline reset arrow + 8dp gap + 13sp Medium white 88% label
+ * Bottom "Reset Defaults" Glass Pill (40dp visual pill inside 48dp touch target).
  */
 @Composable
 fun SettingsResetPill(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    hazeState: HazeState? = null
+    @Suppress("UNUSED_PARAMETER") hazeState: HazeState? = null
 ) {
     val haptic = LocalHapticFeedback.current
+    val isAmoled = LocalAmoledMode.current
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 26.dp, bottom = 28.dp),
+            .padding(top = Dimens.spacing24, bottom = Dimens.spacing24),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .defaultMinSize(minHeight = 48.dp)
+                .defaultMinSize(minHeight = Dimens.minTouchTarget)
                 .settingsPressable(
                     onClick = {
                         try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
@@ -1469,35 +1391,33 @@ fun SettingsResetPill(
         ) {
             Box(
                 modifier = Modifier
-                    .height(42.dp)
-                    .settingsGlass(
-                        shape = CircleShape,
-                        hazeState = hazeState,
-                        blurRadius = 18.dp
-                    )
-                    .padding(horizontal = 20.dp),
+                    .height(Dimens.spacing40)
+                    .clip(CircleShape)
+                    .background(if (isAmoled) SettingsTokens.GlassFillAmoled else SettingsTokens.GlassFillLcd, CircleShape)
+                    .border(SettingsTokens.HairlineWidth, SettingsTokens.HairlineBorder, CircleShape)
+                    .padding(horizontal = Dimens.spacing20),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Refresh,
                         contentDescription = null,
                         tint = Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(Dimens.iconS)
                     )
 
                     Text(
                         text = text,
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Medium,
+                        style = AppTypography.labelLarge.copy(
                             fontSize = 13.sp,
-                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.Medium,
                             color = SettingsTokens.TextWhite88
-                        )
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1506,35 +1426,27 @@ fun SettingsResetPill(
 }
 
 /**
- * Compact Glass Metadata Chip (e.g., "Media3", "Compose", "Multi-device", "2.0x"):
- * - 8dp corner radius, white 7% fill, 0.5dp white 16% border
- * - 5dp vertical / 10dp horizontal padding, 11sp Medium white 82%
+ * Compact Glass Metadata Chip (e.g., "Media3", "Compose", "Multi-device", "2.0x").
  */
 @Composable
 fun SettingsMetadataChip(
     text: String,
     modifier: Modifier = Modifier,
-    hazeState: HazeState? = null
+    @Suppress("UNUSED_PARAMETER") hazeState: HazeState? = null
 ) {
+    val isAmoled = LocalAmoledMode.current
+    val chipShape = RoundedCornerShape(SettingsTokens.RadiusChip)
     Box(
         modifier = modifier
-            .settingsGlass(
-                shape = RoundedCornerShape(SettingsTokens.RadiusChip),
-                hazeState = hazeState,
-                blurRadius = 18.dp
-            )
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .clip(chipShape)
+            .background(if (isAmoled) SettingsTokens.GlassFillAmoled else SettingsTokens.GlassFillLcd, chipShape)
+            .border(SettingsTokens.HairlineWidth, SettingsTokens.HairlineBorder, chipShape)
+            .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing4),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            style = TextStyle(
-                fontFamily = AppFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                color = SettingsTokens.TextWhite82
-            ),
+            style = AppTypography.labelSmall.tabularNumbers().copy(color = SettingsTokens.TextWhite82),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

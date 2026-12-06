@@ -2,7 +2,6 @@ package com.netvio.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,12 +16,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import com.netvio.ui.theme.*
 
 /**
  * Standard token-driven Segmented Control (pills in SurfaceLow track with SurfaceHigh selected indicator).
- * Replaces ad-hoc custom pill controls across Search and filter screens.
+ * Enforces 48dp minimum interactive height while preserving compact 36dp visual track.
  */
 @Composable
 fun AppSegmentedControl(
@@ -33,11 +31,12 @@ fun AppSegmentedControl(
 ) {
     Row(
         modifier = modifier
-            .height(36.dp)
+            .height(Dimens.minTouchTarget)
+            .padding(vertical = Dimens.spacing4)
             .clip(ShapeFull)
             .background(SurfaceLow)
-            .border(HairlineWidth, Outline, ShapeFull)
-            .padding(2.dp),
+            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeFull)
+            .padding(Dimens.spacing2),
         verticalAlignment = Alignment.CenterVertically
     ) {
         items.forEachIndexed { index, label ->
@@ -48,16 +47,17 @@ fun AppSegmentedControl(
                     .fillMaxHeight()
                     .clip(ShapeFull)
                     .background(if (isSelected) SurfaceHigh else Color.Transparent)
-                    .tvFocusable(shape = ShapeFull)
-                    .pressable { onItemSelected(index) }
-                    .clickable(
+                    .pressable(
                         role = Role.Tab,
+                        onClickLabel = label,
                         onClick = { onItemSelected(index) }
                     )
+                    .tvFocusable(shape = ShapeFull, focusedScale = 1.02f)
                     .semantics {
                         this.role = Role.Tab
                         this.selected = isSelected
-                    },
+                    }
+                    .padding(horizontal = Dimens.spacing8),
                 contentAlignment = Alignment.Center
             ) {
                 Text(

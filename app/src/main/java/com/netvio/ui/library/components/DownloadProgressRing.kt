@@ -1,25 +1,19 @@
 package com.netvio.ui.library.components
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import com.netvio.ui.icons.LucideIcons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,9 +26,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.netvio.download.DownloadItem
 import com.netvio.download.DownloadState
+import com.netvio.ui.icons.LucideIcons
 import com.netvio.ui.library.LibraryColors
 import com.netvio.ui.library.LibraryDimens
 import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.pressable
 
 /**
@@ -52,7 +48,7 @@ fun DownloadProgressRing(
     val progressTarget = (item.progressPercentage / 100f).coerceIn(0.02f, 1f)
     val animatedProgress by animateFloatAsState(
         targetValue = progressTarget,
-        animationSpec = if (reduceMotion) tween(0) else tween(300),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationEnter, easing = Motion.EaseOutQuint),
         label = "ringProgress"
     )
 

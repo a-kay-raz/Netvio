@@ -19,7 +19,17 @@ enum class BatchPreferredQuality(val label: String, val targetHeight: Int?) {
     BEST("Best", null),
     Q_1080P("1080p", 1080),
     Q_720P("720p", 720),
-    Q_480P("480p", 480)
+    Q_480P("480p", 480);
+
+    companion object {
+        fun fromDefaultQuality(pref: String): BatchPreferredQuality =
+            when (com.netvio.ui.player.explicitQualityPreferenceHeight(pref)) {
+                1080 -> Q_1080P
+                720 -> Q_720P
+                480 -> Q_480P
+                else -> BEST
+            }
+    }
 }
 
 data class BatchDownloadState(
@@ -192,22 +202,9 @@ internal object BatchEpisodeDownloadPlanner {
             .toSet()
     }
 
-    fun parseStreamHeight(stream: StreamItem): Int? {
-        val resolved = DownloadTokens.extractResolution(
-            stream.quality,
-            listOfNotNull(stream.name, stream.title).joinToString(" ")
-        ) ?: return null
-        val lower = resolved.lowercase(Locale.US)
-        return when {
-            lower.contains("2160") || lower.contains("4k") -> 2160
-            lower.contains("1440") -> 1440
-            lower.contains("1080") -> 1080
-            lower.contains("720") -> 720
-            lower.contains("480") -> 480
-            lower.contains("360") -> 360
-            else -> Regex("""(\d{3,4})p""").find(lower)?.groupValues?.get(1)?.toIntOrNull()
-        }
-    }
+    fun parseStreamHeight(stream: StreamItem): Int? =
+        com.netvio.ui.player.streamHeightFromMetadata(stream.quality, stream.name, stream.title)
+            .takeIf { it > 0 }
 
     fun providerKey(stream: StreamItem): String? =
         stream.addonId.takeIf { it.isNotBlank() }

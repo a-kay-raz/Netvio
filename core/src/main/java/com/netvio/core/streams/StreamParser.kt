@@ -109,18 +109,20 @@ object StreamParser {
             }
 
             val rawType = obj.string("type")
+            val rawStreamType = obj.string("streamType") ?: obj.string("stream_type")
             val rawFormat = obj.string("format")
             val targetForExt = "${filename.orEmpty()} ${cleanUrl.orEmpty()}".lowercase()
 
             val (inferredStreamType, inferredContainer) = when {
                 effectiveInfoHash != null || url?.startsWith("magnet:", ignoreCase = true) == true || crMagnetUri != null ||
-                        rawType?.equals("torrent", ignoreCase = true) == true || rawType?.equals("p2p", ignoreCase = true) == true -> {
+                        rawType?.equals("torrent", ignoreCase = true) == true || rawType?.equals("p2p", ignoreCase = true) == true ||
+                        rawStreamType?.equals("torrent", ignoreCase = true) == true || rawStreamType?.equals("p2p", ignoreCase = true) == true -> {
                     Pair("torrent", StreamContainer.P2P)
                 }
-                else -> detectContainer(cleanUrl, filename, rawType, rawFormat)
+                else -> detectContainer(cleanUrl, filename, rawStreamType ?: rawType, rawFormat)
             }
 
-            // Quality parsing from name, title, description with DS4K and HDR fix
+            // Quality parsing from name, title, description with 4KHDHub / DS4K and HDR fix
             val combinedLabel = "${nameStr.orEmpty()} ${titleStr.orEmpty()} ${descStr.orEmpty()}"
             val quality = run {
                 val lower = combinedLabel.lowercase()
@@ -132,7 +134,7 @@ object StreamParser {
                     lower.contains("480p") || lower.contains("576p") || lower.contains("360p") || Regex("""\bsd\b""", RegexOption.IGNORE_CASE).containsMatchIn(combinedLabel) -> "480p SD"
                     else -> {
                         val stripped = combinedLabel
-                            .replace(Regex("""(?i)\b(?:ds4k|4k\s*remaster(?:ed)?|hdr10\+?|hdr|hdrip|hdts|hdtv)\b"""), " ")
+                            .replace(Regex("""(?i)\b(?:4khdhub|ds4k|4k\s*remaster(?:ed)?|hdr10\+?|hdr|hdrip|hdts|hdtv|hdtc|hdcam)\b"""), " ")
                         when {
                             Regex("""(?i)\b(?:4k|uhd|2160)\b""").containsMatchIn(stripped) -> "4K 2160p"
                             Regex("""(?i)\b(?:1080)\b""").containsMatchIn(stripped) -> "1080p FHD"
@@ -180,6 +182,16 @@ object StreamParser {
             }
 
             val parsedAudioLangs = AudioLanguageDiscovery.parseAudioLanguagesFromMetadata(combinedLabel, originalLanguage)
+            val cleanServer = obj.string("server") ?: obj.string("serverName")
+            val cleanSubServer = obj.string("subServer") ?: obj.string("sub_server") ?: obj.string("subserver")
+            val cleanIsAdaptive = obj.boolean("isAdaptive") ?: obj.boolean("is_adaptive") ?: obj.boolean("adaptive")
+            val cleanHdrType = obj.string("hdrType") ?: obj.string("hdr_type") ?: obj.string("hdr")
+            val cleanCodec = obj.string("codec") ?: obj.string("videoCodec") ?: obj.string("video_codec")
+            val cleanAudioFormat = obj.string("audioFormat") ?: obj.string("audio_format") ?: obj.string("audio")
+            val cleanSourceType = obj.string("sourceType") ?: obj.string("source_type") ?: obj.string("releaseType")
+            val cleanTags = (obj["tags"] as? JsonArray)?.mapNotNull {
+                (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { s -> s.isNotBlank() }
+            }?.distinct() ?: emptyList()
 
             StreamItem(
                 name = nameStr ?: titleStr ?: addonName,
@@ -196,7 +208,7 @@ object StreamParser {
                 sourceName = addonName,
                 addonName = addonName,
                 addonId = addonId,
-                streamType = inferredStreamType,
+                streamType = rawStreamType ?: inferredStreamType,
                 headers = combinedHeaders,
                 responseHeaders = responseHeaders,
                 externalSubtitles = parsedSubtitles,
@@ -206,7 +218,15 @@ object StreamParser {
                 container = inferredContainer,
                 trackers = combinedTrackers,
                 subtitles = parsedSubtitles,
-                isLive = isLive
+                isLive = isLive,
+                server = cleanServer,
+                subServer = cleanSubServer,
+                isAdaptive = cleanIsAdaptive,
+                hdrType = cleanHdrType,
+                codec = cleanCodec,
+                audioFormat = cleanAudioFormat,
+                sourceType = cleanSourceType,
+                tags = cleanTags
             )
         }
     }

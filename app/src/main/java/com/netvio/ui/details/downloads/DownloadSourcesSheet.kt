@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -63,18 +64,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import com.netvio.data.preferences.GlassStyle
 import com.netvio.ui.theme.ApplyWindowBlurEffect
 import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.EuthopiarLiquidGlassTokens
 import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalGlassStyle
 import com.netvio.ui.theme.LocalUiBlurEnabled
+import com.netvio.ui.theme.isLowEndHardware
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import com.netvio.core.debrid.DebridManager
-import com.netvio.core.debrid.DebridProviderType
 import com.netvio.core.model.EpisodeItem
 import com.netvio.core.model.MediaDetail
 import com.netvio.core.model.MediaType
@@ -83,10 +86,11 @@ import com.netvio.core.streams.StreamsEmptyStateReason
 import com.netvio.core.streams.StreamsRepository
 import com.netvio.core.streams.sortedForGroupedDisplay
 import com.netvio.data.preferences.PreferencesRepository
-import com.netvio.download.DownloadEngine
 import com.netvio.download.DownloadRepository
 import com.netvio.download.StoragePreflightResult
 import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.tabularNumbers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -204,7 +208,7 @@ fun DownloadSourcesSheet(
         if (detail.type == MediaType.TV_SERIES || detail.type == MediaType.ANIME) {
             val ep = effectiveEpisode
             if (ep != null) {
-                "${detail.title} · S${ep.seasonNumber ?: 1}E${ep.episodeNumber ?: 1}"
+                "${detail.title} — S${ep.seasonNumber ?: 1}E${ep.episodeNumber ?: 1}"
             } else {
                 detail.title
             }
@@ -312,12 +316,20 @@ fun DownloadSourcesSheet(
         DownloadTokens.parseRuntimeMinutes(effectiveEpisode?.duration ?: detail.duration)
     }
 
+    val dlContext = LocalContext.current
     val isAmoled = LocalAmoledMode.current
     val uiBlurEnabled = LocalUiBlurEnabled.current
-    val sheetContainerColor = NetvioGlassTokens.sheetWindowFill(
-        isAmoled = isAmoled,
-        blurEnabled = uiBlurEnabled
-    )
+    val isLiquidGlass = LocalGlassStyle.current == com.netvio.data.preferences.GlassStyle.LIQUID
+    val effectiveBlur = uiBlurEnabled && !dlContext.isLowEndHardware()
+    val sheetContainerColor = if (isLiquidGlass && effectiveBlur) {
+        if (isAmoled) EuthopiarLiquidGlassTokens.GlazeAmoled.copy(alpha = 0.56f)
+        else EuthopiarLiquidGlassTokens.GlazeDark.copy(alpha = 0.48f)
+    } else {
+        NetvioGlassTokens.sheetWindowFill(
+            isAmoled = isAmoled,
+            blurEnabled = effectiveBlur
+        )
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -328,7 +340,8 @@ fun DownloadSourcesSheet(
             topEnd = DownloadTokens.sheetCornerRadius
         ),
         containerColor = sheetContainerColor,
-        scrimColor = DownloadTokens.scrimColor,
+        tonalElevation = 0.dp,
+        scrimColor = if (isLiquidGlass) Color.Black.copy(alpha = 0.44f) else DownloadTokens.scrimColor,
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -455,9 +468,15 @@ fun EditorialDownloadContent(
         }
     }
 
-    // Rank best match and remaining rows
-    val ranked = remember(filteredStreams) {
-        DownloadTokens.rankAndPartitionStreams(filteredStreams)
+    // Rank best match (honoring explicit Default Stream Quality when available) and remaining rows
+    val sheetContext = LocalContext.current
+    val defaultQuality by remember { PreferencesRepository.getInstance(sheetContext) }
+        .defaultQuality.collectAsState(initial = "Auto")
+    val ranked = remember(filteredStreams, defaultQuality) {
+        DownloadTokens.rankAndPartitionStreams(
+            streams = filteredStreams,
+            preferredHeight = com.netvio.ui.player.explicitQualityPreferenceHeight(defaultQuality)
+        )
     }
     val heroStream = ranked.hero
     val remainingStreams = ranked.remaining
@@ -516,14 +535,14 @@ fun EditorialDownloadContent(
             )
             .windowInsetsPadding(WindowInsets.navigationBars)
     ) {
-        // Pinned Header: Line 1 (title · common resolution), Line 2 ("Downloads" 30sp Medium)
+        // Pinned Header: Line 1 (title + resolution), Line 2 ("Downloads" 30sp Medium)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer { alpha = headerAlpha.value }
         ) {
             val line1 = if (!commonResolution.isNullOrBlank()) {
-                "$title · $commonResolution"
+                "$title ($commonResolution)"
             } else {
                 title
             }
@@ -535,12 +554,12 @@ fun EditorialDownloadContent(
                     fontWeight = FontWeight.Normal,
                     fontSize = 12.sp,
                     color = DownloadTokens.textMuted
-                ),
+                ).tabularNumbers(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing8))
 
             Text(
                 text = "Downloads",
@@ -548,11 +567,12 @@ fun EditorialDownloadContent(
                     fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 30.sp,
-                    lineHeight = 30.sp,
+                    lineHeight = 32.sp,
                     letterSpacing = (-0.04).em,
-                    fontFeatureSettings = "tnum",
                     color = DownloadTokens.textPrimary
-                ),
+                ).tabularNumbers(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() }
             )
         }
@@ -592,23 +612,28 @@ fun EditorialDownloadContent(
                             ),
                             textAlign = TextAlign.Center
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "Retry",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 14.sp,
-                                color = DownloadTokens.textPrimary
-                            ),
+                        Spacer(modifier = Modifier.height(Dimens.spacing8))
+                        Box(
                             modifier = Modifier
+                                .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
                                     onClick = onRetry
                                 )
-                                .padding(8.dp)
-                        )
+                                .padding(horizontal = Dimens.spacing12),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Retry",
+                                style = TextStyle(
+                                    fontFamily = AppFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 14.sp,
+                                    color = DownloadTokens.textPrimary
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -648,40 +673,70 @@ fun EditorialDownloadContent(
                     } else {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = Dimens.spacing16)
                         ) {
                             Text(
                                 text = when (selectedTab) {
-                                    DownloadTab.P2P -> "No P2P sources available"
+                                    DownloadTab.P2P -> "No P2P torrent sources available"
                                     DownloadTab.DIRECT -> "No direct sources available"
                                     DownloadTab.ALL -> "No sources for this filter"
                                 },
                                 style = TextStyle(
                                     fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.Normal,
+                                    fontWeight = FontWeight.Medium,
                                     fontSize = 14.sp,
                                     color = DownloadTokens.textMuted
                                 ),
                                 textAlign = TextAlign.Center
                             )
-                            if (selectedTab != DownloadTab.ALL && allStreams.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(10.dp))
+                            if (selectedTab == DownloadTab.P2P) {
+                                Spacer(modifier = Modifier.height(Dimens.spacing8))
                                 Text(
-                                    text = "View all sources",
+                                    text = "P2P downloads directly from BitTorrent peers and requires a torrent addon (e.g. Torrentio) with active seeds or a Debrid account. Use Direct for instant CDN downloads.",
                                     style = TextStyle(
                                         fontFamily = AppFontFamily,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 13.sp,
-                                        color = DownloadTokens.textPrimary
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = 12.sp,
+                                        color = DownloadTokens.textMuted.copy(alpha = 0.85f)
                                     ),
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                            if (selectedTab != DownloadTab.ALL && allStreams.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(Dimens.spacing8))
+                                val hasDirectStreams = allStreams.any { !it.isTorrentStream }
+                                Box(
                                     modifier = Modifier
+                                        .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
                                         .clickable(
                                             interactionSource = remember { MutableInteractionSource() },
                                             indication = null,
-                                            onClick = { selectedTab = DownloadTab.ALL }
+                                            onClick = {
+                                                selectedTab = if (selectedTab == DownloadTab.P2P && hasDirectStreams) {
+                                                    DownloadTab.DIRECT
+                                                } else {
+                                                    DownloadTab.ALL
+                                                }
+                                            }
                                         )
-                                        .padding(6.dp)
-                                )
+                                        .padding(horizontal = Dimens.spacing12),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (selectedTab == DownloadTab.P2P && hasDirectStreams) {
+                                            "Switch to Direct"
+                                        } else {
+                                            "View all sources"
+                                        },
+                                        style = TextStyle(
+                                            fontFamily = AppFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 13.sp,
+                                            color = DownloadTokens.textPrimary
+                                        )
+                                    )
+                                }
                             }
                         }
                     }

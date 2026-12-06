@@ -1,8 +1,7 @@
 package com.netvio.ui.components
 
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.runtime.getValue
@@ -11,24 +10,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.netvio.ui.theme.EuthopiarMotionTokens
+import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.ShapeS
 import com.netvio.ui.theme.TextPrimary
 
 /**
  * Flagship TV focus modifier providing:
- * - Proper modifier ordering: zIndex, onFocusChanged, optional D-pad click, focusable, scale, and focus styling
+ * - Proper modifier ordering: zIndex, onFocusChanged, optional D-pad click, focusable, GPU graphicsLayer scale, and focus ring
  * - Spring-animated scale with zIndex elevation so scaled cards never clip under siblings
- * - Soft shadow glow and crisp 2dp white focus ring when focused
+ * - Respects LocalReduceMotion
+ * - Crisp 2dp focus ring when focused (zero glow shadow slop)
  * - Full D-pad Center / Enter click event forwarding
  */
 fun Modifier.tvFocusable(
@@ -39,13 +40,11 @@ fun Modifier.tvFocusable(
     focusedBorderColor: Color = TextPrimary
 ): Modifier = composed {
     var isFocused by remember { mutableStateOf(false) }
+    val reduceMotion = LocalReduceMotion.current
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) focusedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
+        targetValue = if (isFocused && !reduceMotion) focusedScale else 1f,
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringSnappy,
         label = "tvFocusScale"
     )
 
@@ -65,17 +64,13 @@ fun Modifier.tvFocusable(
             } else Modifier
         )
         .focusable(enabled = enabled)
-        .scale(scale)
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
         .then(
             if (isFocused) {
-                Modifier
-                    .shadow(
-                        elevation = 8.dp,
-                        shape = shape,
-                        spotColor = Color.White.copy(alpha = 0.35f),
-                        ambientColor = Color.White.copy(alpha = 0.20f)
-                    )
-                    .border(2.dp, focusedBorderColor, shape)
+                Modifier.border(2.dp, focusedBorderColor, shape)
             } else {
                 Modifier
             }

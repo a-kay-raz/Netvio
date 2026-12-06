@@ -291,4 +291,192 @@ object LucideIcons {
             "M14,3.5H20.5V10M20.5,3.5L11,13"
         )
     }
+
+    val Close: ImageVector by lazy {
+        strokedIcon(
+            "Close",
+            "M18,6L6,18",
+            "M6,6L18,18"
+        )
+    }
+
+    val Plus: ImageVector by lazy {
+        strokedIcon(
+            "Plus",
+            "M12,5V19",
+            "M5,12H19"
+        )
+    }
+
+    val Check: ImageVector by lazy {
+        strokedIcon(
+            "Check",
+            "M20,6L9,17L4,12"
+        )
+    }
+
+    val ChevronDown: ImageVector by lazy {
+        strokedIcon(
+            "ChevronDown",
+            "M6,9L12,15L18,9"
+        )
+    }
+
+    val ChevronRight: ImageVector by lazy {
+        strokedIcon(
+            "ChevronRight",
+            "M9,18L15,12L9,6"
+        )
+    }
+
+    val ArrowBack: ImageVector by lazy {
+        strokedIcon(
+            "ArrowBack",
+            "M19,12H5",
+            "M12,19L5,12L12,5"
+        )
+    }
+
+    val ArrowForward: ImageVector by lazy {
+        strokedIcon(
+            "ArrowForward",
+            "M5,12H19",
+            "M12,5L19,12L12,19"
+        )
+    }
+
+    val Info: ImageVector by lazy {
+        strokedIcon(
+            "Info",
+            "M12,2A10,10 0 1 1 12,22A10,10 0 1 1 12,2Z",
+            "M12,16V12",
+            "M12,8H12.01"
+        )
+    }
+
+    val Share: ImageVector by lazy {
+        strokedIcon(
+            "Share",
+            "M18,2A3,3 0 1 1 18,8A3,3 0 1 1 18,2Z",
+            "M6,9A3,3 0 1 1 6,15A3,3 0 1 1 6,9Z",
+            "M18,16A3,3 0 1 1 18,22A3,3 0 1 1 18,16Z",
+            "M8.59,13.51L15.42,17.49",
+            "M15.41,6.51L8.59,10.49"
+        )
+    }
+
+    val Search: ImageVector by lazy {
+        strokedIcon(
+            "Search",
+            "M11,3A8,8 0 1 1 11,19A8,8 0 1 1 11,3Z",
+            "M21,21L16.65,16.65"
+        )
+    }
+
+    val Download: ImageVector by lazy {
+        strokedIcon(
+            "Download",
+            "M21,15V19A2,2 0 0 1 19,21H5A2,2 0 0 1 3,19V15",
+            "M7,10L12,15L17,10",
+            "M12,15V3"
+        )
+    }
+
+    val Clock: ImageVector by lazy {
+        strokedIcon(
+            "Clock",
+            "M12,2A10,10 0 1 1 12,22A10,10 0 1 1 12,2Z",
+            "M12,6V12L16,14"
+        )
+    }
+
+    val Wifi: ImageVector by lazy {
+        strokedIcon(
+            "Wifi",
+            "M12,20H12.01",
+            "M2,8.82A15,15 0 0 1 22,8.82",
+            "M5,12.86A10,10 0 0 1 19,12.86",
+            "M8.5,16.43A5,5 0 0 1 15.5,16.43"
+        )
+    }
+
+    val WifiOff: ImageVector by lazy {
+        strokedIcon(
+            "WifiOff",
+            "M12,20H12.01",
+            "M8.5,16.43A5,5 0 0 1 15.5,16.43",
+            "M5,12.86A10,10 0 0 1 10.17,10.17",
+            "M19,12.86A10,10 0 0 0 16.99,11.34",
+            "M2,8.82A15,15 0 0 1 6.18,6.18",
+            "M22,8.82A15,15 0 0 0 10.71,5.06",
+            "M2,2L22,22"
+        )
+    }
+
+    val AlertCircle: ImageVector by lazy {
+        strokedIcon(
+            "AlertCircle",
+            "M12,2A10,10 0 1 1 12,22A10,10 0 1 1 12,2Z",
+            "M12,8V12",
+            "M12,16H12.01"
+        )
+    }
+
+    val Film: ImageVector by lazy {
+        strokedIcon(
+            "Film",
+            "M5,3H19A2,2 0 0 1 21,5V19A2,2 0 0 1 19,21H5A2,2 0 0 1 3,19V5A2,2 0 0 1 5,3Z",
+            "M7,3V21",
+            "M17,3V21",
+            "M3,12H21",
+            "M3,7.5H7",
+            "M3,16.5H7",
+            "M17,7.5H21",
+            "M17,16.5H21"
+        )
+    }
+
+    val Tv: ImageVector by lazy {
+        strokedIcon(
+            "Tv",
+            "M4,7H20A2,2 0 0 1 22,9V18A2,2 0 0 1 20,20H4A2,2 0 0 1 2,18V9A2,2 0 0 1 4,7Z",
+            "M17,2L12,7L7,2"
+        )
+    }
+
+    val EyeOff: ImageVector by lazy {
+        strokedIcon(
+            "EyeOff",
+            "M17.94,17.94A10.07,10.07 0 0 1 12,20C5,20 1,12 1,12A18.45,18.45 0 0 1 6.06,6.06",
+            "M9.9,4.24A9.12,9.12 0 0 1 12,4C19,4 23,12 23,12A18.5,18.5 0 0 1 20.84,15.19",
+            "M14.12,14.12A3,3 0 1 1 9.88,9.88",
+            "M1,1L23,23"
+        )
+    }
+
+    val Clipboard: ImageVector by lazy {
+        strokedIcon(
+            "Clipboard",
+            "M16,4H18A2,2 0 0 1 20,6V20A2,2 0 0 1 18,22H6A2,2 0 0 1 4,20V6A2,2 0 0 1 6,4H8",
+            "M9,2H15A1,1 0 0 1 16,3V5A1,1 0 0 1 15,6H9A1,1 0 0 1 8,5V3A1,1 0 0 1 9,2Z"
+        )
+    }
+
+    val ListPlus: ImageVector by lazy {
+        strokedIcon(
+            "ListPlus",
+            "M11,12H3",
+            "M16,6H3",
+            "M16,18H3",
+            "M18,9V15",
+            "M21,12H15"
+        )
+    }
+
+    val StarFilled: ImageVector by lazy {
+        filledIcon(
+            "StarFilled",
+            "M12,2L15.09,8.26L22,9.27L17,14.14L18.18,21.02L12,17.77L5.82,21.02L7,14.14L2,9.27L8.91,8.26L12,2Z"
+        )
+    }
 }

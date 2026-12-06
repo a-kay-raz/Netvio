@@ -20,14 +20,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlaylistAdd
@@ -58,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -65,21 +65,24 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.netvio.ui.components.AppAsyncImage
 import com.netvio.ui.theme.Accent
 import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.ShapeFull
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.euthopiarGlassCard
 import com.netvio.ui.theme.pressable
 import kotlinx.coroutines.delay
-import kotlin.math.roundToInt
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.rememberCoroutineScope
@@ -101,28 +104,34 @@ fun ReactionListSheet(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val reduceMotion = LocalReduceMotion.current
+    val isAmoled = LocalAmoledMode.current
+    val sheetBg = if (isAmoled) NetvioColors.GlassFallbackAmoled else LongPressSheetBackground
     val openAnim = remember { Animatable(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var isDismissing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        openAnim.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(
-                durationMillis = 280,
-                easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+        if (reduceMotion) {
+            openAnim.snapTo(1f)
+        } else {
+            openAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = NetvioMotionTokens.SpringSheet
             )
-        )
+        }
     }
 
     val dismissWithAnim: () -> Unit = {
         if (!isDismissing) {
             isDismissing = true
             coroutineScope.launch {
-                openAnim.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-                )
+                if (!reduceMotion) {
+                    openAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = Motion.DurationSheetExit, easing = Motion.DrawerCurve)
+                    )
+                }
                 onDismiss()
             }
         }
@@ -162,7 +171,9 @@ fun ReactionListSheet(
                 .widthIn(max = Dimens.maxSheetWidth)
                 .fillMaxWidth()
                 .heightIn(max = maxHeight)
-                .offset { IntOffset(0, totalOffsetY.roundToInt()) }
+                .graphicsLayer {
+                    translationY = totalOffsetY
+                }
                 .onGloballyPositioned { coordinates ->
                     sheetHeightPx = coordinates.size.height.toFloat()
                 }
@@ -191,9 +202,12 @@ fun ReactionListSheet(
                         }
                     }
                 )
-                .clip(LongPressSheetShape)
-                .then(LongPressSheetBorder)
-                .background(LongPressSheetBackground)
+                .euthopiarGlassCard(
+                    shape = LongPressSheetShape,
+                    hazeState = LocalLongPressHazeState.current,
+                    isAmoled = isAmoled,
+                    useSpecularBrush = true
+                )
         ) {
             Column(
                 modifier = Modifier
@@ -297,8 +311,8 @@ fun ReactionListSheet(
                 // 3. Confirmation text banner (1.5 seconds)
                 AnimatedVisibility(
                     visible = confirmationMessage != null,
-                    enter = fadeIn(),
-                    exit = fadeOut()
+                    enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(Motion.DurationFast)),
+                    exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationExit))
                 ) {
                     Text(
                         text = confirmationMessage ?: "",
@@ -397,29 +411,47 @@ private fun ReactionPill(
     val bg = if (isSelected) Accent else LongPressSoftButtonFill
     val tint = if (isSelected) getOnAccentColor(Accent) else Color.White
 
-    Row(
+    Box(
         modifier = modifier
-            .height(40.dp)
-            .clip(ShapeFull)
-            .background(bg)
-            .pressable(onClick = onClick)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
+            .heightIn(min = Dimens.minTouchTarget)
+            .pressable(onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = tint
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(40.dp)
+                .then(
+                    if (isSelected) {
+                        Modifier.clip(ShapeFull).background(bg)
+                    } else {
+                        Modifier.frostedGlassSurface(
+                            shape = ShapeFull,
+                            hazeState = null,
+                            fallbackColor = LongPressSoftButtonFill
+                        )
+                    }
+                )
+                .padding(horizontal = Dimens.spacing12),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(Dimens.spacing8))
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = tint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -448,12 +480,14 @@ private fun ReactionListActionRow(
             tint = iconTint,
             modifier = Modifier.size(24.dp)
         )
-        Spacer(modifier = Modifier.width(16.dp))
+        Spacer(modifier = Modifier.width(Dimens.spacing16))
         Text(
             text = label,
             fontSize = 15.sp,
             fontWeight = FontWeight.Normal,
-            color = LongPressPrimaryText
+            color = LongPressPrimaryText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

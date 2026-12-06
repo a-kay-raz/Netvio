@@ -43,54 +43,63 @@ import androidx.compose.ui.unit.sp
 import com.netvio.core.streams.StreamItem
 import com.netvio.ui.theme.Accent
 import com.netvio.ui.theme.Background
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.EuthopiarRadii
 import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.TextPrimary
+import com.netvio.ui.theme.TextSecondary
+import com.netvio.ui.theme.TextTertiary
 import java.util.Locale
 
 /**
- * Editorial design tokens and pure domain helpers for the redesigned Download Sources Sheet.
+ * Editorial design tokens and pure domain helpers for the Download Sources Sheet.
+ * Visual tokens delegate to centralized `ui/theme/` primitives.
  */
 object DownloadTokens {
     // Colors
-    val sheetBackground: Color = Background // #0B0B0F
-    val heroSurface: Color = Color(0xFFFFFFFF)
-    val onHero: Color = Color(0xFF0B0B0F)
-    val textPrimary: Color = TextPrimary // #FFFFFF
-    val textSecondary: Color = Color(0xFF9A9BA8)
-    val textMuted: Color = Color(0xFF6B6C78)
-    val accentCrimson: Color = Accent // #E50914
-    val hairline: Color = Color.White.copy(alpha = 0.10f)
-    val pressedSurface: Color = Color.White.copy(alpha = 0.06f)
-    val heroPressed: Color = Color(0xFF1B1C28)
-    val scrimColor: Color = Color.Black.copy(alpha = 0.60f)
-    val dragHandleColor: Color = Color.White.copy(alpha = 0.20f)
+    val sheetBackground: Color = Background
+    val heroSurface: Color = TextPrimary
+    val onHero: Color = NetvioColors.TextDark
+    val textPrimary: Color = TextPrimary
+    val textSecondary: Color = TextSecondary
+    val textMuted: Color = TextTertiary
+    val accentCrimson: Color = Accent
+    val hairline: Color = NetvioColors.HairlineDivider
+    val pressedSurface: Color = NetvioColors.SurfaceSubtle
+    val heroPressed: Color = NetvioColors.SurfaceHigh
+    val scrimColor: Color = Color.Black.copy(alpha = NetvioGlassTokens.ScrimAlpha)
+    val dragHandleColor: Color = Color.White.copy(alpha = 0.28f)
 
-    // Dimensions
-    val hairlineHeight = 0.5.dp
-    val sheetCornerRadius = 28.dp
-    val dragHandleWidth = 36.dp
-    val dragHandleHeight = 4.dp
-    val contentPaddingHorizontal = 18.dp
-    val contentPaddingTop = 22.dp
-    val contentPaddingBottom = 18.dp
+    // Dimensions (aligned to 4dp/8dp grid & EuthopiarRadii)
+    val hairlineHeight = Dimens.HairlineWidth
+    val sheetCornerRadius = EuthopiarRadii.sheet
+    val dragHandleWidth = Dimens.dragHandleWidth
+    val dragHandleHeight = Dimens.dragHandleHeight
+    val contentPaddingHorizontal = Dimens.spacing20
+    val contentPaddingTop = Dimens.spacing20
+    val contentPaddingBottom = Dimens.spacing16
     const val sheetMaxHeightRatio = 0.85f
 
-    val heroCornerRadius = 22.dp
-    val heroPaddingHorizontal = 20.dp
-    val heroPaddingVertical = 18.dp
-    val heroGapBottom = 2.dp
+    val heroCornerRadius = EuthopiarRadii.l
+    val heroPaddingHorizontal = Dimens.spacing20
+    val heroPaddingVertical = Dimens.spacing16
+    val heroGapBottom = Dimens.spacing4
 
-    val pillHeight = 48.dp
+    val pillHeight = Dimens.buttonHeight
     val pillCornerRadius = 999.dp
 
-    val rowMinHeight = 64.dp
-    val rowPaddingVertical = 15.dp
+    val rowMinHeight = Dimens.spacing64
+    val rowPaddingVertical = Dimens.spacing16
 
-    val tabSpacing = 18.dp
-    val tabPaddingBottom = 6.dp
-    val tabGapAbove = 16.dp
-    val tabGapBelow = 14.dp
-    val tabUnderlineHeight = 1.5.dp
+    val tabSpacing = Dimens.spacing20
+    val tabPaddingBottom = Dimens.spacing8
+    val tabGapAbove = Dimens.spacing16
+    val tabGapBelow = Dimens.spacing12
+    val tabUnderlineHeight = Dimens.StrokeWidthEmphasized
 
     // Durations & Tuning Constants
     const val DIRECT_SOURCE_SEED_THRESHOLD = 100
@@ -99,15 +108,15 @@ object DownloadTokens {
     const val DISMISS_DELAY_MS = 140L
     const val SHIMMER_DURATION_MS = 1200
     const val COUNT_UP_DURATION_MS = 240
-    const val ENTRANCE_HEADER_FADE_MS = 250
+    const val ENTRANCE_HEADER_FADE_MS = Motion.DurationEnter
     const val ENTRANCE_TABS_DELAY_MS = 40
     const val ENTRANCE_HERO_DELAY_MS = 80
     const val ENTRANCE_ROW_STAGGER_MS = 20
-    const val ENTRANCE_ROW_MAX_STAGGER_INDEX = 7
-    const val ENTRANCE_ROW_DURATION_MS = 320
-    const val TAB_TEXT_COLOR_DURATION_MS = 150
-    const val TAB_CHANGE_OUT_DURATION_MS = 120
-    const val TAB_CHANGE_IN_DURATION_MS = 180
+    const val ENTRANCE_ROW_MAX_STAGGER_INDEX = Motion.MaxStaggerIndex
+    const val ENTRANCE_ROW_DURATION_MS = Motion.DurationEnter
+    const val TAB_TEXT_COLOR_DURATION_MS = Motion.DurationExit
+    const val TAB_CHANGE_OUT_DURATION_MS = Motion.DurationMicro
+    const val TAB_CHANGE_IN_DURATION_MS = Motion.DurationPopoverEnter
 
     /**
      * Seed health tiers:
@@ -127,44 +136,62 @@ object DownloadTokens {
     }
 
     /**
-     * Best-match ranking rule:
-     * - Among torrent sources, pick the highest seed count.
-     * - If there are no torrents, use the first direct source.
-     * - Sort remaining rows by seeds descending, and slot direct sources after any
-     *   torrent with 100 or more seeds and before the rest.
+     * Ranks and partitions streams for editorial presentation:
+     * - If [preferredHeight] is set and matching streams exist, pick the Hero from that pool
+     *   while still preferring healthy sources (torrent >= [directSeedThreshold] seeds, else direct CDN).
+     * - Without [preferredHeight] ("Auto"), pick highest-seeded torrent if >= [directSeedThreshold],
+     *   otherwise prefer the first Direct CDN source ahead of low-seed torrents.
+     * - Sort remaining rows: torrents >= [directSeedThreshold] seeds -> direct sources -> low-seed torrents.
      */
     fun rankAndPartitionStreams(
         streams: List<StreamItem>,
-        directSeedThreshold: Int = DIRECT_SOURCE_SEED_THRESHOLD
+        directSeedThreshold: Int = DIRECT_SOURCE_SEED_THRESHOLD,
+        preferredHeight: Int? = null
     ): RankedStreams {
         if (streams.isEmpty()) {
             return RankedStreams(hero = null, remaining = emptyList())
         }
 
-        val torrents = streams.filter { it.isTorrentStream }
-        val directs = streams.filter { !it.isTorrentStream }
+        val matchingPreferred = preferredHeight
+            ?.let { target -> streams.filter { streamHeight(it) == target } }
+            ?.takeIf { it.isNotEmpty() }
 
-        val hero: StreamItem
-        val remainingPool: List<StreamItem>
+        val hero = pickHealthyHeroFromPool(
+            pool = matchingPreferred ?: streams,
+            directSeedThreshold = directSeedThreshold
+        )
 
-        if (torrents.isNotEmpty()) {
-            val heroCandidate = torrents.maxByOrNull { it.seeders ?: 0 } ?: torrents.first()
-            val heroIndex = torrents.indexOfFirst { it === heroCandidate }.takeIf { it >= 0 } ?: 0
-            hero = torrents[heroIndex]
-            val remainingTorrents = torrents.filterIndexed { index, _ -> index != heroIndex }
-            val (highSeedTorrents, lowerSeedTorrents) = remainingTorrents.partition {
-                (it.seeders ?: 0) >= directSeedThreshold
-            }
-            val sortedHigh = highSeedTorrents.sortedByDescending { it.seeders ?: 0 }
-            val sortedLow = lowerSeedTorrents.sortedByDescending { it.seeders ?: 0 }
-            remainingPool = sortedHigh + directs + sortedLow
-        } else {
-            hero = directs.first()
-            remainingPool = directs.drop(1)
-        }
+        val remainingStreams = streams.filter { it !== hero }
+        val (highSeedTorrents, lowerSeedTorrents) = remainingStreams
+            .filter { it.isTorrentStream }
+            .partition { (it.seeders ?: 0) >= directSeedThreshold }
+        val remainingDirects = remainingStreams.filter { !it.isTorrentStream }
+
+        val remainingPool =
+            highSeedTorrents.sortedByDescending { it.seeders ?: 0 } +
+                remainingDirects +
+                lowerSeedTorrents.sortedByDescending { it.seeders ?: 0 }
 
         return RankedStreams(hero = hero, remaining = remainingPool)
     }
+
+    private fun pickHealthyHeroFromPool(
+        pool: List<StreamItem>,
+        directSeedThreshold: Int
+    ): StreamItem {
+        val poolTorrents = pool.filter { it.isTorrentStream }
+        val poolDirects = pool.filter { !it.isTorrentStream }
+        val poolHasHealthyTorrent = poolTorrents.any { (it.seeders ?: 0) >= directSeedThreshold }
+        return if (poolTorrents.isNotEmpty() && (poolHasHealthyTorrent || poolDirects.isEmpty())) {
+            poolTorrents.maxByOrNull { it.seeders ?: 0 } ?: poolTorrents.first()
+        } else {
+            poolDirects.firstOrNull() ?: pool.first()
+        }
+    }
+
+    /** Vertical resolution height for [stream] (0 when unknown). */
+    fun streamHeight(stream: StreamItem): Int =
+        com.netvio.ui.player.streamHeightFromMetadata(stream.quality, stream.name, stream.title)
 
     /**
      * Playback best match for the Choose Stream (long-press Play) sheet only.
@@ -242,18 +269,117 @@ object DownloadTokens {
      * Extracts resolution from quality or stream title/name (e.g., "4K 2160p", "1080p", "720p", "480p").
      */
     fun extractResolution(quality: String?, fallbackName: String? = null): String? {
-        val target = quality?.takeIf { it.isNotBlank() } ?: fallbackName ?: return null
+        quality?.takeIf { it.isNotBlank() }?.let { extractResolutionFromSingle(it) }?.let { return it }
+        fallbackName?.takeIf { it.isNotBlank() }?.let { extractResolutionFromSingle(it) }?.let { return it }
+        return quality?.trim()?.takeIf { Regex("""\b\d{3,4}[pP]\b""").containsMatchIn(it) }
+    }
+
+    private fun extractResolutionFromSingle(target: String): String? {
         val upper = target.uppercase(Locale.US)
+        when {
+            Regex("""\b2160P?\b""").containsMatchIn(upper) -> return "4K 2160p"
+            Regex("""\b1440P?\b""").containsMatchIn(upper) -> return "1440p"
+            Regex("""\b1080P?\b""").containsMatchIn(upper) -> return "1080p"
+            Regex("""\b720P?\b""").containsMatchIn(upper) -> return "720p"
+            Regex("""\b480P?\b""").containsMatchIn(upper) -> return "480p"
+            Regex("""\b360P?\b""").containsMatchIn(upper) -> return "360p"
+        }
+        val stripped = upper.replace(Regex("""\b(?:4KHDHUB|DS4K|HDRIP|HDTS|HDTV|HDTC|HDCAM)\b"""), " ")
         return when {
-            upper.contains("4K") || upper.contains("2160") || upper.contains("UHD") -> "4K 2160p"
-            upper.contains("1440P") || upper.contains("1440") || upper.contains("2K") -> "1440p"
-            upper.contains("1080P") || upper.contains("1080") || upper.contains("FHD") -> "1080p"
-            upper.contains("720P") || upper.contains("720") || Regex("""\bHD\b""").containsMatchIn(upper) -> "720p"
-            upper.contains("480P") || upper.contains("480") || Regex("""\bSD\b""").containsMatchIn(upper) -> "480p"
-            upper.contains("360P") || upper.contains("360") -> "360p"
-            quality != null && Regex("""\b\d{3,4}[pP]\b""").containsMatchIn(quality) -> quality.trim()
+            Regex("""\b(?:4K|UHD)\b""").containsMatchIn(stripped) || stripped.contains("4KHDR") -> "4K 2160p"
+            Regex("""\b2K\b""").containsMatchIn(stripped) -> "1440p"
+            Regex("""\bFHD\b""").containsMatchIn(stripped) -> "1080p"
+            Regex("""\bHD\b""").containsMatchIn(stripped) -> "720p"
+            Regex("""\bSD\b""").containsMatchIn(stripped) -> "480p"
             else -> null
         }
+    }
+
+    /**
+     * Resolves a concise Server › Subserver hierarchy title for download source rows and hero cards.
+     */
+    fun formatStreamHierarchyLabel(stream: StreamItem): String {
+        val fallback = stream.name?.takeIf { it.isNotBlank() }
+            ?: stream.sourceName?.takeIf { it.isNotBlank() }
+            ?: stream.addonName
+        return com.netvio.ui.components.formatServerHierarchyTitle(
+            primaryServer = stream.server,
+            subServer = stream.subServer,
+            fallbackName = fallback
+        )
+    }
+
+    /**
+     * Builds concise, non-cluttered metadata pill labels for a StreamItem.
+     */
+    fun buildStreamMetadataPills(
+        stream: StreamItem,
+        includeResolution: Boolean = true
+    ): List<String> {
+        val pills = mutableListOf<String>()
+        if (includeResolution) {
+            extractResolution(stream.quality, stream.name ?: stream.title)?.let { pills.add(it) }
+        }
+        val streamTypePill = when {
+            stream.isTorrentStream || stream.container == com.netvio.core.model.StreamContainer.P2P -> null
+            stream.container == com.netvio.core.model.StreamContainer.HLS ||
+                stream.streamType?.equals("hls", ignoreCase = true) == true ||
+                stream.streamType?.equals("m3u8", ignoreCase = true) == true -> {
+                if (stream.isAdaptive == true) "Adaptive HLS" else "HLS"
+            }
+            stream.container == com.netvio.core.model.StreamContainer.DASH ||
+                stream.streamType?.equals("dash", ignoreCase = true) == true -> "DASH"
+            stream.container == com.netvio.core.model.StreamContainer.MKV ||
+                stream.streamType?.equals("mkv", ignoreCase = true) == true -> "Direct MKV"
+            stream.container == com.netvio.core.model.StreamContainer.MP4 ||
+                stream.streamType?.equals("mp4", ignoreCase = true) == true -> "Direct MP4"
+            stream.container == com.netvio.core.model.StreamContainer.WEBM -> "Direct WebM"
+            stream.container == com.netvio.core.model.StreamContainer.TS -> "MPEG-TS"
+            else -> stream.streamType?.trim()?.takeIf {
+                it.isNotBlank() &&
+                    !it.equals("auto", ignoreCase = true) &&
+                    !it.equals("direct", ignoreCase = true)
+            }
+        }
+        streamTypePill?.let { pills.add(it) }
+
+        val normalizedLangs = stream.audioLanguages.mapNotNull { raw ->
+            val clean = raw.trim().lowercase(Locale.US)
+            when {
+                clean.isBlank() || clean == "und" -> null
+                clean == "multi" || clean.contains("multi") -> "MULTI"
+                clean == "dual" || clean.contains("dual") -> "MULTI"
+                clean.startsWith("en") -> "ENG"
+                clean.startsWith("hi") -> "HIN"
+                clean.startsWith("ja") || clean.startsWith("jp") -> "JPN"
+                clean.startsWith("ko") -> "KOR"
+                clean.startsWith("es") -> "SPA"
+                clean.startsWith("fr") -> "FRE"
+                clean.startsWith("de") -> "GER"
+                clean.startsWith("ta") -> "TAM"
+                clean.startsWith("te") -> "TEL"
+                clean.length <= 3 -> clean.uppercase(Locale.US)
+                else -> clean.take(3).uppercase(Locale.US)
+            }
+        }.distinct()
+        val langBadge = when {
+            "MULTI" in normalizedLangs || normalizedLangs.size >= 3 -> "[MULTI]"
+            normalizedLangs.size == 2 -> "[${normalizedLangs.joinToString("/")}]"
+            normalizedLangs.size == 1 -> "[${normalizedLangs.first()}]"
+            else -> null
+        }
+        langBadge?.let { pills.add(it) }
+
+        stream.sourceType?.takeIf { it.isNotBlank() }?.let { pills.add(it.trim()) }
+        stream.hdrType?.takeIf { it.isNotBlank() }?.let { pills.add(it.trim()) }
+        stream.codec?.takeIf { it.isNotBlank() }?.let { pills.add(it.trim()) }
+        stream.audioFormat?.takeIf { it.isNotBlank() }?.let { pills.add(it.trim()) }
+        stream.tags.mapNotNull { it.trim().takeIf(String::isNotBlank) }.take(2).forEach { tag ->
+            if (pills.none { it.equals(tag, ignoreCase = true) }) {
+                pills.add(tag)
+            }
+        }
+        return pills.distinctBy { it.uppercase(Locale.US) }.take(6)
     }
 
     /**
@@ -444,19 +570,13 @@ fun Modifier.editorialPress(
 
     val scale by animateFloatAsState(
         targetValue = if (isPressed && enabled && !isReduceMotion) pressedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.6f,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = if (isReduceMotion) snap() else NetvioMotionTokens.SpringPress,
         label = "editorialPressScale"
     )
 
     val backgroundColor by animateColorAsState(
         targetValue = if (isPressed && enabled && !isReduceMotion) pressedColor else normalColor,
-        animationSpec = spring(
-            dampingRatio = 0.6f,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = if (isReduceMotion) snap() else tween(Motion.DurationMicro, easing = Motion.EaseOutQuint),
         label = "editorialPressBg"
     )
 

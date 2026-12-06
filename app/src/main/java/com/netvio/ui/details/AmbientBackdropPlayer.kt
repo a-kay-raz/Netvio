@@ -8,6 +8,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -133,17 +134,18 @@ private fun AmbientBackdropPlayerSurface(
             }
     }
 
+    val reduceMotion = com.netvio.ui.theme.LocalReduceMotion.current
     var letterboxZoom by remember(exoPlayer) { mutableFloatStateOf(1f) }
     val letterboxZoomState = animateFloatAsState(
         targetValue = letterboxZoom,
-        animationSpec = tween(durationMillis = 400),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 360),
         label = "ambientLetterboxZoom",
     )
 
     // Smooth Fade-In without Layout Shift: 0f until first frame renders AND canPlay == true
     val playerAlpha by animateFloatAsState(
         targetValue = if (hasRenderedFirstFrame && canPlay) 1f else 0f,
-        animationSpec = tween(durationMillis = 600),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 500),
         label = "ambientPlayerAlpha",
     )
 

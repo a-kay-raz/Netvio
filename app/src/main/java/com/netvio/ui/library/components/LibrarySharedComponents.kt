@@ -1,42 +1,26 @@
 package com.netvio.ui.library.components
 
-import android.os.Build
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -59,22 +43,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,73 +67,61 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.netvio.ui.components.AnchoredInWindowGlassPopup
+import com.netvio.ui.components.HeaderGlassActionButton
 import com.netvio.ui.library.LibraryColors
 import com.netvio.ui.library.LibraryDimens
-import com.netvio.ui.library.LibraryTypography
 import com.netvio.ui.theme.AppFontFamily
-import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.NetvioRadii
+import com.netvio.ui.theme.LiquidBackdropController
+import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalReduceMotion
-import com.netvio.ui.theme.LocalUiBlurEnabled
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeM
+import com.netvio.ui.theme.netvioGlassCard
+import com.netvio.ui.theme.liquidBackdropSource
+import com.netvio.ui.theme.liquidButtonIconMotion
+import com.netvio.ui.theme.pressable
+import com.netvio.ui.theme.rememberGpuToggleProgress
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 
 /**
- * Standard glass surface modifier for Library matching Global Design Language.
- * - Fill: white at about 7%
- * - Blur: 18dp blur behind surface
- * - Border: 0.5dp hairline, white at 16%
- * - Low-end fallback: solid opaque fill Color(0xFF14151F).copy(alpha = 0.94f)
+ * Standard glass surface modifier for Library delegating to centralized [netvioGlassCard].
+ * Automatically respects [LocalUiBlurEnabled], [LocalAmoledMode], API >= 31 gate, and low-end RAM fallback.
  */
 fun Modifier.libraryGlassSurface(
     shape: Shape = RoundedCornerShape(LibraryDimens.controlRadius),
     hazeState: HazeState? = null,
     isActive: Boolean = false,
     alphaFill: Float = 0.07f
-): Modifier = composed {
-    val uiBlurEnabled = LocalUiBlurEnabled.current
-    this
-        .clip(shape)
-        .then(
-            if (uiBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                Modifier.hazeEffect(state = hazeState) {
-                    blurRadius = NetvioGlassTokens.BlurRadius
-                    tints = listOf(HazeTint(Color.White.copy(alpha = alphaFill)))
-                    fallbackTint = HazeTint(LibraryColors.GlassFallback)
-                }
-            } else {
-                Modifier.background(LibraryColors.GlassFallback, shape)
-            }
-        )
-        .border(
-            width = NetvioGlassTokens.HairlineWidth,
-            color = if (isActive) LibraryColors.GlassBorderActive else NetvioGlassTokens.HairlineBorder,
-            shape = shape
-        )
-}
+): Modifier = netvioGlassCard(
+    shape = shape,
+    hazeState = hazeState,
+    borderWidth = NetvioGlassTokens.HairlineWidth,
+    borderColor = if (isActive) NetvioColors.HairlineBorderActive else NetvioGlassTokens.HairlineBorder
+)
 
 /**
- * 0.5px hairline divider in white 14% opacity.
+ * 0.5dp hairline divider using canonical [NetvioColors.HairlineDivider].
  */
 @Composable
 fun LibraryHairlineDivider(
     modifier: Modifier = Modifier
 ) {
     HorizontalDivider(
-        thickness = LibraryDimens.hairline,
-        color = NetvioGlassTokens.HairlineDivider,
+        thickness = NetvioGlassTokens.HairlineWidth,
+        color = NetvioColors.HairlineDivider,
         modifier = modifier
     )
 }
 
 /**
- * Thin 2px progress bar:
- * - 2px tall, fully rounded.
- * - Track: white 14%.
- * - Fill: white 85%.
- * - Smooth transition when value changes.
+ * Thin 2dp GPU-scaled progress bar (zero measure/layout relayout on progress ticks).
  */
 @Composable
 fun LibraryProgressBar(
@@ -160,7 +131,7 @@ fun LibraryProgressBar(
     val reduceMotion = LocalReduceMotion.current
     val animatedProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = if (reduceMotion) tween(0) else tween(300, easing = FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationEnter, easing = Motion.EaseOutQuint),
         label = "libraryProgressBar"
     )
 
@@ -173,8 +144,11 @@ fun LibraryProgressBar(
         if (animatedProgress > 0f) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(animatedProgress)
-                    .height(LibraryDimens.progressBarHeight)
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = animatedProgress
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                    }
                     .clip(CircleShape)
                     .background(LibraryColors.ProgressFill)
             )
@@ -183,44 +157,21 @@ fun LibraryProgressBar(
 }
 
 /**
- * Ambient Haze Background with 1 to 2 soft color haze blobs drifting extremely slowly.
- * Varied subtle hues per tab:
- * 0: Teal & Indigo (Downloads)
- * 1: Indigo & Rose (Saved)
- * 2: Violet & Indigo (Playlists)
+ * Static ambient radial wash with smooth color crossfade on tab switches (zero idle frame loops).
+ * Disabled in AMOLED mode for pure black contrast.
  */
 @Composable
 fun LibraryAmbientHazeBackground(
     tabIndex: Int,
     hazeState: HazeState,
     modifier: Modifier = Modifier,
+    liquidController: LiquidBackdropController? = null,
+    captureLiquid: Boolean = false,
     content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val infiniteTransition = rememberInfiniteTransition(label = "libraryAmbientHaze")
-
-    val drift1 = infiniteTransition.animateFloat(
-        initialValue = -10f,
-        targetValue = 12f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(22000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "drift1"
-    )
-
-    val drift2 = infiniteTransition.animateFloat(
-        initialValue = 8f,
-        targetValue = -10f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(25000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "drift2"
-    )
-
     val isAmoled = LocalAmoledMode.current
-    val baseBg = if (isAmoled) Color.Black else LibraryColors.Background
+    val baseBg = if (isAmoled) NetvioColors.AmoledBackground else NetvioColors.Background
 
     val (rawTopColor, rawBottomColor) = when (tabIndex) {
         0 -> LibraryColors.HazeTeal to LibraryColors.HazeIndigo
@@ -229,65 +180,59 @@ fun LibraryAmbientHazeBackground(
     }
     val topBlobColor by animateColorAsState(
         targetValue = rawTopColor,
-        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 350, easing = FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationEnter, easing = Motion.EaseOutQuint),
         label = "topBlobColor"
     )
     val bottomBlobColor by animateColorAsState(
         targetValue = rawBottomColor,
-        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 350, easing = FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationEnter, easing = Motion.EaseOutQuint),
         label = "bottomBlobColor"
     )
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .liquidBackdropSource(controller = liquidController, active = captureLiquid)
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(baseBg)
                 .hazeSource(state = hazeState)
-            .drawBehind {
-                if (!isAmoled) {
-                    val effectiveDrift1 = if (reduceMotion) 0f else drift1.value
-                    val effectiveDrift2 = if (reduceMotion) 0f else drift2.value
-                    val maxDim = maxOf(size.width, size.height)
+                .background(baseBg)
+                .drawBehind {
+                    if (!isAmoled) {
+                        val maxDim = maxOf(size.width, size.height)
 
-                    // Top corner haze atmospheric wash (no circular boundaries)
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            0.00f to topBlobColor.copy(alpha = 0.22f),
-                            0.25f to topBlobColor.copy(alpha = 0.13f),
-                            0.50f to topBlobColor.copy(alpha = 0.05f),
-                            0.75f to topBlobColor.copy(alpha = 0.01f),
-                            1.00f to Color.Transparent,
-                            center = Offset(size.width * 0.95f + effectiveDrift1, size.height * 0.10f + effectiveDrift2),
-                            radius = maxDim * 1.15f
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                0.00f to topBlobColor.copy(alpha = 0.14f),
+                                0.35f to topBlobColor.copy(alpha = 0.07f),
+                                0.70f to topBlobColor.copy(alpha = 0.02f),
+                                1.00f to Color.Transparent,
+                                center = Offset(size.width * 0.92f, size.height * 0.10f),
+                                radius = maxDim * 1.1f
+                            )
                         )
-                    )
 
-                    // Lower side haze atmospheric wash (no circular boundaries)
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            0.00f to bottomBlobColor.copy(alpha = 0.18f),
-                            0.25f to bottomBlobColor.copy(alpha = 0.10f),
-                            0.50f to bottomBlobColor.copy(alpha = 0.04f),
-                            0.75f to bottomBlobColor.copy(alpha = 0.01f),
-                            1.00f to Color.Transparent,
-                            center = Offset(size.width * 0.05f + effectiveDrift2, size.height * 0.85f + effectiveDrift1),
-                            radius = maxDim * 1.05f
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                0.00f to bottomBlobColor.copy(alpha = 0.12f),
+                                0.35f to bottomBlobColor.copy(alpha = 0.06f),
+                                0.70f to bottomBlobColor.copy(alpha = 0.02f),
+                                1.00f to Color.Transparent,
+                                center = Offset(size.width * 0.08f, size.height * 0.86f),
+                                radius = maxDim * 1.0f
+                            )
                         )
-                    )
+                    }
                 }
-            }
-    ) {
+        )
         content()
-    }
     }
 }
 
 /**
- * Glass toggle switch for "Offline only":
- * - 34 x 20 px, fully rounded.
- * - Off: knob on left in white 50%, track white 7%.
- * - On: knob on right in solid white, track fill white 18%, brighter border.
+ * Glass toggle switch for "Offline only" using GPU `graphicsLayer { translationX }`.
  */
 @Composable
 fun LibraryGlassToggle(
@@ -297,29 +242,28 @@ fun LibraryGlassToggle(
     enabled: Boolean = true
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val knobOffset by animateDpAsState(
-        targetValue = if (checked) 16.dp else 2.dp,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.7f, stiffness = 500f),
-        label = "toggleKnob"
-    )
+    val density = LocalDensity.current
+    val toggleProgress by rememberGpuToggleProgress(checked)
+    val startPx = with(density) { 2.dp.toPx() }
+    val endPx = with(density) { 16.dp.toPx() }
 
     val trackAlpha by animateFloatAsState(
         targetValue = if (checked) 0.18f else 0.07f,
-        animationSpec = if (reduceMotion) tween(0) else tween(180),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationExit, easing = Motion.EaseOutQuint),
         label = "trackAlpha"
     )
 
     val borderAlpha by animateFloatAsState(
         targetValue = if (checked) 0.32f else 0.16f,
-        animationSpec = if (reduceMotion) tween(0) else tween(180),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationExit, easing = Motion.EaseOutQuint),
         label = "borderAlpha"
     )
 
-    val knobColor = if (checked) Color.White else Color.White.copy(alpha = 0.50f)
+    val knobColor = if (checked) Color.White else NetvioColors.TextWhite54
 
     Box(
         modifier = modifier
-            .size(width = 48.dp, height = 48.dp) // 48dp craft floor touch target
+            .size(Dimens.minTouchTarget)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -336,13 +280,15 @@ fun LibraryGlassToggle(
                 .size(width = LibraryDimens.toggleWidth, height = LibraryDimens.toggleHeight)
                 .clip(CircleShape)
                 .background(Color.White.copy(alpha = trackAlpha))
-                .border(LibraryDimens.hairline, Color.White.copy(alpha = borderAlpha), CircleShape)
-                .padding(vertical = 2.dp),
+                .border(NetvioGlassTokens.HairlineWidth, Color.White.copy(alpha = borderAlpha), CircleShape)
+                .padding(vertical = Dimens.spacing2),
             contentAlignment = Alignment.CenterStart
         ) {
             Box(
                 modifier = Modifier
-                    .offset(x = knobOffset)
+                    .graphicsLayer {
+                        translationX = startPx + (endPx - startPx) * toggleProgress
+                    }
                     .size(LibraryDimens.toggleKnobSize)
                     .clip(CircleShape)
                     .background(knobColor)
@@ -352,8 +298,8 @@ fun LibraryGlassToggle(
 }
 
 /**
- * Rounded glass dropdown (32 px tall visually, 48 px tap target, 12 px radius)
- * with anchored popover separated by hairlines and check mark icon.
+ * Rounded glass dropdown (32dp visual height inside 48dp accessible touch box)
+ * with origin-aware GPU popover reveal and 48dp option rows.
  */
 @Composable
 fun LibraryGlassDropdown(
@@ -369,32 +315,33 @@ fun LibraryGlassDropdown(
     val reduceMotion = LocalReduceMotion.current
     val chevronAngle by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = if (reduceMotion) tween(0) else tween(180, easing = FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint),
         label = "chevronAngle"
     )
 
+    var triggerBounds by remember { mutableStateOf<Rect?>(null) }
+
     Box(
         modifier = modifier
-            .height(48.dp), // 48dp minimum accessible touch target
+            .height(Dimens.minTouchTarget)
+            .onGloballyPositioned { triggerBounds = it.boundsInRoot() },
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
                 .height(LibraryDimens.dropdownHeight)
+                .pressable(
+                    scaleDown = NetvioMotionTokens.PressScaleLarge,
+                    role = Role.DropdownList,
+                    onClickLabel = "Sort by, currently $selectedLabel",
+                    onClick = onToggleExpand
+                )
                 .libraryGlassSurface(
                     shape = RoundedCornerShape(LibraryDimens.dropdownRadius),
                     hazeState = hazeState,
                     isActive = isExpanded
                 )
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    role = Role.DropdownList,
-                    onClickLabel = "Sort by, currently $selectedLabel"
-                ) {
-                    onToggleExpand()
-                }
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = Dimens.spacing12),
             contentAlignment = Alignment.Center
         ) {
             Row(
@@ -416,10 +363,10 @@ fun LibraryGlassDropdown(
                 Icon(
                     imageVector = Icons.Outlined.KeyboardArrowDown,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.70f),
+                    tint = NetvioColors.TextWhite72,
                     modifier = Modifier
-                        .size(15.dp)
-                        .rotate(chevronAngle)
+                        .size(Dimens.iconS)
+                        .graphicsLayer { rotationZ = chevronAngle }
                 )
             }
         }
@@ -427,20 +374,20 @@ fun LibraryGlassDropdown(
         var isPopupRendered by remember { mutableStateOf(false) }
         val popupAnim = remember { Animatable(0f) }
 
-        LaunchedEffect(isExpanded) {
+        LaunchedEffect(isExpanded, reduceMotion) {
             if (isExpanded) {
                 isPopupRendered = true
                 if (reduceMotion) {
                     popupAnim.snapTo(1f)
                 } else {
-                    popupAnim.animateTo(1f, tween(180, easing = FastOutSlowInEasing))
+                    popupAnim.animateTo(1f, NetvioMotionTokens.SpringDialogScale)
                 }
             } else if (isPopupRendered) {
                 if (reduceMotion) {
                     popupAnim.snapTo(0f)
                     isPopupRendered = false
                 } else {
-                    popupAnim.animateTo(0f, tween(140, easing = FastOutSlowInEasing))
+                    popupAnim.animateTo(0f, tween(Motion.DurationPopoverExit, easing = Motion.EaseOutQuint))
                     isPopupRendered = false
                 }
             }
@@ -448,53 +395,39 @@ fun LibraryGlassDropdown(
 
         if (isPopupRendered) {
             val density = LocalDensity.current
-            val popoverScale = 0.95f + (0.05f * popupAnim.value)
-            val popoverAlpha = popupAnim.value
-            val popoverOffsetY = (1f - popupAnim.value) * (-6f) * density.density
+            val t = popupAnim.value.coerceIn(0f, 1.15f)
+            val popoverScale = if (reduceMotion) 1f else NetvioMotionTokens.PopoverInitialScale + (1f - NetvioMotionTokens.PopoverInitialScale) * t
+            val popoverAlpha = popupAnim.value.coerceIn(0f, 1f)
+            val popoverOffsetY = if (reduceMotion) 0f else (1f - popupAnim.value) * with(density) { (-6).dp.toPx() }
 
-            Popup(
+            AnchoredInWindowGlassPopup(
+                overlayKey = "library_sort_dropdown",
+                visible = true,
+                triggerBoundsInRoot = triggerBounds,
                 alignment = Alignment.TopStart,
-                offset = IntOffset(0, with(density) { 44.dp.roundToPx() }),
-                onDismissRequest = onDismiss,
-                properties = PopupProperties(focusable = true)
-            ) {
-
+                verticalOffsetPx = with(density) { Dimens.spacing48.roundToPx() },
+                onDismissRequest = onDismiss
+            ) { inWindowHaze ->
                 val isAmoled = LocalAmoledMode.current
-                val popoverShape = RoundedCornerShape(14.dp)
-                val glassFill = if (isAmoled) Color.Black.copy(alpha = 0.85f) else Color(0xFF0F101B).copy(alpha = 0.70f)
-                val borderBrush = Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.35f),
-                        Color.White.copy(alpha = 0.08f)
-                    )
-                )
+                val popoverShape = ShapeM
 
                 Box(
                     modifier = Modifier
-                        .widthIn(min = 160.dp, max = 220.dp)
+                        .widthIn(min = 168.dp, max = 240.dp)
                         .graphicsLayer {
                             scaleX = popoverScale
                             scaleY = popoverScale
                             alpha = popoverAlpha
                             translationY = popoverOffsetY
-                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                            transformOrigin = TransformOrigin(0f, 0f)
                         }
-                        .clip(popoverShape)
-                        .background(glassFill)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.08f),
-                                    Color.Transparent
-                                )
-                            )
+                        .netvioGlassCard(
+                            shape = popoverShape,
+                            hazeState = inWindowHaze ?: hazeState,
+                            isAmoled = isAmoled,
+                            useSpecularBrush = true
                         )
-                        .border(
-                            width = LibraryDimens.hairline,
-                            brush = borderBrush,
-                            shape = popoverShape
-                        )
-                        .padding(vertical = 4.dp)
+                        .padding(vertical = Dimens.spacing4)
                 ) {
                     Column(
                         modifier = Modifier
@@ -506,12 +439,16 @@ fun LibraryGlassDropdown(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(44.dp)
-                                    .clickable {
-                                        onSelect(option)
-                                        onDismiss()
-                                    }
-                                    .padding(horizontal = 14.dp),
+                                    .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                    .pressable(
+                                        scaleDown = 0.98f,
+                                        role = Role.Button,
+                                        onClick = {
+                                            onSelect(option)
+                                            onDismiss()
+                                        }
+                                    )
+                                    .padding(horizontal = Dimens.spacing16),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -521,23 +458,27 @@ fun LibraryGlassDropdown(
                                         fontFamily = AppFontFamily,
                                         fontWeight = if (isChosen) FontWeight.Medium else FontWeight.Normal,
                                         fontSize = 13.sp,
-                                        color = if (isChosen) Color.White else LibraryColors.TextMuted55
-                                    )
+                                        color = if (isChosen) Color.White else NetvioColors.TextWhite54
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
 
                                 if (isChosen) {
+                                    Spacer(modifier = Modifier.width(Dimens.spacing8))
                                     Icon(
                                         imageVector = Icons.Outlined.Check,
                                         contentDescription = "Selected",
                                         tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(Dimens.iconS)
                                     )
                                 }
                             }
 
                             if (index < options.lastIndex) {
                                 LibraryHairlineDivider(
-                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                    modifier = Modifier.padding(horizontal = Dimens.spacing12)
                                 )
                             }
                         }
@@ -549,7 +490,7 @@ fun LibraryGlassDropdown(
 }
 
 /**
- * Small glass pill (about 12px radius, 7px by 14px padding) used for "Select" / "Done" action.
+ * Glass pill with 48dp minimum touch target wrapper and GPU spring press.
  */
 @Composable
 fun LibraryGlassPill(
@@ -560,70 +501,63 @@ fun LibraryGlassPill(
     isPrimary: Boolean = false,
     hazeState: HazeState? = null
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val reduceMotion = LocalReduceMotion.current
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && !reduceMotion) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
-        label = "pillScale"
-    )
-
     Box(
         modifier = modifier
-            .sizeIn(minHeight = 44.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .then(
-                if (isPrimary) {
-                    Modifier
-                        .clip(CircleShape)
-                        .background(Color.White)
-                } else {
-                    Modifier.libraryGlassSurface(
-                        shape = RoundedCornerShape(12.dp),
-                        hazeState = hazeState
-                    )
-                }
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
+            .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
+            .pressable(
+                scaleDown = NetvioMotionTokens.PressScaleLarge,
                 role = Role.Button,
                 onClick = onClick
-            )
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            ),
         contentAlignment = Alignment.Center
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Box(
+            modifier = Modifier
+                .then(
+                    if (isPrimary) {
+                        Modifier
+                            .clip(CircleShape)
+                            .background(Color.White)
+                    } else {
+                        Modifier.libraryGlassSurface(
+                            shape = ShapeM,
+                            hazeState = hazeState
+                        )
+                    }
+                )
+                .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing8),
+            contentAlignment = Alignment.Center
         ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (isPrimary) Color(0xFF0B0B0F) else Color.White,
-                    modifier = Modifier.size(16.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+            ) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (isPrimary) NetvioColors.TextDark else Color.White,
+                        modifier = Modifier.size(Dimens.iconS)
+                    )
+                }
+                Text(
+                    text = text,
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = if (isPrimary) FontWeight.Medium else FontWeight.Normal,
+                        fontSize = 13.sp,
+                        color = if (isPrimary) NetvioColors.TextDark else Color.White
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                text = text,
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = if (isPrimary) FontWeight.Medium else FontWeight.Normal,
-                    fontSize = 12.5.sp,
-                    color = if (isPrimary) Color(0xFF0B0B0F) else Color.White
-                )
-            )
         }
     }
 }
 
 /**
- * Glass rounded square icon tile (36x36 or 40x40 or 48x48) with outline icon inside.
+ * Glass rounded square icon tile with outline icon inside.
  */
 @Composable
 fun LibraryGlassIconTile(
@@ -631,8 +565,8 @@ fun LibraryGlassIconTile(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     size: Dp = 36.dp,
-    radius: Dp = 12.dp,
-    iconSize: Dp = 18.dp,
+    radius: Dp = NetvioRadii.m,
+    iconSize: Dp = Dimens.iconM,
     hazeState: HazeState? = null
 ) {
     Box(
@@ -647,114 +581,77 @@ fun LibraryGlassIconTile(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = Color.White.copy(alpha = 0.85f),
+            tint = NetvioColors.TextWhite82,
             modifier = Modifier.size(iconSize)
         )
     }
 }
 
 /**
- * Glass square back button (40 by 40 px, 14 px radius, arrow-left icon).
+ * Header circle back button matching Home Header tokens.
  */
 @Composable
 fun LibraryGlassBackButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    hazeState: HazeState? = null
+    hazeState: HazeState? = null,
+    floatingOverArtwork: Boolean = false
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
     val reduceMotion = LocalReduceMotion.current
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && !reduceMotion) 0.95f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
-        label = "backBtnScale"
-    )
-
-    Box(
-        modifier = modifier
-            .size(48.dp) // 48dp minimum accessible touch target
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClickLabel = "Go back",
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
+    HeaderGlassActionButton(
+        onClickLabel = "Go back",
+        onClick = onClick,
+        modifier = modifier,
+        floatingOverArtwork = floatingOverArtwork,
+        hazeState = hazeState,
+        reduceMotion = reduceMotion
+    ) { pressProgress ->
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+            contentDescription = "Back",
+            tint = Color.White,
             modifier = Modifier
-                .size(40.dp)
-                .libraryGlassSurface(
-                    shape = RoundedCornerShape(14.dp),
-                    hazeState = hazeState
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+                .size(Dimens.iconM)
+                .liquidButtonIconMotion(
+                    pressProgress = pressProgress,
+                    nudgeX = (-2).dp,
+                    scaleBoost = 0.16f,
+                    reduceMotion = reduceMotion
+                )
+        )
     }
 }
 
 /**
- * Glass square overflow button (40 by 40 px, 14 px radius, more-vert icon).
+ * Header circle overflow button matching Home Header tokens.
  */
 @Composable
 fun LibraryGlassOverflowButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    hazeState: HazeState? = null
+    hazeState: HazeState? = null,
+    floatingOverArtwork: Boolean = false
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
     val reduceMotion = LocalReduceMotion.current
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && !reduceMotion) 0.95f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
-        label = "overflowBtnScale"
-    )
-
-    Box(
-        modifier = modifier
-            .size(48.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClickLabel = "More options",
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
+    HeaderGlassActionButton(
+        onClickLabel = "More options",
+        onClick = onClick,
+        modifier = modifier,
+        floatingOverArtwork = floatingOverArtwork,
+        hazeState = hazeState,
+        reduceMotion = reduceMotion
+    ) { pressProgress ->
+        Icon(
+            imageVector = Icons.Outlined.MoreVert,
+            contentDescription = "More options",
+            tint = Color.White,
             modifier = Modifier
-                .size(40.dp)
-                .libraryGlassSurface(
-                    shape = RoundedCornerShape(14.dp),
-                    hazeState = hazeState
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.MoreVert,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+                .size(Dimens.iconM)
+                .liquidButtonIconMotion(
+                    pressProgress = pressProgress,
+                    scaleBoost = 0.16f,
+                    reduceMotion = reduceMotion
+                )
+        )
     }
 }

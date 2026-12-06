@@ -54,6 +54,7 @@ class NetvioApp : Application(), SingletonImageLoader.Factory {
         com.netvio.core.p2p.P2pStreamingEngine.initialize(this)
         com.netvio.core.p2p.P2pSettingsRepository.initialize(this)
         com.netvio.core.browser.HeadlessWebResolver.getInstance(this)
+        com.netvio.data.tv.TvCompanionManager.getInstance(this)
 
         // Feed the saved Catalog Manager preferences into the home catalog
         // pipeline so Home reflects the user's row order, visibility and names.

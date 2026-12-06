@@ -3,7 +3,6 @@ package com.netvio.ui.details.downloads
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,9 +13,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,28 +23,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
-import com.netvio.ui.theme.AppFontFamily
-import kotlin.math.roundToInt
+import com.netvio.ui.theme.AppTypography
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.Motion
 
 /**
  * Editorial text-only tabs row:
- * - Tabs: "All", "P2P", "Direct" (13sp Medium).
- * - Underline animates x-offset and width with spring(0.75f, 500f).
- * - Text color animates over 150ms.
+ * - Tabs: "All", "P2P", "Direct" (13sp Medium), minimum 48dp touch height.
+ * - Underline animates x-offset and width purely in GPU draw phase (`drawBehind`).
  * - 0.5dp hairline under full tab row, 1.5dp white underline on top.
- * - Tab row is hidden entirely if tabs.size <= 1.
  */
 @Composable
 fun DownloadTabs(
@@ -56,7 +54,6 @@ fun DownloadTabs(
     modifier: Modifier = Modifier
 ) {
     val reduceMotion = isReduceMotion()
-    val density = LocalDensity.current
 
     var tabBounds by remember { mutableStateOf(mapOf<DownloadTab, Pair<Float, Float>>()) }
 
@@ -64,13 +61,13 @@ fun DownloadTabs(
 
     val animatedIndicatorOffset by animateFloatAsState(
         targetValue = currentBounds.first,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.75f, stiffness = 500f),
+        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringSnappy,
         label = "tabIndicatorOffset"
     )
 
     val animatedIndicatorWidth by animateFloatAsState(
         targetValue = currentBounds.second,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.75f, stiffness = 500f),
+        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringSnappy,
         label = "tabIndicatorWidth"
     )
 
@@ -88,19 +85,16 @@ fun DownloadTabs(
                 val isSelected = tab == selectedTab
                 val textColor by animateColorAsState(
                     targetValue = if (isSelected) DownloadTokens.textPrimary else DownloadTokens.textMuted,
-                    animationSpec = if (reduceMotion) snap() else tween(DownloadTokens.TAB_TEXT_COLOR_DURATION_MS),
+                    animationSpec = if (reduceMotion) snap() else tween(
+                        durationMillis = DownloadTokens.TAB_TEXT_COLOR_DURATION_MS,
+                        easing = Motion.EaseOutQuint
+                    ),
                     label = "tabTextColor_${tab.name}"
                 )
 
-                Text(
-                    text = tab.title,
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 13.sp,
-                        color = textColor
-                    ),
+                Box(
                     modifier = Modifier
+                        .heightIn(min = Dimens.minTouchTarget)
                         .onGloballyPositioned { coordinates ->
                             val parent = coordinates.parentLayoutCoordinates
                             if (parent != null) {
@@ -121,8 +115,20 @@ fun DownloadTabs(
                             this.role = Role.Tab
                             this.selected = isSelected
                         }
-                        .padding(bottom = DownloadTokens.tabPaddingBottom)
-                )
+                        .padding(bottom = DownloadTokens.tabPaddingBottom),
+                    contentAlignment = Alignment.BottomStart
+                ) {
+                    Text(
+                        text = tab.title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = AppTypography.bodySmall.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = textColor
+                        )
+                    )
+                }
             }
         }
 
@@ -130,28 +136,20 @@ fun DownloadTabs(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(DownloadTokens.tabUnderlineHeight)
-        ) {
-            // Full-width hairline divider
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(DownloadTokens.hairlineHeight)
-                    .align(Alignment.BottomStart)
-                    .background(DownloadTokens.hairline)
-            )
-
-            // Animated active underline indicator
-            if (animatedIndicatorWidth > 0f) {
-                val widthDp = with(density) { animatedIndicatorWidth.toDp() }
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(x = animatedIndicatorOffset.roundToInt(), y = 0) }
-                        .width(widthDp)
-                        .height(DownloadTokens.tabUnderlineHeight)
-                        .align(Alignment.BottomStart)
-                        .background(Color.White)
-                )
-            }
-        }
+                .drawBehind {
+                    drawRect(
+                        color = DownloadTokens.hairline,
+                        topLeft = Offset(0f, size.height - DownloadTokens.hairlineHeight.toPx()),
+                        size = Size(size.width, DownloadTokens.hairlineHeight.toPx())
+                    )
+                    if (animatedIndicatorWidth > 0f) {
+                        drawRect(
+                            color = Color.White,
+                            topLeft = Offset(animatedIndicatorOffset, 0f),
+                            size = Size(animatedIndicatorWidth, size.height)
+                        )
+                    }
+                }
+        )
     }
 }

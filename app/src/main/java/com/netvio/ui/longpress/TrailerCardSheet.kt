@@ -20,12 +20,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeMute
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -61,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -68,7 +68,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -82,16 +81,22 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.netvio.ui.components.AppAsyncImage
 import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.LocalWindowDimensions
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeCard
 import com.netvio.ui.theme.ShapeFull
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.euthopiarGlassCard
 import com.netvio.ui.theme.pressable
 import kotlinx.coroutines.delay
-import kotlin.math.roundToInt
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.rememberCoroutineScope
@@ -115,28 +120,34 @@ fun TrailerCardSheet(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val reduceMotion = LocalReduceMotion.current
+    val isAmoled = LocalAmoledMode.current
+    val sheetBg = if (isAmoled) NetvioColors.GlassFallbackAmoled else LongPressSheetBackground
     val openAnim = remember { Animatable(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var isDismissing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        openAnim.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(
-                durationMillis = 280,
-                easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+        if (reduceMotion) {
+            openAnim.snapTo(1f)
+        } else {
+            openAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = NetvioMotionTokens.SpringSheet
             )
-        )
+        }
     }
 
     val dismissWithAnim: () -> Unit = {
         if (!isDismissing) {
             isDismissing = true
             coroutineScope.launch {
-                openAnim.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-                )
+                if (!reduceMotion) {
+                    openAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = Motion.DurationSheetExit, easing = Motion.DrawerCurve)
+                    )
+                }
                 onDismiss()
             }
         }
@@ -204,7 +215,9 @@ fun TrailerCardSheet(
                 .widthIn(max = Dimens.maxSheetWidth)
                 .fillMaxWidth()
                 .heightIn(max = maxHeight)
-                .offset { IntOffset(0, totalOffsetY.roundToInt()) }
+                .graphicsLayer {
+                    translationY = totalOffsetY
+                }
                 .onGloballyPositioned { coordinates ->
                     sheetHeightPx = coordinates.size.height.toFloat()
                 }
@@ -233,16 +246,19 @@ fun TrailerCardSheet(
                         }
                     }
                 )
-                .clip(LongPressSheetShape)
-                .then(LongPressSheetBorder)
-                .background(LongPressSheetBackground)
+                .euthopiarGlassCard(
+                    shape = LongPressSheetShape,
+                    hazeState = LocalLongPressHazeState.current,
+                    isAmoled = isAmoled,
+                    useSpecularBrush = true
+                )
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
-                    .padding(bottom = 16.dp)
+                    .padding(bottom = Dimens.spacing16)
             ) {
                 // Drag handle
                 SheetDragHandle(modifier = Modifier.align(Alignment.CenterHorizontally))
@@ -251,14 +267,14 @@ fun TrailerCardSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
+                        .padding(horizontal = Dimens.spacing12)
                         .heightIn(max = if (windowDimensions.isCompactHeight) 180.dp else 320.dp)
                         .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(ShapeCard)
                         .border(
-                            width = 0.5.dp,
-                            color = Color.White.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(16.dp)
+                            width = Dimens.HairlineWidth,
+                            color = NetvioGlassTokens.HairlineBorder,
+                            shape = ShapeCard
                         )
                         .background(LongPressPlaceholder)
                 ) {
@@ -387,13 +403,16 @@ fun TrailerCardSheet(
                         modifier = Modifier.weight(1f)
                     )
 
-                    // Soft Watchlist Pill
+                    // Soft Glass Watchlist Pill
                     Row(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
-                            .clip(ShapeFull)
-                            .background(LongPressSoftButtonFill)
+                            .frostedGlassSurface(
+                                shape = ShapeFull,
+                                hazeState = null,
+                                fallbackColor = LongPressSoftButtonFill
+                            )
                             .pressable(onClick = actions.onToggleWatchlist)
                             .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -405,7 +424,9 @@ fun TrailerCardSheet(
                             text = if (item.inWatchlist) "In watchlist" else "Watchlist",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            color = LongPressPrimaryText
+                            color = LongPressPrimaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -463,14 +484,15 @@ private fun TrailerTextAction(
 ) {
     Column(
         modifier = modifier
+            .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick
             )
-            .padding(8.dp),
+            .padding(Dimens.spacing8),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(Dimens.spacing4)
     ) {
         Icon(
             imageVector = icon,
@@ -481,7 +503,9 @@ private fun TrailerTextAction(
         Text(
             text = label,
             fontSize = 12.sp,
-            color = LongPressSecondaryText
+            color = LongPressSecondaryText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

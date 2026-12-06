@@ -1,44 +1,44 @@
 package com.netvio.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.netvio.ui.theme.*
 
 /**
- * Standard token-based Tab Row matching the approved visual language:
- * - Transparent background on the black page.
- * - Left-aligned labels spaced 20dp apart with 16dp start margin.
- * - 14sp font size, inactive 55% white (regular weight), active 100% white (medium weight, no bold).
- * - Smoothly sliding 1.5dp white underline under active tab.
- * - 0.5px hairline divider sitting below the underline across full width.
+ * Standard token-based Tab Row:
+ * - Left-aligned labels spaced 20dp apart with 16dp horizontal padding and >=48dp touch height.
+ * - GPU Canvas sliding 1.5dp underline (zero per-frame relayout) honoring LocalReduceMotion.
+ * - 0.5dp hairline divider sitting below the underline across full width.
  */
 @Composable
 fun AppTabRow(
@@ -51,31 +51,31 @@ fun AppTabRow(
     indicatorColor: Color = Color.White
 ) {
     val density = LocalDensity.current
-    val tabOffsets = remember { mutableStateMapOf<Int, Dp>() }
-    val tabWidths = remember { mutableStateMapOf<Int, Dp>() }
+    val tabOffsetsPx = remember { mutableStateMapOf<Int, Float>() }
+    val tabWidthsPx = remember { mutableStateMapOf<Int, Float>() }
 
-    val activeOffset = tabOffsets[selectedTabIndex] ?: 0.dp
-    val activeWidth = tabWidths[selectedTabIndex] ?: 0.dp
+    val activeOffsetPx = tabOffsetsPx[selectedTabIndex] ?: 0f
+    val activeWidthPx = tabWidthsPx[selectedTabIndex] ?: 0f
     var hasMeasured by remember { mutableStateOf(false) }
 
-    LaunchedEffect(activeWidth) {
-        if (activeWidth > 0.dp) {
+    LaunchedEffect(activeWidthPx) {
+        if (activeWidthPx > 0f) {
             hasMeasured = true
         }
     }
 
     val reduceMotion = LocalReduceMotion.current
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val haptic = LocalHapticFeedback.current
 
-    val animatedOffset by animateDpAsState(
-        targetValue = activeOffset,
-        animationSpec = if (reduceMotion || !hasMeasured) androidx.compose.animation.core.snap() else spring(dampingRatio = 0.75f, stiffness = 500f),
-        label = "tabIndicatorOffset"
+    val animatedOffsetPx by animateFloatAsState(
+        targetValue = activeOffsetPx,
+        animationSpec = if (reduceMotion || !hasMeasured) snap() else EuthopiarMotionTokens.SpringSnappy,
+        label = "tabIndicatorOffsetPx"
     )
-    val animatedWidth by animateDpAsState(
-        targetValue = activeWidth,
-        animationSpec = if (reduceMotion || !hasMeasured) androidx.compose.animation.core.snap() else spring(dampingRatio = 0.75f, stiffness = 500f),
-        label = "tabIndicatorWidth"
+    val animatedWidthPx by animateFloatAsState(
+        targetValue = activeWidthPx,
+        animationSpec = if (reduceMotion || !hasMeasured) snap() else EuthopiarMotionTokens.SpringSnappy,
+        label = "tabIndicatorWidthPx"
     )
 
     Column(
@@ -90,34 +90,35 @@ fun AppTabRow(
                 .horizontalScroll(tabScrollState)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = Dimens.spacing16),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(20.dp)
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing20)
             ) {
                 tabs.forEachIndexed { index, title ->
                     val isSelected = selectedTabIndex == index
                     val interactionSource = remember { MutableInteractionSource() }
                     val textColor by animateColorAsState(
-                        targetValue = if (isSelected) contentColor else Color.White.copy(alpha = 0.55f),
-                        animationSpec = tween(180),
+                        targetValue = if (isSelected) contentColor else NetvioColors.TextWhite54,
+                        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint),
                         label = "tabTextColor_$index"
                     )
 
                     Box(
                         modifier = Modifier
+                            .sizeIn(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
                             .onGloballyPositioned { coordinates ->
                                 val pos = coordinates.positionInParent()
-                                tabOffsets[index] = with(density) { pos.x.toDp() }
-                                tabWidths[index] = with(density) { coordinates.size.width.toDp() }
+                                tabOffsetsPx[index] = pos.x
+                                tabWidthsPx[index] = coordinates.size.width.toFloat()
                             }
-                            .tvFocusable(shape = ShapeS)
+                            .tvFocusable(shape = ShapeS, focusedScale = 1.02f)
                             .clickable(
                                 interactionSource = interactionSource,
                                 indication = null,
                                 role = Role.Tab,
                                 onClick = {
                                     try {
-                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm)
+                                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                     } catch (_: Throwable) {}
                                     onTabSelected(index)
                                 }
@@ -126,7 +127,7 @@ fun AppTabRow(
                                 this.role = Role.Tab
                                 this.selected = isSelected
                             }
-                            .padding(top = 10.dp, bottom = 12.dp),
+                            .padding(vertical = Dimens.spacing12),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         Text(
@@ -134,9 +135,7 @@ fun AppTabRow(
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontSize = 14.sp,
+                            style = AppTypography.labelLarge.copy(
                                 fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
                                 color = textColor
                             )
@@ -145,30 +144,31 @@ fun AppTabRow(
                 }
             }
 
-            // Active indicator line resting directly on top of the hairline divider
-            Box(
+            // GPU-rendered active indicator line resting directly on top of the hairline divider
+            val indicatorHeightPx = with(density) { Dimens.StrokeWidthEmphasized.toPx() }
+            val startPadPx = with(density) { Dimens.spacing16.toPx() }
+            Canvas(
                 modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .height(1.5.dp)
+                    .fillMaxWidth()
+                    .height(Dimens.StrokeWidthEmphasized)
             ) {
-                if (activeWidth > 0.dp) {
-                    Box(
-                        modifier = Modifier
-                            .offset(x = animatedOffset)
-                            .width(animatedWidth)
-                            .height(1.5.dp)
-                            .background(indicatorColor)
+                if (animatedWidthPx > 0f) {
+                    drawRoundRect(
+                        color = indicatorColor,
+                        topLeft = Offset(startPadPx + animatedOffsetPx, 0f),
+                        size = Size(animatedWidthPx, indicatorHeightPx),
+                        cornerRadius = CornerRadius(indicatorHeightPx / 2f, indicatorHeightPx / 2f)
                     )
                 }
             }
         }
 
-        // Full-width 0.5px hairline divider
+        // Full-width 0.5dp hairline divider
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(0.5.dp)
-                .background(Color.White.copy(alpha = 0.14f))
+                .height(Dimens.HairlineWidth)
+                .background(NetvioColors.HairlineDivider)
         )
     }
 }

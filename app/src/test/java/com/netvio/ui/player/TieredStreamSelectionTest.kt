@@ -458,4 +458,68 @@ class TieredStreamSelectionTest {
         assertFalse("Stream must NOT be marked isCached when user has no Debrid", deduped.first().isCached)
         assertTrue("Stream must remain isTorrent when user has no Debrid", deduped.first().isTorrent)
     }
+
+    @Test
+    fun testStructuredStreamMetadataForwardedToServerSourceOptionAndDescriptionScanned() {
+        val vm = getViewModel()
+        val createMethod = PlayerViewModel::class.java.getDeclaredMethod(
+            "createServerSourceOption",
+            StreamSource::class.java,
+            Int::class.javaPrimitiveType,
+            String::class.java,
+            MediaType::class.java,
+            Boolean::class.javaPrimitiveType
+        )
+        createMethod.isAccessible = true
+
+        val structuredSource = StreamSource(
+            url = "https://cdn.example.com/master.m3u8",
+            serverName = "HubCloud › PixelServer",
+            resolutionLabel = "4K 2160p",
+            quality = "4K 2160p",
+            isM3u8 = true,
+            container = com.netvio.core.model.StreamContainer.HLS,
+            description = "2160p BluRay REMUX · English / Hindi · Dolby Atmos",
+            primaryServer = "HubCloud",
+            subServer = "PixelServer",
+            streamType = "HLS",
+            isAdaptive = true,
+            hdrType = "DV",
+            codec = "HEVC",
+            audioFormat = "Dolby Atmos",
+            sourceType = "REMUX",
+            tags = listOf("10bit", "IMAX"),
+            language = "English"
+        )
+
+        val opt = createMethod.invoke(vm, structuredSource, 1, "en", MediaType.MOVIE, false) as ServerSourceOption
+        assertEquals("HubCloud", opt.primaryServer)
+        assertEquals("PixelServer", opt.subServer)
+        assertEquals("Adaptive HLS", opt.streamTypeBadge)
+        assertEquals("DV", opt.hdrType)
+        assertEquals("HEVC", opt.codec)
+        assertEquals("Dolby Atmos", opt.audioFormat)
+        assertEquals("REMUX", opt.sourceType)
+        assertTrue(opt.technicalTags.contains("10bit"))
+        assertTrue(opt.technicalTags.contains("IMAX"))
+        assertEquals("[HIN/ENG]", opt.languageBadge)
+
+        // Description fallback scanning when structured fields are omitted
+        val fallbackSource = StreamSource(
+            url = "https://cdn.example.com/stream.mkv",
+            serverName = "GDFlix",
+            resolutionLabel = "1080p",
+            quality = "1080p",
+            container = com.netvio.core.model.StreamContainer.MKV,
+            description = "1080p WEB-DL HDR10+ HEVC DDP 5.1 Hindi 10bit"
+        )
+        val fallbackOpt = createMethod.invoke(vm, fallbackSource, 2, "hi", MediaType.MOVIE, false) as ServerSourceOption
+        assertEquals("Direct MKV", fallbackOpt.streamTypeBadge)
+        assertEquals("HDR10+", fallbackOpt.hdrType)
+        assertEquals("HEVC", fallbackOpt.codec)
+        assertEquals("DDP 5.1", fallbackOpt.audioFormat)
+        assertEquals("WEB-DL", fallbackOpt.sourceType)
+        assertEquals("[HIN]", fallbackOpt.languageBadge)
+        assertTrue(fallbackOpt.technicalTags.contains("10bit"))
+    }
 }

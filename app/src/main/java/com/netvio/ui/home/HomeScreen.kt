@@ -1,48 +1,34 @@
 package com.netvio.ui.home
 
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.layout.width
 import com.netvio.ui.theme.LocalReduceMotion
-import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 import com.netvio.ui.theme.rememberWindowDimensions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,7 +48,6 @@ import com.netvio.core.registry.PluginRegistry
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Extension
 import com.netvio.ui.components.EmptyState
-import com.netvio.ui.components.AppFilterChip
 import com.netvio.ui.components.SnapWheelSelector
 import com.netvio.ui.components.CompactErrorState
 import com.netvio.ui.components.ContentRow
@@ -73,9 +58,7 @@ import com.netvio.ui.details.sheets.MediaDetailsActionSheet
 import com.netvio.ui.details.sheets.SheetScreen
 import com.netvio.ui.components.rememberHeroStretchState
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.zIndex
 import com.netvio.ui.components.LocalSnackbarController
-import com.netvio.ui.components.MediaQuickActionsSheet
 import com.netvio.ui.components.OfflineBanner
 import com.netvio.ui.library.components.AddToPlaylistSheet
 import com.netvio.ui.longpress.LongPressHost
@@ -85,15 +68,16 @@ import com.netvio.ui.longpress.toSheetItem
 import com.netvio.ui.components.TopHeaderBar
 import com.netvio.ui.components.TopTenRow
 import com.netvio.ui.navigation.ObserveScrollForNavbar
-import com.netvio.ui.theme.Accent
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalNavigationLayout
-import com.netvio.ui.theme.AppTypography
-import com.netvio.ui.theme.SurfaceMid
-import com.netvio.ui.theme.Background
 import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.gpuStaggeredEntrance
+import com.netvio.ui.theme.headerMotionGraphics
+import com.netvio.ui.theme.LiquidBackdropController
+import com.netvio.ui.theme.liquidBackdropSource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,6 +89,7 @@ fun HomeScreen(
     onCatalogClick: ((catalogKey: String, title: String, subtitle: String?) -> Unit)? = null,
     viewModel: HomeViewModel = viewModel(),
     registry: PluginRegistry = PluginRegistry.Default,
+    liquidBackdropController: LiquidBackdropController? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -122,6 +107,7 @@ fun HomeScreen(
     val snackbarController = LocalSnackbarController.current
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val isProgressiveLoading by viewModel.isProgressiveLoading.collectAsState()
+    val isAnimeLoading by viewModel.isAnimeLoading.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     var quickActionItem by remember { mutableStateOf<MediaItem?>(null) }
     var addToPlaylistMedia by remember { mutableStateOf<MediaItem?>(null) }
@@ -206,16 +192,23 @@ fun HomeScreen(
     }
     val headerScrollFraction by remember {
         derivedStateOf {
-            val t = (heroScrollOffsetPx / with(density) { 140.dp.toPx() }).coerceIn(0f, 1f)
-            // Smootherstep S(t) = 6t^5 - 15t^4 + 10t^3 ensures zero derivative at both ends (no start/end snap)
-            t * t * t * (t * (t * 6f - 15f) + 10f)
+            com.netvio.ui.theme.NetvioHeaderTokens.scrollRevealFraction(
+                scrollOffsetPx = heroScrollOffsetPx,
+                distancePx = with(density) {
+                    com.netvio.ui.theme.NetvioHeaderTokens.ScrollTransitionDistance.toPx()
+                }
+            )
         }
     }
 
     val homeHazeState = rememberHazeState()
 
     val isAmoled = LocalAmoledMode.current
-    val screenBg = if (isAmoled) Color.Black else Background
+    val isReducedMotion = LocalReduceMotion.current
+    val screenBg = if (isAmoled) NetvioColors.AmoledBackground else NetvioColors.Background
+    val navLayout = LocalNavigationLayout.current
+    val isIgnitionActive by com.netvio.ui.splash.AppLaunchCoordinator.isIgnitionActive.collectAsState()
+    val revealedRowKeys = remember { mutableSetOf<Any>() }
 
     CompositionLocalProvider(LocalLongPressHazeState provides homeHazeState) {
         Box(
@@ -223,34 +216,41 @@ fun HomeScreen(
                 .fillMaxSize()
                 .background(screenBg)
         ) {
-            // Screen content behind the sheet (marked as hazeSource with screenBg for uniform non-patchy blur)
+            // Screen content behind the sheet & sticky header (single shared Haze + GPU backdrop source).
+            // Place background INSIDE hazeSource/liquidBackdropSource so captured layers stay opaque (alpha = 1).
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(screenBg)
                     .hazeSource(state = homeHazeState)
+                    .liquidBackdropSource(
+                        controller = liquidBackdropController,
+                        active = liquidBackdropController != null
+                    )
+                    .background(screenBg)
             ) {
         Crossfade(
             targetState = uiState,
-            animationSpec = tween(durationMillis = Motion.DurationEmphasized),
+            animationSpec = if (isReducedMotion || isIgnitionActive) {
+                snap()
+            } else {
+                tween(durationMillis = Motion.DurationEnter, easing = Motion.EaseOutQuint)
+            },
             label = "HomeScreenTransition"
         ) { state ->
             when (state) {
                 is HomeUiState.Loading -> {
-                    // Keep canvas quiet obsidian; never flash wireframe skeleton
+                    // Keep canvas quiet obsidian; show subtle spinner once splash ignition completes
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(screenBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        val isIgnitionActive by com.netvio.ui.splash.AppLaunchCoordinator.isIgnitionActive.collectAsState()
-                        val hasCompletedInitialLaunch = com.netvio.ui.splash.AppLaunchCoordinator.hasCompletedInitialLaunch
-                        if (!isIgnitionActive && hasCompletedInitialLaunch) {
+                        if (!isIgnitionActive) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(28.dp),
-                                color = Color.White.copy(alpha = 0.65f),
-                                strokeWidth = 2.dp
+                                color = NetvioColors.TextWhite72,
+                                strokeWidth = Dimens.spacing2
                             )
                         }
                     }
@@ -258,7 +258,10 @@ fun HomeScreen(
 
                 is HomeUiState.Error -> {
                     Box(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .adaptiveHorizontalSafePadding()
+                            .padding(bottom = navLayout.recommendedBottomContentPadding),
                         contentAlignment = Alignment.Center
                     ) {
                         if (state.error is com.netvio.ui.util.UserError.NoSources) {
@@ -281,7 +284,10 @@ fun HomeScreen(
                 is HomeUiState.Success -> {
                     if (state.filteredRows.isEmpty() && state.heroItems.isEmpty()) {
                         Box(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .adaptiveHorizontalSafePadding()
+                                .padding(bottom = navLayout.recommendedBottomContentPadding),
                             contentAlignment = Alignment.Center
                         ) {
                             EmptyState(
@@ -338,12 +344,6 @@ fun HomeScreen(
                         Modifier
                     }
 
-                    val isReducedMotion = LocalReduceMotion.current
-                    var isFirstHomeComposition by remember { mutableStateOf(true) }
-                    LaunchedEffect(Unit) {
-                        isFirstHomeComposition = false
-                    }
-
                     val currentTabIndex = state.availableTabs.indexOf(selectedTab).coerceAtLeast(0)
                     val rowsForTab = state.rowsByTab[selectedTab] ?: displayContentRows
                     val rankedTop10 = remember(rowsForTab) {
@@ -378,12 +378,12 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
 
+                        val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                         val lazyTopPadding = if (state.heroItems.isEmpty()) {
-                            Dimens.spacing48 + 56.dp
+                            statusBarTop + Dimens.spacing56 + Dimens.spacing16
                         } else {
                             0.dp
                         }
-                        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
                         @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
                         androidx.compose.runtime.CompositionLocalProvider(
@@ -397,35 +397,36 @@ fun HomeScreen(
                                     .then(heroStretchModifier)
                             ) {
                             // 1. Apple TV Style Hero Carousel
-                            item(key = "hero_carousel", contentType = "hero") {
-                                HeroCarousel(
-                                    items = state.heroItems,
-                                    pagerState = pagerState,
-                                    bookmarkedIds = bookmarkedIds,
-                                    playbackMap = playbackHistoryMap,
-                                    onPlayClick = { item, history ->
-                                        if (onPlayHero != null) {
-                                            onPlayHero(item, history)
-                                        } else if (history != null && onContinueWatchingClick != null) {
-                                            onContinueWatchingClick(history)
-                                        } else {
-                                            onMediaClick(item)
-                                        }
-                                    },
-                                    onDetailsClick = { onMediaClick(it) },
-                                    onBookmarkClick = { watchlistSheetMedia = it },
-                                    isOffScreen = isHeroOffScreen,
-                                    isFeedScrolling = { isFeedScrolling },
-                                    playFocusRequester = heroPlayFocusRequester,
-                                    stretchPx = { heroStretchState.stretchPx },
-                                    scrollOffsetPx = { heroScrollOffsetPx }
-                                )
+                            if (state.heroItems.isNotEmpty()) {
+                                item(key = "hero_carousel", contentType = "hero") {
+                                    HeroCarousel(
+                                        items = state.heroItems,
+                                        pagerState = pagerState,
+                                        bookmarkedIds = bookmarkedIds,
+                                        playbackMap = playbackHistoryMap,
+                                        onPlayClick = { item, history ->
+                                            if (onPlayHero != null) {
+                                                onPlayHero(item, history)
+                                            } else if (history != null && onContinueWatchingClick != null) {
+                                                onContinueWatchingClick(history)
+                                            } else {
+                                                onMediaClick(item)
+                                            }
+                                        },
+                                        onDetailsClick = { onMediaClick(it) },
+                                        onBookmarkClick = { watchlistSheetMedia = it },
+                                        isOffScreen = isHeroOffScreen,
+                                        isFeedScrolling = { isFeedScrolling },
+                                        playFocusRequester = heroPlayFocusRequester,
+                                        stretchPx = { heroStretchState.stretchPx },
+                                        scrollOffsetPx = { heroScrollOffsetPx }
+                                    )
+                                }
                             }
 
                             // 2. Category Snap Wheel Selector
                             if (state.availableTabs.size > 1) {
                                 item(key = "category_tabs", contentType = "snap_wheel") {
-                                    val currentTabIndex = state.availableTabs.indexOf(selectedTab).coerceAtLeast(0)
                                     SnapWheelSelector(
                                         options = state.availableTabs.map { it.label },
                                         selectedIndex = currentTabIndex,
@@ -441,198 +442,182 @@ fun HomeScreen(
                                 }
                             }
 
-                            if (contentRowsForTab.isEmpty() && state.heroItems.isEmpty()) {
-                                item(key = "empty_catalog_loading", contentType = "loader") {
+                            // 3. Continue Watching Row
+                            if (continueWatching.isNotEmpty()) {
+                                item(key = "continue_watching", contentType = "continue_watching") {
+                                    ContinueWatchingRow(
+                                        items = continueWatching,
+                                        sectionLabelStyle = sectionLabelStyle,
+                                        onItemClick = { item ->
+                                            if (onContinueWatchingClick != null) {
+                                                onContinueWatchingClick(item)
+                                            } else {
+                                                val type = if (item.seasonNumber != null) {
+                                                    com.netvio.core.model.MediaType.TV_SERIES
+                                                } else {
+                                                    com.netvio.core.model.MediaType.MOVIE
+                                                }
+                                                onMediaClick(
+                                                    MediaItem(
+                                                        id = item.mediaId,
+                                                        title = item.title,
+                                                        url = "",
+                                                        posterUrl = item.posterUrl,
+                                                        backdropUrl = item.backdropUrl,
+                                                        type = type
+                                                    )
+                                                )
+                                            }
+                                        },
+                                        onDeleteItem = { item ->
+                                            viewModel.removeFromContinueWatchingWithUndo(item.id) { undo ->
+                                                snackbarController.show(
+                                                    message = "Removed from Continue Watching",
+                                                    actionLabel = "Undo",
+                                                    durationMillis = 5000L
+                                                ) { undo() }
+                                            }
+                                        },
+                                        onClearAll = {
+                                            viewModel.clearContinueWatchingWithUndo { undo ->
+                                                snackbarController.show(
+                                                    message = "Cleared Continue Watching",
+                                                    actionLabel = "Undo",
+                                                    durationMillis = 5000L
+                                                ) { undo() }
+                                            }
+                                        },
+                                        modifier = Modifier.gpuStaggeredEntrance(
+                                            key = "persistent_continue_watching",
+                                            index = 0,
+                                            revealedKeys = revealedRowKeys
+                                        )
+                                    )
+                                }
+                            }
+
+                            // 3.5 My List / Watchlist Row
+                            if (watchlistItems.isNotEmpty()) {
+                                item(key = "watchlist_row", contentType = "watchlist") {
+                                    ContentRow(
+                                        row = com.netvio.core.model.CatalogRow(
+                                            title = "My List",
+                                            items = watchlistItems,
+                                            subtitle = "Your saved movies & shows",
+                                            eyebrow = "Watchlist"
+                                        ),
+                                        sectionLabelStyle = sectionLabelStyle,
+                                        onItemClick = { onMediaClick(it) },
+                                        onItemLongClick = { quickActionItem = it },
+                                        modifier = Modifier.gpuStaggeredEntrance(
+                                            key = "persistent_watchlist",
+                                            index = 1,
+                                            revealedKeys = revealedRowKeys
+                                        )
+                                    )
+                                }
+                            }
+
+                            // 4. Universal TMDB Top 10 today Row
+                            if (topTenForTab.isNotEmpty()) {
+                                item(key = "universal_top_10", contentType = "top_10") {
+                                    TopTenRow(
+                                        title = if (selectedTab == HomeFilterTab.ANIME) "Top 10 Anime today" else "Top 10 today",
+                                        items = topTenForTab,
+                                        style = top10Style,
+                                        sectionLabelStyle = sectionLabelStyle,
+                                        subtitle = "Updated daily",
+                                        eyebrow = "This week",
+                                        onItemClick = { onMediaClick(it) },
+                                        onItemLongClick = { quickActionItem = it },
+                                        modifier = Modifier.gpuStaggeredEntrance(
+                                            key = "top_10_$selectedTab",
+                                            index = 2,
+                                            revealedKeys = revealedRowKeys
+                                        )
+                                    )
+                                }
+                            }
+
+                            if (selectedTab == HomeFilterTab.ANIME && contentRowsForTab.isEmpty() && isAnimeLoading) {
+                                item(key = "anime_tab_loader", contentType = "loader") {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(240.dp),
+                                            .height(120.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         CircularProgressIndicator(
-                                            color = Color.White,
-                                            trackColor = Color.White.copy(alpha = 0.2f),
-                                            strokeWidth = 3.dp
+                                            modifier = Modifier.size(28.dp),
+                                            strokeWidth = 2.dp
                                         )
-                                    }
-                                }
-                            } else {
-                                // 3. Continue Watching Row
-                                if (continueWatching.isNotEmpty()) {
-                                    item(key = "continue_watching", contentType = "continue_watching") {
-                                        ContinueWatchingRow(
-                                            items = continueWatching,
-                                            sectionLabelStyle = sectionLabelStyle,
-                                            onItemClick = { item ->
-                                                if (onContinueWatchingClick != null) {
-                                                    onContinueWatchingClick(item)
-                                                } else {
-                                                    val type = if (item.seasonNumber != null) {
-                                                        com.netvio.core.model.MediaType.TV_SERIES
-                                                    } else {
-                                                        com.netvio.core.model.MediaType.MOVIE
-                                                    }
-                                                    onMediaClick(
-                                                        MediaItem(
-                                                            id = item.mediaId,
-                                                            title = item.title,
-                                                            url = "",
-                                                            posterUrl = item.posterUrl,
-                                                            backdropUrl = item.backdropUrl,
-                                                            type = type
-                                                        )
-                                                    )
-                                                }
-                                            },
-                                            onDeleteItem = { item ->
-                                                viewModel.removeFromContinueWatchingWithUndo(item.id) { undo ->
-                                                    snackbarController.show(
-                                                        message = "Removed from Continue Watching",
-                                                        actionLabel = "Undo",
-                                                        durationMillis = 5000L
-                                                    ) { undo() }
-                                                }
-                                            },
-                                            onClearAll = {
-                                                viewModel.clearContinueWatchingWithUndo { undo ->
-                                                    snackbarController.show(
-                                                        message = "Cleared Continue Watching",
-                                                        actionLabel = "Undo",
-                                                        durationMillis = 5000L
-                                                    ) { undo() }
-                                                }
-                                            },
-                                            modifier = Modifier.staggeredEntrance(
-                                                tabKey = "persistent_home_rows",
-                                                rowIndex = 0,
-                                                isEntering = true,
-                                                isFirstComposition = isFirstHomeComposition,
-                                                reduceMotion = isReducedMotion
-                                            )
-                                        )
-                                    }
-                                }
-
-                                // 3.5 My List / Watchlist Row (UX Guide §4)
-                                if (watchlistItems.isNotEmpty()) {
-                                    item(key = "watchlist_row", contentType = "watchlist") {
-                                        ContentRow(
-                                            row = com.netvio.core.model.CatalogRow(
-                                                title = "My List",
-                                                items = watchlistItems,
-                                                subtitle = "Your saved movies & shows",
-                                                eyebrow = "MY LIST"
-                                            ),
-                                            sectionLabelStyle = sectionLabelStyle,
-                                            onItemClick = { onMediaClick(it) },
-                                            onItemLongClick = { quickActionItem = it },
-                                            modifier = Modifier.staggeredEntrance(
-                                                tabKey = "persistent_home_rows",
-                                                rowIndex = 1,
-                                                isEntering = true,
-                                                isFirstComposition = isFirstHomeComposition,
-                                                reduceMotion = isReducedMotion
-                                            )
-                                        )
-                                    }
-                                }
-
-                                // 4. Universal TMDB Top 10 today Row (Bridged across all plugins)
-                                if (topTenForTab.isNotEmpty()) {
-                                    item(key = "universal_top_10", contentType = "top_10") {
-                                        TopTenRow(
-                                            title = "Top 10 today",
-                                            items = topTenForTab,
-                                            style = top10Style,
-                                            sectionLabelStyle = sectionLabelStyle,
-                                            subtitle = "Updated daily",
-                                            eyebrow = "THIS WEEK",
-                                            onItemClick = { onMediaClick(it) },
-                                            onItemLongClick = { quickActionItem = it },
-                                            modifier = Modifier.staggeredEntrance(
-                                                tabKey = selectedTab,
-                                                rowIndex = 2,
-                                                isEntering = true,
-                                                isFirstComposition = isFirstHomeComposition,
-                                                reduceMotion = isReducedMotion
-                                            )
-                                        )
-                                    }
-                                }
-
-                                // 5. Multi-Category Content Rows (Progressively Loaded & Virtualized)
-                                itemsIndexed(
-                                    items = contentRowsForTab,
-                                    key = { _, row -> "stremio_${row.title}_${row.subtitle.orEmpty()}_${row.eyebrow.orEmpty()}" },
-                                    contentType = { _, _ -> "catalog_row" }
-                                ) { index, row ->
-                                    val stagger = index + 3
-                                    if (row.items.isEmpty()) {
-                                        CompactErrorState(
-                                            message = "Could not load ${row.title}",
-                                            onRetry = { viewModel.refreshCatalog() },
-                                            modifier = Modifier.staggeredEntrance(
-                                                tabKey = selectedTab,
-                                                rowIndex = stagger,
-                                                isEntering = true,
-                                                isFirstComposition = isFirstHomeComposition,
-                                                reduceMotion = isReducedMotion
-                                            )
-                                        )
-                                    } else {
-                                        // Nuvio-style View all: only when the catalog
-                                        // likely holds more than this preview strip
-                                        // (rows are fetched at a 20-item cap).
-                                        val catalogKey = row.catalogKey
-                                        ContentRow(
-                                            row = row,
-                                            sectionLabelStyle = sectionLabelStyle,
-                                            onItemClick = { onMediaClick(it) },
-                                            onItemLongClick = { quickActionItem = it },
-                                            onSeeAllClick = if (catalogKey != null && row.items.size >= 20) {
-                                                onCatalogClick?.let { cb ->
-                                                    { cb(catalogKey, row.title, row.subtitle) }
-                                                }
-                                            } else null,
-                                            modifier = Modifier.staggeredEntrance(
-                                                tabKey = selectedTab,
-                                                rowIndex = stagger,
-                                                isEntering = true,
-                                                isFirstComposition = isFirstHomeComposition,
-                                                reduceMotion = isReducedMotion
-                                            )
-                                        )
-                                    }
-                                }
-
-                                // Progressive rail loading indicator if more rails are fetching
-                                if (isProgressiveLoading) {
-                                    item(key = "progressive_rail_loader", contentType = "loader") {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(80.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            CircularProgressIndicator(
-                                                color = Color.White.copy(alpha = 0.7f),
-                                                strokeWidth = 2.dp,
-                                                modifier = Modifier.size(28.dp)
-                                            )
-                                        }
                                     }
                                 }
                             }
 
-                            // Bottom Spacer for Navigation Bar clearance (dynamic system insets)
-                            item(key = "home_bottom_spacer", contentType = "spacer") {
-                                val navLayout = LocalNavigationLayout.current
-                                val bottomSpacerHeight = if (navLayout.hasBottomNav) {
-                                    Dimens.navBarHeight + navBarBottom + Dimens.spacing16
+                            // 5. Multi-Category Content Rows (Progressively Loaded & Virtualized)
+                            itemsIndexed(
+                                items = contentRowsForTab,
+                                key = { _, row -> "stremio_${row.title}_${row.subtitle.orEmpty()}_${row.eyebrow.orEmpty()}" },
+                                contentType = { _, _ -> "catalog_row" }
+                            ) { index, row ->
+                                val rowKey = "${selectedTab}_${row.title}_${row.subtitle.orEmpty()}"
+                                val stagger = index + 3
+                                if (row.items.isEmpty()) {
+                                    CompactErrorState(
+                                        message = "Could not load ${row.title}",
+                                        onRetry = { viewModel.refreshCatalog() },
+                                        modifier = Modifier.gpuStaggeredEntrance(
+                                            key = rowKey,
+                                            index = stagger,
+                                            revealedKeys = revealedRowKeys
+                                        )
+                                    )
                                 } else {
-                                    navBarBottom + Dimens.spacing24
+                                    // Nuvio-style View all: only when the catalog
+                                    // likely holds more than this preview strip
+                                    // (rows are fetched at a 20-item cap).
+                                    val catalogKey = row.catalogKey
+                                    ContentRow(
+                                        row = row,
+                                        sectionLabelStyle = sectionLabelStyle,
+                                        onItemClick = { onMediaClick(it) },
+                                        onItemLongClick = { quickActionItem = it },
+                                        onSeeAllClick = if (catalogKey != null && row.items.size >= 20) {
+                                            onCatalogClick?.let { cb ->
+                                                { cb(catalogKey, row.title, row.subtitle) }
+                                            }
+                                        } else null,
+                                        modifier = Modifier.gpuStaggeredEntrance(
+                                            key = rowKey,
+                                            index = stagger,
+                                            revealedKeys = revealedRowKeys
+                                        )
+                                    )
                                 }
-                                Spacer(modifier = Modifier.height(bottomSpacerHeight))
+                            }
+
+                            // Progressive rail loading indicator if more rails are fetching
+                            if (isProgressiveLoading) {
+                                item(key = "progressive_rail_loader", contentType = "loader") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(80.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = NetvioColors.TextWhite72,
+                                            strokeWidth = Dimens.spacing2,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Bottom Spacer for Navigation Bar clearance (from LocalNavigationLayout)
+                            item(key = "home_bottom_spacer", contentType = "spacer") {
+                                Spacer(modifier = Modifier.height(navLayout.recommendedBottomContentPadding))
                             }
                         }
                     }
@@ -640,14 +625,15 @@ fun HomeScreen(
             }
         }
     }
-}
-} // Close Box(hazeSource)
+    }
+    } // Close Box(hazeSource)
 
         val isPreviewActive = quickActionItem != null
-        val headerAlpha by animateFloatAsState(
-            targetValue = if (isPreviewActive) 0f else 1f,
-            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-            label = "HeaderPreviewAlpha"
+        val activeGlassStyle = com.netvio.ui.theme.LocalGlassStyle.current
+        val headerVisibilityProgress = com.netvio.ui.theme.animateHeaderVisibilityProgress(
+            visible = !isPreviewActive,
+            glassStyle = activeGlassStyle,
+            reduceMotion = isReducedMotion
         )
 
         // Pinned Top Header Bar & Offline Banner (outside hazeSource, samples homeHazeState)
@@ -655,14 +641,18 @@ fun HomeScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .graphicsLayer {
-                    alpha = headerAlpha
-                }
+                .headerMotionGraphics(
+                    progress = headerVisibilityProgress,
+                    isAppearing = !isPreviewActive,
+                    glassStyle = activeGlassStyle,
+                    reduceMotion = isReducedMotion
+                )
         ) {
             TopHeaderBar(
                 registry = registry,
                 scrollFraction = { headerScrollFraction },
-                hazeState = if (isPreviewActive) null else homeHazeState
+                hazeState = if (isPreviewActive) null else homeHazeState,
+                liquidBackdropController = if (isPreviewActive) null else liquidBackdropController
             )
             Box(modifier = Modifier.adaptiveHorizontalSafePadding()) {
                 OfflineBanner()
@@ -804,36 +794,6 @@ fun HomeScreen(
 } // Close outer Box
 } // Close CompositionLocalProvider
 } // Close fun HomeScreen
-
-@Composable
-private fun Modifier.staggeredEntrance(
-    tabKey: Any,
-    rowIndex: Int,
-    isEntering: Boolean,
-    isFirstComposition: Boolean,
-    reduceMotion: Boolean
-): Modifier {
-    if (reduceMotion || !isEntering || rowIndex >= 6) return this
-
-    val animatable = remember(tabKey, rowIndex) { Animatable(0f) }
-    LaunchedEffect(tabKey, rowIndex) {
-        delay(rowIndex * 35L)
-        animatable.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 240, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f))
-        )
-    }
-
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val translateYPx = with(density) { 10.dp.toPx() }
-
-    return this.graphicsLayer {
-        val progress = animatable.value
-        alpha = progress
-        translationY = (1f - progress) * translateYPx
-    }
-}
-
 
 /**
  * Deduplicates content cards across the Top 10 row and the first [maxRowsToFilter] catalog rows.

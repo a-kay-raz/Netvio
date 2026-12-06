@@ -198,14 +198,12 @@ class PluginManagerViewModel(
         viewModelScope.launch {
             _isRefreshing.value = true
             try {
+                val officialUrl = PluginRepositoryService.OFFICIAL_REPO_URL
                 val existingUrls = preferencesRepository.repositoryUrls.first().filter { it.isNotBlank() }
-                val urls = if (existingUrls.isEmpty()) {
-                    val defaultUrl = PluginRepositoryService.DEFAULT_REPO_URL
-                    preferencesRepository.addRepositoryUrl(defaultUrl)
-                    listOf(defaultUrl)
-                } else {
-                    existingUrls
+                if (existingUrls.none { com.netvio.core.js.isOfficialEuthopiarRepo(it) }) {
+                    preferencesRepository.addRepositoryUrl(officialUrl)
                 }
+                val urls = (listOf(officialUrl) + existingUrls).distinct()
                 var total = 0
                 for (url in urls) {
                     val count = pluginService.installAllFromRepo(url)
@@ -214,7 +212,7 @@ class PluginManagerViewModel(
                 loadPlugins()
                 _selectedTab.value = Tab.MARKETPLACE
                 withContext(Dispatchers.Main) {
-                    onResult(true, "Installed $total plugins from repositories")
+                    onResult(true, "Synced $total plugins across ${urls.size} repo(s)")
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {

@@ -247,4 +247,49 @@ class PlayerControlsModernizationTest {
         composeTestRule.onNodeWithText("1080p").performClick()
         assertTrue("Quality pill was clicked", qualityOpened)
     }
+
+    @Test
+    fun testSourceItemRowRendersHierarchyStreamTypeLanguageAndTechnicalBadges() {
+        val structuredOption = ServerSourceOption(
+            id = "srv_struct",
+            serverName = "HubCloud › PixelServer",
+            resolutionLabel = "4K 2160p",
+            streamSource = com.netvio.core.model.StreamSource(
+                url = "https://cdn.example.com/master.m3u8",
+                quality = "4K 2160p",
+                isM3u8 = true,
+                container = com.netvio.core.model.StreamContainer.HLS,
+                isAdaptive = true
+            ),
+            primaryServer = "HubCloud",
+            subServer = "PixelServer",
+            streamTypeBadge = "Adaptive HLS",
+            languageBadge = "[ENG/HIN]",
+            sourceType = "REMUX",
+            hdrType = "DV",
+            codec = "HEVC",
+            audioFormat = "Dolby Atmos",
+            technicalTags = listOf("10bit")
+        )
+
+        composeTestRule.setContent {
+            EuthopiarTheme {
+                SourceItemRow(
+                    server = structuredOption,
+                    isSelected = false,
+                    onClick = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("HubCloud › PixelServer").assertExists()
+        composeTestRule.onNodeWithText("4K").assertExists()
+        composeTestRule.onNodeWithText("Adaptive HLS").assertExists()
+        composeTestRule.onNodeWithText("[ENG/HIN]").assertExists()
+        composeTestRule.onNodeWithText("REMUX").assertExists()
+        composeTestRule.onNodeWithText("DV").assertExists()
+        composeTestRule.onNodeWithText("HEVC").assertExists()
+        composeTestRule.onNodeWithText("Dolby Atmos").assertExists()
+        composeTestRule.onNodeWithText("10bit").assertExists()
+    }
 }

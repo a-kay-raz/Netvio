@@ -11,7 +11,7 @@ import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.coroutineContext
 
 const val MAX_CONCURRENT_PLUGINS = 10
-const val PLUGIN_TIMEOUT_MS = 60_000L
+const val PLUGIN_TIMEOUT_MS = 25_000L
 
 val pluginDispatcher: CoroutineDispatcher =
     Executors.newFixedThreadPool(MAX_CONCURRENT_PLUGINS) { runnable ->
@@ -24,11 +24,14 @@ val pluginDispatcher: CoroutineDispatcher =
     }.asCoroutineDispatcher()
 
 class JsRuntime {
-    suspend fun <T> use(block: suspend QuickJs.() -> T): T {
+    suspend fun <T> use(
+        timeoutMs: Long = PLUGIN_TIMEOUT_MS,
+        block: suspend QuickJs.() -> T
+    ): T {
         val dispatcher = (coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher)
             ?: pluginDispatcher
         return quickJs(dispatcher) {
-            evaluationTimeoutMillis = PLUGIN_TIMEOUT_MS
+            evaluationTimeoutMillis = timeoutMs
             block()
         }
     }

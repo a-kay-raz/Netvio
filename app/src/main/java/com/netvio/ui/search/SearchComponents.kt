@@ -5,15 +5,12 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,7 +26,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,6 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.runtime.setValue
 import com.netvio.ui.icons.LucideIcons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Check
@@ -60,122 +57,125 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.netvio.ui.components.AnchoredInWindowGlassPopup
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import com.netvio.core.model.MediaItem
 import com.netvio.core.model.MediaType
 import com.netvio.ui.components.AppAsyncImage
 import com.netvio.ui.components.tvFocusable
 import com.netvio.ui.library.sanitizeTitle
-import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.AppGlassTypography
+import com.netvio.ui.theme.AppTypography
+import com.netvio.ui.theme.Dimens
+import com.netvio.data.preferences.GlassStyle
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.NetvioLiquidGlassTokens
+import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.NetvioRadii
+import com.netvio.ui.theme.ImdbGold
+import com.netvio.ui.theme.LiquidGlassVariant
+import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalGlassStyle
 import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.LocalUiBlurEnabled
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeCard
+import com.netvio.ui.theme.ShapeM
+import com.netvio.ui.theme.ShapeS
+import com.netvio.ui.theme.SkeletonBase
+import com.netvio.ui.theme.TextPrimary
+import com.netvio.ui.theme.appleFrostedEdgeIllumination
+import com.netvio.ui.theme.isLowEndHardware
+import com.netvio.ui.theme.liquidGlassButtonEdgeOverlay
+import com.netvio.ui.theme.netvioGlassCard
 import com.netvio.ui.theme.playButtonSpringPress
 import com.netvio.ui.theme.pressable
-import com.netvio.ui.theme.LocalUiBlurEnabled
+import com.netvio.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
 
 object SearchTokens {
-    val BaseBackground = Color(0xFF0B0B0F)
-    val GlassFill = Color.White.copy(alpha = 0.07f)
-    val GlassFallbackFill = Color(0xFF14151F).copy(alpha = 0.94f)
-    val GlassBorder = Color.White.copy(alpha = 0.16f)
-    val GlassBorderActive = Color.White.copy(alpha = 0.32f)
-    val HairlineColor = Color.White.copy(alpha = 0.14f)
-    val HairlineThickness = 0.5.dp
+    val BaseBackground = NetvioColors.Background
+    val GlassFill = NetvioColors.SurfaceSubtle
+    val GlassFallbackFill = NetvioColors.GlassFallbackDark
+    val GlassBorder = NetvioColors.HairlineBorder
+    val GlassBorderActive = NetvioColors.HairlineBorderActive
+    val HairlineColor = NetvioColors.HairlineDivider
+    val HairlineThickness = Dimens.HairlineWidth
 
-    val TextWhite = Color.White
-    val TextMuted = Color.White.copy(alpha = 0.55f)
-    val TextLabel = Color.White.copy(alpha = 0.45f)
-    val DarkText = Color(0xFF0B0B0F)
-    val RatingGold = Color(0xFFFFB800)
+    val TextWhite = TextPrimary
+    val TextMuted = NetvioColors.TextWhite72
+    val TextLabel = NetvioColors.TextWhite54
+    val DarkText = NetvioColors.TextDark
+    val RatingGold = ImdbGold
 
-    val HazeBlue = Color(0xFF2E3D64)
-    val HazeRose = Color(0xFF6B2F48)
+    val HazeBlue = NetvioColors.AmbientIndigo
+    val HazeRose = NetvioColors.AmbientRose
 
-    val DropdownRadius = 10.dp
-    val SearchBarRadius = 14.dp
-    val BackButtonRadius = 14.dp
-    val PopoverRadius = 14.dp
+    val DropdownRadius = NetvioRadii.m
+    val SearchBarRadius = NetvioRadii.card
+    val BackButtonRadius = NetvioRadii.m
+    val PopoverRadius = NetvioRadii.card
 
-    val LargeHeadline = TextStyle(
-        fontFamily = AppFontFamily,
+    val LargeHeadline = AppTypography.displayHero.copy(
         fontWeight = FontWeight.Medium,
         fontSize = 40.sp,
         lineHeight = 46.sp,
-        letterSpacing = (-0.50).sp,
-        color = Color.White
+        letterSpacing = (-0.50).sp
     )
 
-    val QueryHeadline = TextStyle(
-        fontFamily = AppFontFamily,
+    val QueryHeadline = AppTypography.displayHero.copy(
         fontWeight = FontWeight.Medium,
-        fontSize = 34.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.40).sp,
-        color = Color.White
+        letterSpacing = (-0.40).sp
     )
 
-    val SectionLabel = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.08.sp,
-        color = TextLabel
-    )
+    val SectionLabel = AppGlassTypography.sectionLabel
 
-    val ItemTitle = TextStyle(
-        fontFamily = AppFontFamily,
+    val ItemTitle = AppTypography.titleSmall.copy(
         fontWeight = FontWeight.Medium,
         fontSize = 15.sp,
         lineHeight = 20.sp,
-        color = Color.White
+        color = TextPrimary
     )
 
-    val BestMatchTitle = TextStyle(
-        fontFamily = AppFontFamily,
+    val BestMatchTitle = AppTypography.titleMedium.copy(
         fontWeight = FontWeight.Medium,
-        fontSize = 18.sp,
         lineHeight = 23.sp,
-        color = Color.White
+        color = TextPrimary
     )
 
-    val ItemMetadata = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 11.5.sp,
-        lineHeight = 15.sp,
+    val ItemMetadata = AppGlassTypography.caption.copy(
         color = TextMuted
-    )
+    ).tabularNumbers()
 }
 
 /**
- * Ambient Haze Background with 2-3 soft color blobs drifting slowly in the background.
- * Automatically bypassed in AMOLED mode to maintain 100% pitch black `#000000` pixels.
+ * Ambient Haze Background with soft atmospheric color washes.
+ * Automatically bypassed in AMOLED mode and frozen without infinite transition ticks when Reduce Motion is active.
  */
 @Composable
 fun SearchAmbientHazeBackground(
@@ -184,76 +184,80 @@ fun SearchAmbientHazeBackground(
     content: @Composable () -> Unit
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val isAmoled = com.netvio.ui.theme.LocalAmoledMode.current
+    val isAmoled = LocalAmoledMode.current
 
-    val infiniteTransition = rememberInfiniteTransition(label = "ambientHaze")
+    val driftOffset1: Float
+    val driftOffset2: Float
+    if (!reduceMotion && !isAmoled) {
+        val infiniteTransition = rememberInfiniteTransition(label = "ambientHaze")
+        driftOffset1 = infiniteTransition.animateFloat(
+            initialValue = -12f,
+            targetValue = 14f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(21000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "drift1"
+        ).value
+        driftOffset2 = infiniteTransition.animateFloat(
+            initialValue = 10f,
+            targetValue = -12f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(24000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "drift2"
+        ).value
+    } else {
+        driftOffset1 = 0f
+        driftOffset2 = 0f
+    }
 
-    val driftOffset1 = infiniteTransition.animateFloat(
-        initialValue = -12f,
-        targetValue = 14f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(21000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "drift1"
-    )
+    val baseBg = if (isAmoled) NetvioColors.AmoledBackground else SearchTokens.BaseBackground
 
-    val driftOffset2 = infiniteTransition.animateFloat(
-        initialValue = 10f,
-        targetValue = -12f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(24000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "drift2"
-    )
+    Box(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .hazeSource(state = hazeState)
+                .background(baseBg)
+                .drawBehind {
+                    if (!isAmoled) {
+                        val maxDim = maxOf(size.width, size.height)
 
-    val baseBg = if (isAmoled) Color.Black else SearchTokens.BaseBackground
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(baseBg)
-            .drawBehind {
-                if (!isAmoled) {
-                    val effectiveDrift1 = if (reduceMotion) 0f else driftOffset1.value
-                    val effectiveDrift2 = if (reduceMotion) 0f else driftOffset2.value
-                    val maxDim = maxOf(size.width, size.height)
-
-                    // Soft Indigo/Blue Haze atmospheric wash near Top-Right
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            0.00f to SearchTokens.HazeBlue.copy(alpha = 0.24f),
-                            0.25f to SearchTokens.HazeBlue.copy(alpha = 0.15f),
-                            0.50f to SearchTokens.HazeBlue.copy(alpha = 0.06f),
-                            0.75f to SearchTokens.HazeBlue.copy(alpha = 0.015f),
-                            1.00f to Color.Transparent,
-                            center = Offset(size.width * 0.95f + effectiveDrift1, size.height * 0.10f + effectiveDrift2),
-                            radius = maxDim * 1.15f
+                        // Soft Indigo/Blue Haze atmospheric wash near Top-Right (<=14% alpha)
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                0.00f to SearchTokens.HazeBlue.copy(alpha = 0.14f),
+                                0.35f to SearchTokens.HazeBlue.copy(alpha = 0.08f),
+                                0.70f to SearchTokens.HazeBlue.copy(alpha = 0.02f),
+                                1.00f to Color.Transparent,
+                                center = Offset(size.width * 0.95f + driftOffset1, size.height * 0.10f + driftOffset2),
+                                radius = maxDim * 1.15f
+                            )
                         )
-                    )
 
-                    // Soft Rose/Pink Haze atmospheric wash near Lower-Left
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            0.00f to SearchTokens.HazeRose.copy(alpha = 0.20f),
-                            0.25f to SearchTokens.HazeRose.copy(alpha = 0.12f),
-                            0.50f to SearchTokens.HazeRose.copy(alpha = 0.05f),
-                            0.75f to SearchTokens.HazeRose.copy(alpha = 0.01f),
-                            1.00f to Color.Transparent,
-                            center = Offset(size.width * 0.05f + effectiveDrift2, size.height * 0.85f + effectiveDrift1),
-                            radius = maxDim * 1.05f
+                        // Soft Rose/Pink Haze atmospheric wash near Lower-Left (<=14% alpha)
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                0.00f to SearchTokens.HazeRose.copy(alpha = 0.12f),
+                                0.35f to SearchTokens.HazeRose.copy(alpha = 0.06f),
+                                0.70f to SearchTokens.HazeRose.copy(alpha = 0.015f),
+                                1.00f to Color.Transparent,
+                                center = Offset(size.width * 0.05f + driftOffset2, size.height * 0.85f + driftOffset1),
+                                radius = maxDim * 1.05f
+                            )
                         )
-                    )
+                    }
                 }
-            }
-    ) {
+        )
         content()
     }
 }
 
 /**
- * Standard glass surface modifier with top-lit vertical gradient hairline border.
+ * Standard glass surface modifier with top-lit vertical gradient hairline border,
+ * AMOLED adaptation, low-end RAM fallback, and `LocalUiBlurEnabled` gating.
  */
 fun Modifier.searchGlassSurface(
     shape: Shape = RoundedCornerShape(SearchTokens.SearchBarRadius),
@@ -262,24 +266,39 @@ fun Modifier.searchGlassSurface(
     hasGlow: Boolean = false
 ): Modifier = composed {
     val uiBlurEnabled = LocalUiBlurEnabled.current
-    val borderBrush = Brush.verticalGradient(
-        listOf(
-            Color.White.copy(alpha = if (isActive) 0.40f else 0.24f),
-            Color.White.copy(alpha = if (isActive) 0.18f else 0.08f)
-        )
-    )
+    val isAmoled = LocalAmoledMode.current
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val isLowEnd = LocalContext.current.isLowEndHardware()
+    val fallbackFill = NetvioGlassTokens.fallbackFill(isAmoled)
+    val canBlur = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
 
     this
         .clip(shape)
         .then(
-            if (uiBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
+            if (canBlur) {
                 Modifier.hazeEffect(state = hazeState) {
-                    blurRadius = 18.dp
-                    tints = listOf(HazeTint(SearchTokens.GlassFill))
-                    fallbackTint = HazeTint(SearchTokens.GlassFallbackFill)
+                    backgroundColor = NetvioGlassTokens.backdropBaseColor(isAmoled)
+                    blurRadius = if (isLiquidGlass) {
+                        NetvioLiquidGlassTokens.CrystalBlurRadius
+                    } else {
+                        NetvioGlassTokens.AppleFrostBlurRadius
+                    }
+                    tints = if (isLiquidGlass) {
+                        NetvioLiquidGlassTokens.crystalHazeTints(
+                            isAmoled = isAmoled,
+                            variant = LiquidGlassVariant.DARK_CRYSTAL
+                        )
+                    } else {
+                        NetvioGlassTokens.appleDarkTints(
+                            material = NetvioGlassTokens.AppleHazeMaterial.ULTRA_THIN,
+                            isAmoled = isAmoled
+                        )
+                    }
+                    noiseFactor = if (isLiquidGlass) 0f else NetvioGlassTokens.AppleFrostNoiseFactor
+                    fallbackTint = HazeTint(fallbackFill)
                 }
             } else {
-                Modifier.background(SearchTokens.GlassFallbackFill, shape)
+                Modifier.background(fallbackFill, shape)
             }
         )
         .then(
@@ -287,16 +306,29 @@ fun Modifier.searchGlassSurface(
                 Modifier.drawBehind {
                     drawRoundRect(
                         color = Color.White.copy(alpha = 0.08f),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx()),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()),
                         style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx())
                     )
                 }
             } else Modifier
         )
-        .border(
-            width = SearchTokens.HairlineThickness,
-            brush = borderBrush,
-            shape = shape
+        .then(
+            if (isLiquidGlass) {
+                Modifier.liquidGlassButtonEdgeOverlay(
+                    shape = shape,
+                    isAmoled = isAmoled,
+                    pressProgress = if (isActive) 0.45f else 0f
+                )
+            } else {
+                Modifier.appleFrostedEdgeIllumination(
+                    shape = shape,
+                    isAmoled = isAmoled,
+                    borderWidth = SearchTokens.HairlineThickness,
+                    borderColorOverride = if (isActive) SearchTokens.GlassBorderActive else null,
+                    showBodySheen = isActive,
+                    showInnerTopGlow = canBlur
+                )
+            }
         )
 }
 
@@ -342,32 +374,35 @@ fun SearchGlassDropdown(
 
     val chevronAngle by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.82f, stiffness = 380f),
+        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else NetvioMotionTokens.SpringSnappy,
         label = "chevronRotation"
     )
+
+    var triggerBounds by remember { mutableStateOf<Rect?>(null) }
 
     // Outer box has 48dp height for accessible tap target
     Box(
         modifier = modifier
-            .height(48.dp),
+            .height(Dimens.minTouchTarget)
+            .onGloballyPositioned { triggerBounds = it.boundsInRoot() },
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(34.dp)
+                .height(Dimens.chipHeight)
                 .searchGlassSurface(
-                    shape = RoundedCornerShape(SearchTokens.DropdownRadius),
+                    shape = ShapeM,
                     hazeState = hazeState,
                     isActive = isFiltered || isExpanded
                 )
-                .tvFocusable(shape = RoundedCornerShape(SearchTokens.DropdownRadius))
+                .tvFocusable(shape = ShapeM)
                 .pressable(
                     role = Role.DropdownList,
                     onClickLabel = "$label filter, currently $displayLabel",
                     onClick = onToggleExpand
                 )
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = Dimens.spacing12),
             contentAlignment = Alignment.Center
         ) {
             Row(
@@ -379,7 +414,7 @@ fun SearchGlassDropdown(
                     targetState = displayLabel,
                     transitionSpec = {
                         if (reduceMotion) {
-                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            fadeIn(androidx.compose.animation.core.snap()) togetherWith fadeOut(androidx.compose.animation.core.snap())
                         } else {
                             fadeIn(tween(140)) togetherWith fadeOut(tween(110))
                         }
@@ -389,12 +424,10 @@ fun SearchGlassDropdown(
                 ) { currentLabel ->
                     Text(
                         text = currentLabel,
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
+                        style = AppTypography.bodySmall.copy(
                             fontWeight = if (isFiltered) FontWeight.Medium else FontWeight.Normal,
-                            fontSize = 12.sp,
-                            color = if (isFiltered) Color.White else SearchTokens.TextMuted
-                        ),
+                            color = if (isFiltered) TextPrimary else SearchTokens.TextMuted
+                        ).tabularNumbers(),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -403,10 +436,10 @@ fun SearchGlassDropdown(
                 Icon(
                     imageVector = Icons.Outlined.KeyboardArrowDown,
                     contentDescription = null,
-                    tint = if (isFiltered) Color.White else SearchTokens.TextMuted,
+                    tint = if (isFiltered) TextPrimary else SearchTokens.TextMuted,
                     modifier = Modifier
-                        .size(15.dp)
-                        .rotate(chevronAngle)
+                        .size(Dimens.iconS)
+                        .graphicsLayer { rotationZ = chevronAngle }
                 )
             }
         }
@@ -420,14 +453,14 @@ fun SearchGlassDropdown(
                 if (reduceMotion) {
                     popupAnim.snapTo(1f)
                 } else {
-                    popupAnim.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 460f))
+                    popupAnim.animateTo(1f, NetvioMotionTokens.SpringDialogScale)
                 }
             } else if (isPopupRendered) {
                 if (reduceMotion) {
                     popupAnim.snapTo(0f)
                     isPopupRendered = false
                 } else {
-                    popupAnim.animateTo(0f, tween(120, easing = FastOutSlowInEasing))
+                    popupAnim.animateTo(0f, tween(Motion.DurationPopoverExit, easing = Motion.EaseOutQuint))
                     isPopupRendered = false
                 }
             }
@@ -435,7 +468,7 @@ fun SearchGlassDropdown(
 
         if (isPopupRendered) {
             val density = LocalDensity.current
-            val popoverScale = 0.94f + (0.06f * popupAnim.value)
+            val popoverScale = NetvioMotionTokens.PopoverInitialScale + ((1f - NetvioMotionTokens.PopoverInitialScale) * popupAnim.value)
             val popoverAlpha = popupAnim.value
             val popoverOffsetY = (1f - popupAnim.value) * (-6f) * density.density
 
@@ -450,25 +483,19 @@ fun SearchGlassDropdown(
                 else -> TransformOrigin(0f, 0f)
             }
 
-            Popup(
+            AnchoredInWindowGlassPopup(
+                overlayKey = "search_filter_${label}_${isTrailing}_${isCenter}",
+                visible = true,
+                triggerBoundsInRoot = triggerBounds,
                 alignment = popupAlignment,
-                offset = IntOffset(0, with(density) { 48.dp.roundToPx() }),
-                onDismissRequest = onDismiss,
-                properties = PopupProperties(focusable = true)
-            ) {
-                val isAmoled = com.netvio.ui.theme.LocalAmoledMode.current
-                val popoverShape = RoundedCornerShape(SearchTokens.PopoverRadius)
-                val glassFill = if (isAmoled) Color(0xFF07070A) else Color(0xFF141522).copy(alpha = 0.96f)
-                val borderBrush = Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.35f),
-                        Color.White.copy(alpha = 0.08f)
-                    )
-                )
+                verticalOffsetPx = with(density) { Dimens.minTouchTarget.roundToPx() },
+                onDismissRequest = onDismiss
+            ) { inWindowHaze ->
+                val isAmoled = LocalAmoledMode.current
 
                 Box(
                     modifier = Modifier
-                        .widthIn(min = 150.dp, max = 220.dp)
+                        .widthIn(min = 152.dp, max = 224.dp)
                         .heightIn(max = 280.dp)
                         .graphicsLayer {
                             scaleX = popoverScale
@@ -477,22 +504,13 @@ fun SearchGlassDropdown(
                             translationY = popoverOffsetY
                             transformOrigin = origin
                         }
-                        .clip(popoverShape)
-                        .background(glassFill)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.06f),
-                                    Color.Transparent
-                                )
-                            )
+                        .netvioGlassCard(
+                            shape = ShapeCard,
+                            hazeState = inWindowHaze ?: hazeState,
+                            isAmoled = isAmoled,
+                            useSpecularBrush = true
                         )
-                        .border(
-                            width = SearchTokens.HairlineThickness,
-                            brush = borderBrush,
-                            shape = popoverShape
-                        )
-                        .padding(vertical = 4.dp)
+                        .padding(vertical = Dimens.spacing4)
                 ) {
                     Column(
                         modifier = Modifier
@@ -508,16 +526,19 @@ fun SearchGlassDropdown(
 
                             val rowAlpha by animateFloatAsState(
                                 targetValue = if (isExpanded) 1f else 0f,
-                                animationSpec = if (reduceMotion) tween(0) else tween(durationMillis = 140, delayMillis = if (index < 5) index * 15 else 80),
+                                animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(
+                                    durationMillis = Motion.DurationPopoverEnter,
+                                    delayMillis = if (index < 5) index * 16 else 80
+                                ),
                                 label = "rowAlpha_$index"
                             )
 
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(44.dp)
+                                    .heightIn(min = Dimens.minTouchTarget)
                                     .graphicsLayer { alpha = rowAlpha }
-                                    .tvFocusable(shape = RoundedCornerShape(8.dp))
+                                    .tvFocusable(shape = ShapeS)
                                     .pressable(
                                         role = Role.RadioButton,
                                         onClickLabel = "Select $option",
@@ -526,34 +547,35 @@ fun SearchGlassDropdown(
                                             onDismiss()
                                         }
                                     )
-                                    .padding(horizontal = 14.dp),
+                                    .padding(horizontal = Dimens.spacing12),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
                                     text = option,
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontWeight = if (isChosen) FontWeight.Medium else FontWeight.Normal,
+                                    style = AppTypography.bodySmall.copy(
                                         fontSize = 13.sp,
-                                        color = if (isChosen) Color.White else SearchTokens.TextMuted
-                                    ),
+                                        fontWeight = if (isChosen) FontWeight.Medium else FontWeight.Normal,
+                                        color = if (isChosen) TextPrimary else SearchTokens.TextMuted
+                                    ).tabularNumbers(),
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
 
                                 if (isChosen) {
+                                    Spacer(modifier = Modifier.width(Dimens.spacing8))
                                     val checkScale by animateFloatAsState(
                                         targetValue = 1f,
-                                        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.6f, stiffness = 500f),
+                                        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else NetvioMotionTokens.SpringMicro,
                                         label = "checkScale"
                                     )
                                     Icon(
                                         imageVector = Icons.Outlined.Check,
                                         contentDescription = "Selected",
-                                        tint = Color.White,
+                                        tint = TextPrimary,
                                         modifier = Modifier
-                                            .size(16.dp)
+                                            .size(Dimens.iconS)
                                             .graphicsLayer {
                                                 scaleX = checkScale
                                                 scaleY = checkScale
@@ -564,7 +586,7 @@ fun SearchGlassDropdown(
 
                             if (index < options.lastIndex) {
                                 SearchHairlineDivider(
-                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                    modifier = Modifier.padding(horizontal = Dimens.spacing12)
                                 )
                             }
                         }
@@ -589,8 +611,8 @@ fun RecentSearchRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
-                .tvFocusable(shape = RoundedCornerShape(8.dp))
+                .heightIn(min = Dimens.minTouchTarget)
+                .tvFocusable(shape = ShapeS)
                 .pressable(
                     role = Role.Button,
                     onClickLabel = "Search for $query",
@@ -602,19 +624,14 @@ fun RecentSearchRow(
                 imageVector = Icons.Outlined.History,
                 contentDescription = null,
                 tint = SearchTokens.TextLabel,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(Dimens.iconM)
             )
 
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
 
             Text(
                 text = query,
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 15.sp,
-                    color = Color.White
-                ),
+                style = AppTypography.bodyLarge.copy(fontSize = 15.sp, color = TextPrimary),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -622,7 +639,7 @@ fun RecentSearchRow(
 
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(Dimens.minTouchTarget)
                     .tvFocusable(shape = CircleShape)
                     .pressable(
                         role = Role.Button,
@@ -635,7 +652,7 @@ fun RecentSearchRow(
                     imageVector = Icons.Outlined.Close,
                     contentDescription = "Remove $query",
                     tint = SearchTokens.TextLabel,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(Dimens.iconS)
                 )
             }
         }
@@ -656,9 +673,9 @@ fun TrendingRankedRow(
 ) {
     val rankStr = String.format("%02d", rank)
     val rankAlpha = when (rank) {
-        1 -> 0.90f
-        2 -> 0.55f
-        else -> 0.35f
+        1 -> 0.92f
+        2 -> 0.68f
+        else -> 0.54f
     }
 
     val typeLabel = when (item.type) {
@@ -668,49 +685,45 @@ fun TrendingRankedRow(
         MediaType.LIVE_TV -> "Live TV"
     }
 
-    val metadataText = buildString {
-        append(typeLabel)
-        item.year?.let { append(" · $it") }
-        if (!item.quality.isNullOrBlank()) {
-            append(" · ${item.quality}")
-        }
-    }
+    val metadataText = listOfNotNull(
+        typeLabel,
+        item.year?.toString(),
+        item.quality?.takeIf { it.isNotBlank() }
+    ).joinToString(" · ")
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(68.dp)
-                .tvFocusable(shape = RoundedCornerShape(8.dp))
+                .heightIn(min = 72.dp)
+                .tvFocusable(shape = ShapeS)
                 .pressable(
                     onClickLabel = "Open ${item.title}",
                     onClick = onClick
                 )
-                .padding(vertical = 6.dp),
+                .padding(vertical = Dimens.spacing8),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Rank numeral with tabular digits
             Text(
                 text = rankStr,
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
+                style = AppTypography.titleLarge.copy(
                     fontWeight = FontWeight.Medium,
                     fontSize = 28.sp,
                     lineHeight = 30.sp,
                     letterSpacing = (-0.02).sp,
-                    color = Color.White.copy(alpha = rankAlpha),
-                    fontFeatureSettings = "tnum"
-                ),
-                modifier = Modifier.width(42.dp)
+                    color = Color.White.copy(alpha = rankAlpha)
+                ).tabularNumbers(),
+                modifier = Modifier.width(Dimens.spacing40)
             )
 
             // Poster thumbnail 36x54dp (exact 2:3 cinematic ratio)
             Box(
                 modifier = Modifier
                     .size(width = 36.dp, height = 54.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF14151F))
-                    .border(SearchTokens.HairlineThickness, SearchTokens.HairlineColor, RoundedCornerShape(8.dp)),
+                    .clip(ShapeS)
+                    .background(NetvioColors.SurfaceLow)
+                    .border(SearchTokens.HairlineThickness, SearchTokens.HairlineColor, ShapeS),
                 contentAlignment = Alignment.Center
             ) {
                 val poster = item.posterUrl ?: item.backdropUrl
@@ -722,7 +735,7 @@ fun TrendingRankedRow(
                 )
             }
 
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -735,7 +748,7 @@ fun TrendingRankedRow(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing2))
 
                 Text(
                     text = metadataText,
@@ -751,7 +764,7 @@ fun TrendingRankedRow(
 }
 
 /**
- * First result row: Best Match with exact 2:3 poster (62x93dp), isolated Play button, and golden star rating.
+ * First result row: Best match with exact 2:3 poster (64x96dp), isolated Play button, and golden star rating.
  */
 @Composable
 fun BestMatchResultRow(
@@ -767,13 +780,11 @@ fun BestMatchResultRow(
         MediaType.LIVE_TV -> "Live TV"
     }
 
-    val metadata = buildString {
-        append(typeLabel)
-        item.year?.let { append(" · $it") }
-        if (!item.quality.isNullOrBlank()) {
-            append(" · ${item.quality}")
-        }
-    }
+    val metadata = listOfNotNull(
+        typeLabel,
+        item.year?.toString(),
+        item.quality?.takeIf { it.isNotBlank() }
+    ).joinToString(" · ")
 
     val ratingNum = item.rating?.toFloatOrNull()?.let { String.format("%.1f", it) }
 
@@ -781,21 +792,21 @@ fun BestMatchResultRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .tvFocusable(shape = RoundedCornerShape(10.dp))
+                .tvFocusable(shape = ShapeM)
                 .pressable(
                     onClickLabel = "Open ${item.title}",
                     onClick = onClick
                 )
-                .padding(vertical = 12.dp),
+                .padding(vertical = Dimens.spacing12),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Poster 62 x 93 px (exact 2:3 cinematic ratio)
+            // Poster 64 x 96 dp (exact 2:3 cinematic ratio on 4dp grid)
             Box(
                 modifier = Modifier
-                    .size(width = 62.dp, height = 93.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF14151F))
-                    .border(SearchTokens.HairlineThickness, SearchTokens.HairlineColor, RoundedCornerShape(10.dp)),
+                    .size(width = 64.dp, height = 96.dp)
+                    .clip(ShapeM)
+                    .background(NetvioColors.SurfaceLow)
+                    .border(SearchTokens.HairlineThickness, SearchTokens.HairlineColor, ShapeM),
                 contentAlignment = Alignment.Center
             ) {
                 val poster = item.posterUrl ?: item.backdropUrl
@@ -807,19 +818,20 @@ fun BestMatchResultRow(
                 )
             }
 
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
 
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
-                    text = "BEST MATCH",
+                    text = "Best match",
                     style = SearchTokens.SectionLabel,
-                    color = SearchTokens.TextLabel
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing2))
 
                 Text(
                     text = sanitizeTitle(item.title),
@@ -828,7 +840,7 @@ fun BestMatchResultRow(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing4))
 
                 Text(
                     text = metadata,
@@ -837,12 +849,12 @@ fun BestMatchResultRow(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing4))
 
-                // Play pill button with 44dp hit area floor & isolated click consumption
+                // Play pill button with 48dp hit area floor & isolated click consumption
                 Box(
                     modifier = Modifier
-                        .height(44.dp)
+                        .height(Dimens.minTouchTarget)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -851,36 +863,35 @@ fun BestMatchResultRow(
                 ) {
                     Box(
                         modifier = Modifier
-                            .height(30.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color.White)
-                            .tvFocusable(shape = RoundedCornerShape(8.dp))
+                            .height(Dimens.chipHeight)
+                            .clip(ShapeS)
+                            .background(TextPrimary)
+                            .tvFocusable(shape = ShapeS)
                             .playButtonSpringPress(
                                 role = Role.Button,
                                 onClickLabel = "Play ${item.title}",
                                 onClick = onPlay
                             )
-                            .padding(horizontal = 14.dp),
+                            .padding(horizontal = Dimens.spacing12),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                         ) {
                             Icon(
                                 imageVector = LucideIcons.Play,
                                 contentDescription = null,
                                 tint = SearchTokens.DarkText,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(Dimens.iconS)
                             )
                             Text(
                                 text = "Play",
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
+                                style = AppTypography.bodySmall.copy(
                                     fontWeight = FontWeight.Medium,
-                                    fontSize = 12.sp,
                                     color = SearchTokens.DarkText
-                                )
+                                ),
+                                maxLines = 1
                             )
                         }
                     }
@@ -889,26 +900,20 @@ fun BestMatchResultRow(
 
             // Rating aligned to right with filled star and tabular numbers
             if (ratingNum != null) {
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(Dimens.spacing8))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Star,
                         contentDescription = "Rating $ratingNum",
                         tint = SearchTokens.RatingGold,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(Dimens.iconS)
                     )
                     Text(
                         text = ratingNum,
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 12.sp,
-                            color = Color.White,
-                            fontFeatureSettings = "tnum"
-                        )
+                        style = AppTypography.timeLabel.copy(color = TextPrimary)
                     )
                 }
             }
@@ -934,13 +939,11 @@ fun CompactResultRow(
         MediaType.LIVE_TV -> "Live TV"
     }
 
-    val metadata = buildString {
-        append(typeLabel)
-        item.year?.let { append(" · $it") }
-        if (!item.quality.isNullOrBlank()) {
-            append(" · ${item.quality}")
-        }
-    }
+    val metadata = listOfNotNull(
+        typeLabel,
+        item.year?.toString(),
+        item.quality?.takeIf { it.isNotBlank() }
+    ).joinToString(" · ")
 
     val ratingNum = item.rating?.toFloatOrNull()?.let { String.format("%.1f", it) }
 
@@ -948,22 +951,22 @@ fun CompactResultRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(68.dp)
-                .tvFocusable(shape = RoundedCornerShape(8.dp))
+                .heightIn(min = 72.dp)
+                .tvFocusable(shape = ShapeS)
                 .pressable(
                     onClickLabel = "Open ${item.title}",
                     onClick = onClick
                 )
-                .padding(vertical = 4.dp),
+                .padding(vertical = Dimens.spacing8),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Poster 40 x 60 px (exact 2:3 cinematic ratio)
+            // Poster 40 x 60 dp (exact 2:3 cinematic ratio on 4dp grid)
             Box(
                 modifier = Modifier
                     .size(width = 40.dp, height = 60.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF14151F))
-                    .border(SearchTokens.HairlineThickness, SearchTokens.HairlineColor, RoundedCornerShape(8.dp)),
+                    .clip(ShapeS)
+                    .background(NetvioColors.SurfaceLow)
+                    .border(SearchTokens.HairlineThickness, SearchTokens.HairlineColor, ShapeS),
                 contentAlignment = Alignment.Center
             ) {
                 val poster = item.posterUrl ?: item.backdropUrl
@@ -975,7 +978,7 @@ fun CompactResultRow(
                 )
             }
 
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -988,7 +991,7 @@ fun CompactResultRow(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing2))
 
                 Text(
                     text = metadata,
@@ -999,26 +1002,20 @@ fun CompactResultRow(
             }
 
             if (ratingNum != null) {
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(Dimens.spacing8))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Star,
                         contentDescription = "Rating $ratingNum",
                         tint = SearchTokens.RatingGold,
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier.size(Dimens.iconS)
                     )
                     Text(
                         text = ratingNum,
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 11.5.sp,
-                            color = Color.White,
-                            fontFeatureSettings = "tnum"
-                        )
+                        style = AppTypography.timeLabel.copy(color = TextPrimary)
                     )
                 }
             }
@@ -1029,59 +1026,59 @@ fun CompactResultRow(
 }
 
 /**
- * Calm, minimal placeholder row respecting v1.0.7 loading rules (no infinite shimmer loops).
+ * Calm, minimal placeholder row (no infinite shimmer loops).
  */
 @Composable
 fun ResultSkeletonRow(
     isFirst: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val blockColor = Color(0xFF161722)
+    val blockColor = SkeletonBase
 
     Column(modifier = modifier.fillMaxWidth()) {
         if (isFirst) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 12.dp),
+                    .padding(vertical = Dimens.spacing12),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(width = 62.dp, height = 93.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(width = 64.dp, height = 96.dp)
+                        .clip(ShapeM)
                         .background(blockColor)
                 )
 
-                Spacer(modifier = Modifier.width(14.dp))
+                Spacer(modifier = Modifier.width(Dimens.spacing12))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Box(
                         modifier = Modifier
-                            .size(width = 70.dp, height = 10.dp)
-                            .clip(RoundedCornerShape(4.dp))
+                            .size(width = 72.dp, height = 12.dp)
+                            .clip(RoundedCornerShape(NetvioRadii.xs))
                             .background(blockColor)
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing8))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(0.75f)
                             .height(16.dp)
-                            .clip(RoundedCornerShape(4.dp))
+                            .clip(RoundedCornerShape(NetvioRadii.xs))
                             .background(blockColor)
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing8))
                     Box(
                         modifier = Modifier
-                            .size(width = 90.dp, height = 11.dp)
-                            .clip(RoundedCornerShape(4.dp))
+                            .size(width = 92.dp, height = 12.dp)
+                            .clip(RoundedCornerShape(NetvioRadii.xs))
                             .background(blockColor)
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing12))
                     Box(
                         modifier = Modifier
-                            .size(width = 60.dp, height = 26.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .size(width = 64.dp, height = 28.dp)
+                            .clip(ShapeS)
                             .background(blockColor)
                     )
                 }
@@ -1090,42 +1087,42 @@ fun ResultSkeletonRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(68.dp)
-                    .padding(vertical = 4.dp),
+                    .height(72.dp)
+                    .padding(vertical = Dimens.spacing8),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
                         .size(width = 40.dp, height = 60.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(ShapeS)
                         .background(blockColor)
                 )
 
-                Spacer(modifier = Modifier.width(14.dp))
+                Spacer(modifier = Modifier.width(Dimens.spacing12))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(0.65f)
-                            .height(14.dp)
-                            .clip(RoundedCornerShape(4.dp))
+                            .height(16.dp)
+                            .clip(RoundedCornerShape(NetvioRadii.xs))
                             .background(blockColor)
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing8))
                     Box(
                         modifier = Modifier
-                            .size(width = 80.dp, height = 10.dp)
-                            .clip(RoundedCornerShape(4.dp))
+                            .size(width = 80.dp, height = 12.dp)
+                            .clip(RoundedCornerShape(NetvioRadii.xs))
                             .background(blockColor)
                     )
                 }
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(Dimens.spacing12))
 
                 Box(
                     modifier = Modifier
-                        .size(width = 30.dp, height = 12.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .size(width = 32.dp, height = 12.dp)
+                        .clip(RoundedCornerShape(NetvioRadii.xs))
                         .background(blockColor)
                 )
             }
@@ -1152,61 +1149,62 @@ fun SearchGlassToast(
 
     AnimatedVisibility(
         visible = isVisible,
-        enter = if (reduceMotion) fadeIn(tween(0)) else (
+        enter = if (reduceMotion) fadeIn(androidx.compose.animation.core.snap()) else (
             slideInVertically(
                 initialOffsetY = { it },
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 400f)
-            ) + fadeIn(tween(180))
+                animationSpec = NetvioMotionTokens.SpringSpatial
+            ) + fadeIn(tween(Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint))
         ),
-        exit = if (reduceMotion) fadeOut(tween(0)) else (
+        exit = if (reduceMotion) fadeOut(androidx.compose.animation.core.snap()) else (
             slideOutVertically(
                 targetOffsetY = { it },
-                animationSpec = tween(140, easing = FastOutSlowInEasing)
-            ) + fadeOut(tween(140))
+                animationSpec = tween(Motion.DurationExit, easing = Motion.EaseOutQuint)
+            ) + fadeOut(tween(Motion.DurationExit))
         ),
         modifier = modifier.imePadding()
     ) {
         Box(
             modifier = Modifier
-                .searchGlassSurface(
-                    shape = RoundedCornerShape(14.dp),
+                .netvioGlassCard(
+                    shape = ShapeCard,
                     hazeState = hazeState,
-                    isActive = false
+                    useSpecularBrush = true
                 )
-                .background(Color(0xFF14151F).copy(alpha = 0.95f))
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(start = Dimens.spacing16, end = Dimens.spacing8, top = Dimens.spacing4, bottom = Dimens.spacing4)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
             ) {
                 Text(
                     text = message,
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = 13.sp,
-                        color = Color.White
-                    )
+                    style = AppTypography.bodySmall.copy(fontSize = 13.sp, color = TextPrimary),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .padding(vertical = Dimens.spacing8)
                 )
 
                 if (actionLabel != null) {
-                    Text(
-                        text = actionLabel,
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 13.sp,
-                            color = Color.White
-                        ),
+                    Box(
                         modifier = Modifier
-                            .tvFocusable(shape = RoundedCornerShape(6.dp))
+                            .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
+                            .tvFocusable(shape = ShapeS)
                             .pressable(
                                 role = Role.Button,
+                                onClickLabel = actionLabel,
                                 onClick = onActionClick
                             )
-                            .padding(vertical = 4.dp, horizontal = 4.dp)
-                    )
+                            .padding(horizontal = Dimens.spacing8),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = actionLabel,
+                            style = AppTypography.labelLarge.copy(fontSize = 13.sp, color = TextPrimary),
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

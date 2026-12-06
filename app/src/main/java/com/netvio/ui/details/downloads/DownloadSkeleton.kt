@@ -29,6 +29,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.EuthopiarRadii
+import com.netvio.ui.theme.SkeletonBase
+import com.netvio.ui.theme.SkeletonHighlight
 
 /**
  * Editorial loading skeleton screen:
@@ -145,8 +149,8 @@ fun rememberEditorialShimmerBrush(): Brush {
     if (reduceMotion) {
         return Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.08f),
-                Color.White.copy(alpha = 0.08f)
+                SkeletonBase,
+                SkeletonBase
             )
         )
     }
@@ -169,9 +173,9 @@ fun rememberEditorialShimmerBrush(): Brush {
 
     return Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.04f),
-            Color.White.copy(alpha = 0.12f),
-            Color.White.copy(alpha = 0.04f)
+            SkeletonBase,
+            SkeletonHighlight,
+            SkeletonBase
         ),
         start = Offset(translateAnim, 0f),
         end = Offset(translateAnim + bandWidthPx, 0f)

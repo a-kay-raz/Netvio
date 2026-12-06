@@ -1,6 +1,8 @@
 package com.netvio.ui.profile
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,10 +18,14 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
@@ -27,10 +33,12 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,9 +51,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -53,22 +64,59 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.AppGlassTypography
+import com.netvio.ui.theme.ApplyWindowBlurEffect
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
-import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeDialog
+import com.netvio.ui.theme.ShapeM
+import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.netvioGlassCard
+import com.netvio.ui.theme.pressable
+import com.netvio.ui.theme.rememberWindowDimensions
+import com.netvio.ui.theme.tabularNumbers
+import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.launch
 import kotlin.math.min
 
 /**
- * Interactive Circular Crop Dialog ported with Netvio frosted glass design.
+ * Interactive Circular Crop Dialog with canonical frosted glass, tablet/landscape bounds, and GPU entrance.
  */
 @Composable
 fun DetroitCircleCropDialog(
     sourceBitmap: Bitmap,
     onDismissRequest: () -> Unit,
     onCropConfirmed: (Bitmap) -> Unit,
+    hazeState: HazeState? = null,
 ) {
-    val isAmoled = LocalAmoledMode.current
-    val cardShape = RoundedCornerShape(NetvioGlassTokens.RadiusDialog)
-    val fallbackColor = NetvioGlassTokens.fallbackFill(isAmoled)
+    val reduceMotion = LocalReduceMotion.current
+    val coroutineScope = rememberCoroutineScope()
+    val dialogAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    var isClosing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (!reduceMotion) {
+            dialogAnim.animateTo(1f, NetvioMotionTokens.SpringDialogScale)
+        } else {
+            dialogAnim.snapTo(1f)
+        }
+    }
+
+    fun animateDismiss(action: () -> Unit = onDismissRequest) {
+        if (isClosing) return
+        isClosing = true
+        coroutineScope.launch {
+            if (!reduceMotion) {
+                dialogAnim.animateTo(0f, tween(Motion.DurationExit, easing = Motion.EaseOutQuint))
+            }
+            action()
+        }
+    }
+
     val sourceImageBitmap = remember(sourceBitmap) { sourceBitmap.asImageBitmap() }
 
     var zoomFactor by remember { mutableFloatStateOf(1.0f) }
@@ -78,30 +126,43 @@ fun DetroitCircleCropDialog(
     // Reusable Path instance to avoid per-frame heap allocations inside draw
     val maskPath = remember { Path().apply { fillType = PathFillType.EvenOdd } }
 
+    val animVal = dialogAnim.value
+    val scrimAlpha = if (reduceMotion) NetvioGlassTokens.ScrimAlpha else (NetvioGlassTokens.ScrimAlpha * animVal).coerceIn(0f, NetvioGlassTokens.ScrimAlpha)
+    val cardScale = if (reduceMotion) 1f else NetvioMotionTokens.DialogInitialScale + (1f - NetvioMotionTokens.DialogInitialScale) * animVal
+    val cardTranslationY = if (reduceMotion) 0f else (1f - animVal) * 24f
+
     Dialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = { animateDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        ApplyWindowBlurEffect()
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = NetvioGlassTokens.ScrimAlpha))
+                .background(Color.Black.copy(alpha = scrimAlpha))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismissRequest
+                    onClick = { animateDismiss() }
                 ),
             contentAlignment = Alignment.Center
         ) {
+            val windowDims = rememberWindowDimensions()
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .clip(cardShape)
-                    .background(fallbackColor)
-                    .border(
-                        width = NetvioGlassTokens.HairlineWidth,
-                        color = NetvioGlassTokens.HairlineBorder,
-                        shape = cardShape
+                    .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing16, baseEnd = Dimens.spacing16, includeRailClearance = false)
+                    .widthIn(max = if (windowDims.isCompactHeight) 560.dp else Dimens.maxDialogWidth)
+                    .fillMaxWidth()
+                    .heightIn(max = windowDims.dialogMaxHeight())
+                    .graphicsLayer {
+                        alpha = animVal.coerceIn(0f, 1f)
+                        scaleX = cardScale
+                        scaleY = cardScale
+                        translationY = cardTranslationY
+                    }
+                    .netvioGlassCard(
+                        shape = ShapeDialog,
+                        hazeState = hazeState
                     )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -110,64 +171,78 @@ fun DetroitCircleCropDialog(
                     )
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                 ) {
                     // Header Row
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 20.dp),
+                            .padding(start = Dimens.spacing24, end = Dimens.spacing12, top = Dimens.spacing16, bottom = Dimens.spacing16),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Crop Avatar",
-                                style = NetvioGlassTokens.HeaderTitle,
+                                style = AppGlassTypography.sheetTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(Dimens.spacing4))
                             Text(
-                                text = "Drag image to frame • Adjust zoom below",
-                                style = NetvioGlassTokens.HeaderSubtitle,
+                                text = "Drag to frame, adjust zoom below",
+                                style = AppGlassTypography.sheetSubtitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
+
+                        Spacer(modifier = Modifier.width(Dimens.spacing8))
 
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, CircleShape)
-                                .clickable { onDismissRequest() },
+                                .size(Dimens.minTouchTarget)
+                                .pressable(
+                                    scaleDown = NetvioMotionTokens.PressScaleCompact,
+                                    role = Role.Button,
+                                    onClickLabel = "Close",
+                                    onClick = { animateDismiss() }
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "Close",
-                                tint = Color.White.copy(alpha = 0.72f),
-                                modifier = Modifier.size(18.dp),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(NetvioColors.SurfaceSubtle)
+                                    .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Close",
+                                    tint = NetvioColors.TextWhite72,
+                                    modifier = Modifier.size(Dimens.iconM),
+                                )
+                            }
                         }
                     }
 
-                    // Subtle Hairline Divider
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(NetvioGlassTokens.HairlineWidth)
-                            .background(NetvioGlassTokens.HairlineDivider)
-                    )
+                    HairlineDivider()
 
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                            .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing16),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         val srcW = sourceBitmap.width.toFloat()
                         val srcH = sourceBitmap.height.toFloat()
-                        val dynamicAspectRatio = remember(srcW, srcH) {
-                            if (srcH > 0) (srcW / srcH).coerceIn(0.68f, 1.48f) else 1f
+                        val dynamicAspectRatio = remember(srcW, srcH, windowDims.isCompactHeight) {
+                            val raw = if (srcH > 0) (srcW / srcH).coerceIn(0.68f, 1.48f) else 1f
+                            if (windowDims.isCompactHeight) raw.coerceAtLeast(1.35f) else raw
                         }
 
                         var viewportSizePx by remember { mutableStateOf(Size.Zero) }
@@ -175,10 +250,11 @@ fun DetroitCircleCropDialog(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .then(if (windowDims.isCompactHeight) Modifier.heightIn(max = 180.dp) else Modifier)
                                 .aspectRatio(dynamicAspectRatio)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFF161822))
-                                .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, RoundedCornerShape(14.dp))
+                                .clip(ShapeM)
+                                .background(NetvioColors.SurfaceLow)
+                                .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, ShapeM)
                                 .pointerInput(Unit) {
                                     detectDragGestures { change, dragAmount ->
                                         change.consume()
@@ -210,14 +286,12 @@ fun DetroitCircleCropDialog(
                                 val imgLeft = circleCenterX - (drawW / 2f) + clampedPanX
                                 val imgTop = circleCenterY - (drawH / 2f) + clampedPanY
 
-                                // 1. Draw image full brightness
                                 drawImage(
                                     image = sourceImageBitmap,
                                     dstOffset = IntOffset(imgLeft.toInt(), imgTop.toInt()),
                                     dstSize = IntSize(drawW.toInt(), drawH.toInt()),
                                 )
 
-                                // 2. Translucent dark vignette mask outside circle (reusing maskPath)
                                 maskPath.reset()
                                 maskPath.addRect(Rect(0f, 0f, vw, vh))
                                 maskPath.addOval(
@@ -228,9 +302,8 @@ fun DetroitCircleCropDialog(
                                         circleCenterY + circleRadius,
                                     )
                                 )
-                                drawPath(maskPath, color = Color(0x99000000))
+                                drawPath(maskPath, color = NetvioColors.Background.copy(alpha = 0.65f))
 
-                                // 3. Crisp white circular border (No red!)
                                 drawCircle(
                                     color = Color.White.copy(alpha = 0.80f),
                                     radius = circleRadius,
@@ -240,9 +313,8 @@ fun DetroitCircleCropDialog(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing12))
 
-                        // Zoom Slider
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -250,12 +322,7 @@ fun DetroitCircleCropDialog(
                         ) {
                             Text(
                                 text = "Zoom Level",
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.Normal,
-                                    fontSize = 13.sp,
-                                    color = ProfileGlassTokens.TextMuted50
-                                )
+                                style = AppGlassTypography.caption.copy(fontSize = 13.sp)
                             )
                             Text(
                                 text = "${(zoomFactor * 100).toInt()}%",
@@ -264,7 +331,7 @@ fun DetroitCircleCropDialog(
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 13.sp,
                                     color = Color.White
-                                )
+                                ).tabularNumbers()
                             )
                         }
 
@@ -280,12 +347,11 @@ fun DetroitCircleCropDialog(
                             modifier = Modifier.fillMaxWidth(),
                         )
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing12))
 
-                        // Actions: Reset & Apply
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ProfileGlassPill(
@@ -295,7 +361,7 @@ fun DetroitCircleCropDialog(
                                     panOffsetY = 0f
                                     zoomFactor = 1.0f
                                 },
-                                visualHeight = 44.dp,
+                                visualHeight = Dimens.buttonHeight,
                                 fontSize = 14,
                                 modifier = Modifier.weight(1f)
                             )
@@ -334,7 +400,7 @@ fun DetroitCircleCropDialog(
                                         cropRadius = srcRadius,
                                         targetOutputSize = 512,
                                     )
-                                    onCropConfirmed(cropped)
+                                    animateDismiss { onCropConfirmed(cropped) }
                                 },
                                 modifier = Modifier.weight(1f)
                             )

@@ -4,10 +4,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.netvio.ui.components.LocalSnackbarController
 import com.netvio.ui.settings.components.OpenSettingsSectionHeader
 import com.netvio.ui.settings.components.SettingsScaffold
+import com.netvio.ui.theme.Dimens
 import com.netvio.ui.tv.TvCompanionPanel
 
 @Composable
@@ -24,12 +24,12 @@ fun TvCompanionSettingsPage(
     ) { _ ->
         OpenSettingsSectionHeader(title = "TV Companion & Remote")
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(Dimens.spacing12))
 
         TvCompanionPanel(
             onShowMessage = { msg -> snackbarController.show(msg) }
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(Dimens.spacing24))
     }
 }

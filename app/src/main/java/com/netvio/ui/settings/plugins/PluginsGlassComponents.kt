@@ -1,33 +1,34 @@
 package com.netvio.ui.settings.plugins
 
-import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import com.netvio.ui.theme.adaptiveHorizontalSafePadding
-import com.netvio.ui.theme.rememberWindowDimensions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -39,9 +40,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -50,83 +50,96 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.netvio.ui.theme.AppFontFamily
+import com.netvio.data.preferences.GlassStyle
+import com.netvio.ui.theme.AppGlassTypography
+import com.netvio.ui.theme.AppTypography
+import com.netvio.ui.theme.ApplyWindowBlurEffect
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.NetvioLiquidGlassTokens
 import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.NetvioRadii
+import com.netvio.ui.theme.LiquidGlassVariant
 import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalGlassStyle
 import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.LocalUiBlurEnabled
+import com.netvio.ui.theme.liquidGlassButtonEdgeOverlay
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeM
+import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.netvioGlassCard
+import com.netvio.ui.theme.isLowEndHardware
+import com.netvio.ui.theme.pressable
+import com.netvio.ui.theme.rememberGpuToggleProgress
+import com.netvio.ui.theme.rememberWindowDimensions
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.launch
 
 /**
  * Standard Design Tokens for the Plugins & Addons subsystem.
- * Strictly adheres to white-on-dark, frosted glass, and pure monochrome status semantics.
+ * Delegates internally to canonical `ui/theme/` tokens while preserving public tested API fields.
  */
 object PluginsGlassTokens {
-    val BaseDarkBackground = Color(0xFF0B0B0F)
-    val AmoledBackground = Color(0xFF000000)
+    val BaseDarkBackground = NetvioColors.Background
+    val AmoledBackground = NetvioColors.AmoledBackground
 
     val GlassFill = Color.White.copy(alpha = 0.07f)
-    val GlassFillPressed = Color.White.copy(alpha = 0.10f)
-    val GlassFillDisabled = Color.White.copy(alpha = 0.04f)
+    val GlassFillPressed = NetvioColors.SurfaceElevated
+    val GlassFillDisabled = NetvioColors.SurfaceDisabled
 
-    val HairlineBorder = Color.White.copy(alpha = 0.16f)
-    val HairlineDivider = Color.White.copy(alpha = 0.10f)
+    val HairlineBorder = NetvioColors.HairlineBorder
+    val HairlineDivider = NetvioColors.HairlineDivider
 
-    val SheetGlassFill = Color(0xFF0F1219).copy(alpha = 0.60f)
-    val SheetGlassFallback = Color(0xFF0F1219).copy(alpha = 0.95f)
-    val SheetGlassAmoledFill = Color(0xFF06070A).copy(alpha = 0.66f)
+    val SheetGlassFill = NetvioColors.GlassBaseDark.copy(alpha = 0.60f)
+    val SheetGlassFallback = NetvioColors.GlassFallbackDark
+    val SheetGlassAmoledFill = NetvioColors.GlassAmoledBase.copy(alpha = 0.66f)
 
-    val DialogGlassFill = Color(0xFF0F1219).copy(alpha = 0.60f)
-    val DialogGlassFallback = Color(0xFF0F1219).copy(alpha = 0.95f)
-    val DialogGlassAmoledFill = Color(0xFF06070A).copy(alpha = 0.66f)
+    val DialogGlassFill = NetvioColors.GlassBaseDark.copy(alpha = 0.60f)
+    val DialogGlassFallback = NetvioColors.GlassFallbackDark
+    val DialogGlassAmoledFill = NetvioColors.GlassAmoledBase.copy(alpha = 0.66f)
 
     val TextPrimary = Color.White
     val TextSecondary = Color.White.copy(alpha = 0.55f)
-    val TextTertiary = Color.White.copy(alpha = 0.45f)
+    val TextTertiary = NetvioColors.TextWhite45
     val TextSheetBody = Color.White.copy(alpha = 0.62f)
-    val TextDark = Color(0xFF0B0B0F)
+    val TextDark = NetvioColors.TextDark
 
-    val HairlineWidth = 0.5.dp
+    val HairlineWidth = Dimens.HairlineWidth
 
-    val RadiusTiny = 8.dp
-    val RadiusInput = 12.dp
+    val RadiusTiny = NetvioRadii.s
+    val RadiusInput = NetvioRadii.m
     val RadiusIcon = 13.dp
-    val RadiusProviderIcon = 16.dp
-    val RadiusSheet = 28.dp
-    val RadiusDialog = 28.dp
+    val RadiusProviderIcon = NetvioRadii.card
+    val RadiusSheet = NetvioRadii.sheet
+    val RadiusDialog = NetvioRadii.dialog
     val RadiusPill = 999.dp
 }
 
 /**
  * Checks if the device has low RAM to eliminate background blurs cleanly.
  */
-fun Context.isLowEndDevice(): Boolean {
-    return try {
-        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        am?.isLowRamDevice == true
-    } catch (_: Exception) {
-        false
-    }
-}
+fun Context.isLowEndDevice(): Boolean = isLowEndHardware()
 
 /**
  * Large-surface glass modifier (compact top bar, bottom sheets, dialogs).
  * Supports Haze background blur where supported, with AMOLED and low-end fallbacks.
+ * Never double-paints an opaque fill on top of [hazeEffect].
  */
 fun Modifier.pluginsGlassSurface(
     shape: Shape = RoundedCornerShape(PluginsGlassTokens.RadiusSheet),
@@ -136,38 +149,77 @@ fun Modifier.pluginsGlassSurface(
 ): Modifier = composed {
     val isAmoled = LocalAmoledMode.current
     val uiBlurEnabled = LocalUiBlurEnabled.current
-    val context = LocalContext.current
-    val isLowEnd = remember(context) { context.isLowEndDevice() }
-    val canBlur = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val isLowEnd = LocalContext.current.isLowEndHardware()
+    val canBlur = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
 
-    val baseColor = when {
-        !uiBlurEnabled || isLowEnd -> if (isSheetOrDialog) PluginsGlassTokens.SheetGlassFallback else Color(0xF0101118)
-        isAmoled -> if (isSheetOrDialog) PluginsGlassTokens.SheetGlassAmoledFill else PluginsGlassTokens.GlassFill
-        isSheetOrDialog -> PluginsGlassTokens.SheetGlassFill
+    val tintColor = when {
+        isSheetOrDialog && !isLowEnd && uiBlurEnabled && isLiquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (isAmoled) NetvioLiquidGlassTokens.GlazeAmoled.copy(alpha = 0.56f)
+            else NetvioLiquidGlassTokens.GlazeDark.copy(alpha = 0.48f)
+        }
+        isSheetOrDialog -> NetvioGlassTokens.sheetWindowFill(
+            isAmoled = isAmoled,
+            blurEnabled = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        )
+        isAmoled -> NetvioColors.SurfaceSubtle
         else -> PluginsGlassTokens.GlassFill
     }
-
-    val blurModifier = if (canBlur && hazeState != null) {
-        Modifier.hazeEffect(state = hazeState) {
-            blurRadius = if (isSheetOrDialog) 24.dp else 18.dp
-        }
+    val fallback = if (isSheetOrDialog) {
+        NetvioGlassTokens.sheetWindowFill(
+            isAmoled = isAmoled,
+            blurEnabled = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        )
+    } else if (isAmoled) {
+        NetvioColors.GlassFallbackAmoled
     } else {
-        Modifier
+        NetvioColors.GlassFallbackDark
     }
 
     this
         .clip(shape)
-        .then(blurModifier)
-        .background(baseColor, shape)
         .then(
-            if (border) Modifier.border(PluginsGlassTokens.HairlineWidth, PluginsGlassTokens.HairlineBorder, shape)
-            else Modifier
+            if (canBlur) {
+                Modifier.hazeEffect(state = hazeState) {
+                    backgroundColor = NetvioGlassTokens.backdropBaseColor(isAmoled)
+                    blurRadius = if (isLiquidGlass) {
+                        NetvioLiquidGlassTokens.CrystalBlurRadius
+                    } else {
+                        NetvioGlassTokens.AppleFrostBlurRadius
+                    }
+                    tints = if (isLiquidGlass) {
+                        NetvioLiquidGlassTokens.crystalHazeTints(
+                            isAmoled = isAmoled,
+                            variant = LiquidGlassVariant.DARK_CRYSTAL
+                        )
+                    } else {
+                        NetvioGlassTokens.appleDarkTints(
+                            material = if (isSheetOrDialog) {
+                                NetvioGlassTokens.AppleHazeMaterial.REGULAR
+                            } else {
+                                NetvioGlassTokens.AppleHazeMaterial.THIN
+                            },
+                            isAmoled = isAmoled
+                        )
+                    }
+                    noiseFactor = if (isLiquidGlass) 0f else NetvioGlassTokens.AppleFrostNoiseFactor
+                    fallbackTint = HazeTint(fallback)
+                }
+            } else {
+                Modifier.background(if (!uiBlurEnabled || isLowEnd || isSheetOrDialog) fallback else tintColor, shape)
+            }
+        )
+        .then(
+            when {
+                isLiquidGlass && border -> Modifier.liquidGlassButtonEdgeOverlay(shape = shape, isAmoled = isAmoled)
+                border -> Modifier.border(PluginsGlassTokens.HairlineWidth, PluginsGlassTokens.HairlineBorder, shape)
+                else -> Modifier
+            }
         )
 }
 
 /**
- * Standard glass row modifier without blur (for list rows, row tiles, chips, toggles).
- * Strictly adheres to 7% white fill and 0.5dp hairline border at 16% white.
+ * Standard glass row modifier without blur (for list rows, chips, toggles).
  */
 fun Modifier.pluginsRowGlass(
     shape: Shape = RoundedCornerShape(PluginsGlassTokens.RadiusIcon),
@@ -181,9 +233,7 @@ fun Modifier.pluginsRowGlass(
     )
 
 /**
- * Tactile spring press feedback with Emil Kowalski standard scale and natural bounce.
- * Uses collectIsPressedAsState for zero-latency scroll/swipe gesture compatibility.
- * Respects Reduce Motion by falling back to quick opacity fades (120ms in, 100ms out).
+ * Tactile spring press feedback delegating to canonical [Modifier.pressable] in `ui/theme/Motion.kt`.
  */
 fun Modifier.pluginsPressable(
     enabled: Boolean = true,
@@ -191,43 +241,13 @@ fun Modifier.pluginsPressable(
     pressedAlpha: Float = 0.90f,
     role: Role? = Role.Button,
     onClick: () -> Unit
-): Modifier = composed {
-    val reduceMotion = LocalReduceMotion.current
-    val haptic = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled && !reduceMotion) scaleDown else 1f,
-        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
-        label = "pluginsPressScale"
-    )
-
-    val alpha by animateFloatAsState(
-        targetValue = if (isPressed && enabled) pressedAlpha else 1f,
-        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
-        label = "pluginsPressAlpha"
-    )
-
-    this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            this.alpha = alpha
-        }
-        .clickable(
-            interactionSource = interactionSource,
-            indication = null,
-            enabled = enabled,
-            role = role,
-            onClick = {
-                try {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                } catch (_: Exception) {}
-                onClick()
-            }
-        )
-}
+): Modifier = pressable(
+    enabled = enabled,
+    scaleDown = scaleDown,
+    pressedAlpha = pressedAlpha,
+    role = role,
+    onClick = onClick
+)
 
 /**
  * 0.5dp Hairline Divider.
@@ -245,10 +265,7 @@ fun PluginsHairlineDivider(
 }
 
 /**
- * 48x28dp Custom Glass Toggle Switch with 48dp minimum touch target.
- * - When ON: solid white track with near-black 20dp knob.
- * - When OFF: glass track (7% fill, 0.5dp hairline border) with 60% white knob.
- * - Snappy spring-driven knob travel (Apple UISwitch standard) and smooth track crossfade.
+ * 48x28dp Custom Glass Toggle Switch driven purely by GPU `graphicsLayer { translationX }`.
  */
 @Composable
 fun PluginsGlassToggle(
@@ -258,52 +275,54 @@ fun PluginsGlassToggle(
     modifier: Modifier = Modifier
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val colorSpec = if (reduceMotion) snap<Color>() else tween<Color>(Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint)
 
     val trackBg by animateColorAsState(
         targetValue = if (checked) Color.White else PluginsGlassTokens.GlassFill,
-        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 180, easing = FastOutSlowInEasing),
+        animationSpec = colorSpec,
         label = "pluginsToggleTrackBg"
     )
     val knobColor by animateColorAsState(
         targetValue = if (checked) PluginsGlassTokens.TextDark else Color.White.copy(alpha = 0.60f),
-        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 180, easing = FastOutSlowInEasing),
+        animationSpec = colorSpec,
         label = "pluginsToggleKnobColor"
     )
 
-    // Travel from 4.dp (left) to 24.dp (right) within 48.dp track using iOS-grade spring snap
-    val knobOffset by animateDpAsState(
-        targetValue = if (checked) 24.dp else 4.dp,
-        animationSpec = if (reduceMotion) tween(0) else NetvioMotionTokens.SpringToggleKnob,
-        label = "toggleKnobOffset"
-    )
+    val knobProgress by rememberGpuToggleProgress(checked)
+    val knobTravelPx = with(density) { Dimens.spacing20.toPx() }
 
     Box(
         modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .pluginsPressable(enabled = enabled, scaleDown = 1f) {
+            .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
+            .pluginsPressable(enabled = enabled, scaleDown = 1f, role = Role.Switch) {
                 onCheckedChange(!checked)
             },
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .size(width = 48.dp, height = 28.dp)
-                .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
+                .size(width = Dimens.spacing48, height = 28.dp)
+                .clip(CircleShape)
                 .background(trackBg)
                 .then(
                     if (!checked) Modifier.border(
                         PluginsGlassTokens.HairlineWidth,
                         PluginsGlassTokens.HairlineBorder,
-                        RoundedCornerShape(PluginsGlassTokens.RadiusPill)
+                        CircleShape
                     ) else Modifier
-                ),
+                )
+                .padding(horizontal = Dimens.spacing4),
             contentAlignment = Alignment.CenterStart
         ) {
             Box(
                 modifier = Modifier
-                    .offset(x = knobOffset)
-                    .size(20.dp)
+                    .graphicsLayer {
+                        val sign = if (isRtl) -1f else 1f
+                        translationX = sign * knobProgress * knobTravelPx
+                    }
+                    .size(Dimens.spacing20)
                     .clip(CircleShape)
                     .background(knobColor)
             )
@@ -312,8 +331,7 @@ fun PluginsGlassToggle(
 }
 
 /**
- * Primary Solid White Pill Button.
- * Used for primary affirmative actions ("Install repository", "Install all", etc.).
+ * Primary Solid White Pill Button inside a 48dp minimum touch target.
  */
 @Composable
 fun PluginsWhitePillButton(
@@ -326,43 +344,49 @@ fun PluginsWhitePillButton(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
-            .background(if (enabled) Color.White else Color.White.copy(alpha = 0.40f))
-            .pluginsPressable(enabled = enabled && !isLoading, scaleDown = 0.98f, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .defaultMinSize(minHeight = Dimens.minTouchTarget)
+            .pluginsPressable(enabled = enabled && !isLoading, scaleDown = NetvioMotionTokens.PressScaleCard, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Box(
+            modifier = Modifier
+                .height(Dimens.spacing40)
+                .clip(CircleShape)
+                .background(if (enabled) Color.White else Color.White.copy(alpha = 0.40f))
+                .padding(horizontal = Dimens.spacing20),
+            contentAlignment = Alignment.Center
         ) {
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    color = PluginsGlassTokens.TextDark
-                )
-            } else if (leadingIcon != null) {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    tint = PluginsGlassTokens.TextDark,
-                    modifier = Modifier.size(16.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(Dimens.iconS),
+                        strokeWidth = 2.dp,
+                        color = PluginsGlassTokens.TextDark
+                    )
+                } else if (leadingIcon != null) {
+                    Icon(
+                        imageVector = leadingIcon,
+                        contentDescription = null,
+                        tint = PluginsGlassTokens.TextDark,
+                        modifier = Modifier.size(Dimens.iconS)
+                    )
+                }
+                Text(
+                    text = text,
+                    style = AppGlassTypography.primaryButton,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                text = text,
-                color = PluginsGlassTokens.TextDark,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
-            )
         }
     }
 }
 
 /**
- * Secondary Glass Pill Button.
- * Used for secondary or destructive actions (white text on glass fill).
+ * Secondary Glass Pill Button inside a 48dp minimum touch target.
  */
 @Composable
 fun PluginsGlassPillButton(
@@ -375,47 +399,54 @@ fun PluginsGlassPillButton(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
-            .background(PluginsGlassTokens.GlassFill)
-            .border(
-                PluginsGlassTokens.HairlineWidth,
-                PluginsGlassTokens.HairlineBorder,
-                RoundedCornerShape(PluginsGlassTokens.RadiusPill)
-            )
-            .pluginsPressable(enabled = enabled && !isLoading, scaleDown = 0.98f, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .defaultMinSize(minHeight = Dimens.minTouchTarget)
+            .pluginsPressable(enabled = enabled && !isLoading, scaleDown = NetvioMotionTokens.PressScaleCard, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    color = Color.White
+        Box(
+            modifier = Modifier
+                .height(Dimens.spacing40)
+                .clip(CircleShape)
+                .background(PluginsGlassTokens.GlassFill)
+                .border(
+                    PluginsGlassTokens.HairlineWidth,
+                    PluginsGlassTokens.HairlineBorder,
+                    CircleShape
                 )
-            } else if (leadingIcon != null) {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp)
+                .padding(horizontal = Dimens.spacing20),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(Dimens.iconS),
+                        strokeWidth = 2.dp,
+                        color = Color.White
+                    )
+                } else if (leadingIcon != null) {
+                    Icon(
+                        imageVector = leadingIcon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(Dimens.iconS)
+                    )
+                }
+                Text(
+                    text = text,
+                    style = AppGlassTypography.secondaryButton.copy(color = Color.White),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                text = text,
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
-            )
         }
     }
 }
 
 /**
- * 40dp Circle Button (Back, Refresh, Trailing actions).
+ * 40dp Circle Button inside a 48dp touch target.
  */
 @Composable
 fun PluginsGlassCircleButton(
@@ -425,7 +456,7 @@ fun PluginsGlassCircleButton(
     enabled: Boolean = true,
     isLoading: Boolean = false,
     isWhite: Boolean = false,
-    size: Dp = 40.dp,
+    size: Dp = Dimens.spacing40,
     modifier: Modifier = Modifier
 ) {
     val bg = if (isWhite) Color.White else PluginsGlassTokens.GlassFill
@@ -433,7 +464,7 @@ fun PluginsGlassCircleButton(
 
     Box(
         modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
             .pluginsPressable(
                 enabled = enabled && !isLoading,
                 scaleDown = NetvioMotionTokens.PressScaleLarge,
@@ -457,7 +488,7 @@ fun PluginsGlassCircleButton(
         ) {
             if (isLoading) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(Dimens.iconM),
                     strokeWidth = 2.dp,
                     color = iconTint
                 )
@@ -466,7 +497,7 @@ fun PluginsGlassCircleButton(
                     imageVector = icon,
                     contentDescription = contentDescription,
                     tint = iconTint,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(Dimens.iconM)
                 )
             }
         }
@@ -474,7 +505,7 @@ fun PluginsGlassCircleButton(
 }
 
 /**
- * 48dp Glass Input Field with 12dp radius, Paste glass pill, and Clear button.
+ * 48dp Glass Input Field with 12dp radius, Paste glass pill, and Clear button (48dp touch targets).
  */
 @Composable
 fun PluginsGlassInputField(
@@ -487,29 +518,27 @@ fun PluginsGlassInputField(
 ) {
     Box(
         modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(PluginsGlassTokens.RadiusInput))
+            .height(Dimens.spacing48)
+            .clip(ShapeM)
             .background(PluginsGlassTokens.GlassFill)
             .border(
                 PluginsGlassTokens.HairlineWidth,
                 PluginsGlassTokens.HairlineBorder,
-                RoundedCornerShape(PluginsGlassTokens.RadiusInput)
+                ShapeM
             )
-            .padding(horizontal = 14.dp),
+            .padding(start = Dimens.spacing16, end = Dimens.spacing4),
         contentAlignment = Alignment.CenterStart
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
         ) {
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (value.isEmpty()) {
                     Text(
                         text = placeholder,
-                        color = PluginsGlassTokens.TextTertiary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Normal,
+                        style = AppTypography.bodyMedium.copy(color = PluginsGlassTokens.TextTertiary),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -518,11 +547,7 @@ fun PluginsGlassInputField(
                     value = value,
                     onValueChange = onValueChange,
                     singleLine = true,
-                    textStyle = TextStyle(
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Normal
-                    ),
+                    textStyle = AppTypography.bodyMedium.copy(color = Color.White),
                     cursorBrush = SolidColor(Color.White),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -531,37 +556,42 @@ fun PluginsGlassInputField(
             if (value.isNotEmpty() && onClear != null) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .pluginsPressable(scaleDown = 0.98f, onClick = onClear),
+                        .size(Dimens.minTouchTarget)
+                        .pluginsPressable(scaleDown = NetvioMotionTokens.PressScaleCompact, onClick = onClear),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Close,
                         contentDescription = "Clear",
                         tint = PluginsGlassTokens.TextSecondary,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(Dimens.iconS)
                     )
                 }
             } else if (value.isEmpty() && onPaste != null) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
-                        .background(PluginsGlassTokens.GlassFill)
-                        .border(
-                            PluginsGlassTokens.HairlineWidth,
-                            PluginsGlassTokens.HairlineBorder,
-                            RoundedCornerShape(PluginsGlassTokens.RadiusPill)
-                        )
-                        .pluginsPressable(scaleDown = 0.98f, onClick = onPaste)
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
+                        .pluginsPressable(scaleDown = NetvioMotionTokens.PressScaleCard, onClick = onPaste)
+                        .padding(horizontal = Dimens.spacing4),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "Paste",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(PluginsGlassTokens.GlassFill)
+                            .border(
+                                PluginsGlassTokens.HairlineWidth,
+                                PluginsGlassTokens.HairlineBorder,
+                                CircleShape
+                            )
+                            .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing4)
+                    ) {
+                        Text(
+                            text = "Paste",
+                            style = AppTypography.labelSmall.copy(color = Color.White),
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -575,10 +605,8 @@ enum class InstallButtonState {
 }
 
 /**
- * "Install repository" or "Install addon" button.
- * - EMPTY: 40% glass fill with 4dp horizontal nudge animation on tap.
- * - READY: solid white pill.
- * - BUSY: spinner + "Installing...".
+ * "Install repository" or "Install addon" button with GPU `graphicsLayer { translationX }` nudge
+ * and `LocalReduceMotion` support.
  */
 @Composable
 fun PluginsInstallButton(
@@ -588,8 +616,11 @@ fun PluginsInstallButton(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val reduceMotion = LocalReduceMotion.current
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val nudgeOffset = remember { Animatable(0f) }
+    val nudgeDistancePx = with(density) { Dimens.spacing4.toPx() }
 
     val isReady = state == InstallButtonState.READY
     val isBusy = state == InstallButtonState.BUSY
@@ -607,29 +638,31 @@ fun PluginsInstallButton(
 
     Box(
         modifier = modifier
-            .offset(x = nudgeOffset.value.dp)
+            .graphicsLayer { translationX = nudgeOffset.value }
             .fillMaxWidth()
-            .height(44.dp)
-            .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
+            .height(Dimens.buttonHeight)
+            .clip(CircleShape)
             .background(bg)
             .then(
                 if (!isReady && !isBusy) Modifier.border(
                     PluginsGlassTokens.HairlineWidth,
-                    Color.White.copy(alpha = 0.08f),
-                    RoundedCornerShape(PluginsGlassTokens.RadiusPill)
+                    NetvioColors.HairlineDividerSubtle,
+                    CircleShape
                 ) else Modifier
             )
             .pluginsPressable(
                 enabled = true,
-                scaleDown = 0.98f,
+                scaleDown = NetvioMotionTokens.PressScaleCard,
                 onClick = {
                     if (state == InstallButtonState.EMPTY) {
                         try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
-                        scope.launch {
-                            nudgeOffset.animateTo(4f, tween(50, easing = LinearEasing))
-                            nudgeOffset.animateTo(-4f, tween(70, easing = LinearEasing))
-                            nudgeOffset.animateTo(3f, tween(50, easing = LinearEasing))
-                            nudgeOffset.animateTo(0f, tween(40, easing = LinearEasing))
+                        if (!reduceMotion) {
+                            scope.launch {
+                                nudgeOffset.animateTo(nudgeDistancePx, tween(50, easing = Motion.EaseOutQuint))
+                                nudgeOffset.animateTo(-nudgeDistancePx, tween(65, easing = Motion.EaseOutQuint))
+                                nudgeOffset.animateTo(nudgeDistancePx * 0.5f, tween(50, easing = Motion.EaseOutQuint))
+                                nudgeOffset.animateTo(0f, NetvioMotionTokens.SpringMicro)
+                            }
                         }
                     } else if (isReady) {
                         onClick()
@@ -640,26 +673,26 @@ fun PluginsInstallButton(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
         ) {
             if (isBusy) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(Dimens.iconS),
                     strokeWidth = 2.dp,
                     color = PluginsGlassTokens.TextDark
                 )
                 Text(
                     text = "Installing...",
-                    color = PluginsGlassTokens.TextDark,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
+                    style = AppGlassTypography.primaryButton,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             } else {
                 Text(
                     text = label,
-                    color = textColor,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
+                    style = AppGlassTypography.primaryButton.copy(color = textColor),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -667,8 +700,7 @@ fun PluginsInstallButton(
 }
 
 /**
- * Unified Glass Confirmation Dialog (centered at max 360dp, 28dp corners, 60% scrim).
- * White Cancel pill on the left, glass action pill on the right (never red).
+ * Unified Glass Confirmation Dialog (centered at max 360dp, 28dp corners, 65% scrim).
  */
 @Composable
 fun PluginsSharedGlassDialog(
@@ -698,8 +730,8 @@ sealed class StatusDialogState {
 }
 
 /**
- * In-place Installation Status Dialog.
- * Smoothly updates state: Installing spinner -> Success "Done" -> Error "Retry" + "Close".
+ * In-place Installation Status Dialog honoring `LocalReduceMotion`, `LocalUiBlurEnabled`,
+ * `LocalAmoledMode`, and 48dp touch targets.
  */
 @Composable
 fun PluginsInstallStatusDialog(
@@ -708,11 +740,14 @@ fun PluginsInstallStatusDialog(
 ) {
     val isBusy = state is StatusDialogState.Installing
     val reduceMotion = LocalReduceMotion.current
-    var dialogVisible by remember { mutableStateOf(false) }
+    val isAmoled = LocalAmoledMode.current
+    val uiBlurEnabled = LocalUiBlurEnabled.current
+    var dialogVisible by remember { mutableStateOf(reduceMotion) }
     LaunchedEffect(Unit) { dialogVisible = true }
+
     val scrimAlpha by animateFloatAsState(
-        targetValue = if (dialogVisible) 0.65f else 0f,
-        animationSpec = tween(180),
+        targetValue = if (dialogVisible) NetvioGlassTokens.ScrimAlpha else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint),
         label = "statusScrim"
     )
     val cardScale by animateFloatAsState(
@@ -720,11 +755,21 @@ fun PluginsInstallStatusDialog(
         animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringDialogScale,
         label = "statusCardScale"
     )
+    val cardAlpha by animateFloatAsState(
+        targetValue = if (dialogVisible) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint),
+        label = "statusCardAlpha"
+    )
 
     Dialog(
         onDismissRequest = { onDismiss() },
-        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = !isBusy, usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = !isBusy,
+            usePlatformDefaultWidth = false
+        )
     ) {
+        ApplyWindowBlurEffect(enabled = uiBlurEnabled, blurRadiusPx = 48)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -739,246 +784,175 @@ fun PluginsInstallStatusDialog(
             val windowDims = rememberWindowDimensions()
             Box(
                 modifier = Modifier
-                    .adaptiveHorizontalSafePadding(baseStart = 24.dp, baseEnd = 24.dp, includeRailClearance = false)
+                    .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing24, baseEnd = Dimens.spacing24, includeRailClearance = false)
                     .widthIn(max = 360.dp)
                     .fillMaxWidth()
                     .heightIn(max = windowDims.dialogMaxHeight())
                     .graphicsLayer {
                         scaleX = cardScale
                         scaleY = cardScale
-                        alpha = if (dialogVisible) 1f else 0f
+                        alpha = cardAlpha
                     }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {}
                     )
-                    .pluginsGlassSurface(
+                    .netvioGlassCard(
                         shape = RoundedCornerShape(PluginsGlassTokens.RadiusDialog),
-                        isSheetOrDialog = true
+                        hazeState = null,
+                        isAmoled = isAmoled
                     )
-                    .padding(24.dp)
+                    .padding(Dimens.spacing24)
             ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                when (state) {
-                    StatusDialogState.Installing -> {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(PluginsGlassTokens.RadiusIcon))
-                                .background(PluginsGlassTokens.GlassFill)
-                                .border(
-                                    PluginsGlassTokens.HairlineWidth,
-                                    PluginsGlassTokens.HairlineBorder,
-                                    RoundedCornerShape(PluginsGlassTokens.RadiusIcon)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing16)
+                ) {
+                    when (state) {
+                        StatusDialogState.Installing -> {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.size(Dimens.iconXL),
                                 strokeWidth = 2.dp,
                                 color = Color.White
                             )
-                        }
 
-                        Text(
-                            text = "Installing...",
-                            style = TextStyle(
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            textAlign = TextAlign.Center
-                        )
-
-                        Text(
-                            text = "Fetching manifest and resolving sources.",
-                            style = TextStyle(
-                                color = PluginsGlassTokens.TextSecondary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Normal
-                            ),
-                            textAlign = TextAlign.Center
-                        )
-
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(40.dp)
-                                .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
-                                .background(PluginsGlassTokens.GlassFill)
-                                .border(
-                                    PluginsGlassTokens.HairlineWidth,
-                                    PluginsGlassTokens.HairlineBorder,
-                                    RoundedCornerShape(PluginsGlassTokens.RadiusPill)
-                                )
-                                .pluginsPressable(scaleDown = 0.98f, onClick = onDismiss),
-                            contentAlignment = Alignment.Center
-                        ) {
                             Text(
-                                text = "Cancel",
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium
+                                text = "Installing...",
+                                style = AppTypography.titleMedium.copy(color = Color.White),
+                                textAlign = TextAlign.Center
                             )
-                        }
-                    }
 
-                    is StatusDialogState.Success -> {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(PluginsGlassTokens.RadiusIcon))
-                                .background(PluginsGlassTokens.GlassFill)
-                                .border(
-                                    PluginsGlassTokens.HairlineWidth,
-                                    PluginsGlassTokens.HairlineBorder,
-                                    RoundedCornerShape(PluginsGlassTokens.RadiusIcon)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.CheckCircle,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-
-                        Text(
-                            text = "Installation Complete",
-                            style = TextStyle(
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            textAlign = TextAlign.Center
-                        )
-
-                        Text(
-                            text = state.message,
-                            style = TextStyle(
-                                color = PluginsGlassTokens.TextSecondary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Normal
-                            ),
-                            textAlign = TextAlign.Center
-                        )
-
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(40.dp)
-                                .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
-                                .background(Color.White)
-                                .pluginsPressable(scaleDown = 0.98f, onClick = onDismiss),
-                            contentAlignment = Alignment.Center
-                        ) {
                             Text(
-                                text = "Done",
-                                color = PluginsGlassTokens.TextDark,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium
+                                text = "Fetching manifest and resolving sources.",
+                                style = AppGlassTypography.body.copy(color = PluginsGlassTokens.TextSecondary),
+                                textAlign = TextAlign.Center
                             )
-                        }
-                    }
-
-                    is StatusDialogState.Error -> {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(PluginsGlassTokens.RadiusIcon))
-                                .background(PluginsGlassTokens.GlassFill)
-                                .border(
-                                    PluginsGlassTokens.HairlineWidth,
-                                    PluginsGlassTokens.HairlineBorder,
-                                    RoundedCornerShape(PluginsGlassTokens.RadiusIcon)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.ErrorOutline,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-
-                        Text(
-                            text = "Installation Failed",
-                            style = TextStyle(
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            textAlign = TextAlign.Center
-                        )
-
-                        Text(
-                            text = state.message,
-                            style = TextStyle(
-                                color = PluginsGlassTokens.TextSecondary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Normal
-                            ),
-                            textAlign = TextAlign.Center
-                        )
-
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            if (state.onRetry != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(40.dp)
-                                        .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
-                                        .background(Color.White)
-                                        .pluginsPressable(scaleDown = 0.98f, onClick = state.onRetry),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "Retry",
-                                        color = PluginsGlassTokens.TextDark,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                            }
 
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
+                                    .fillMaxWidth()
+                                    .height(Dimens.buttonHeight)
+                                    .clip(CircleShape)
                                     .background(PluginsGlassTokens.GlassFill)
                                     .border(
                                         PluginsGlassTokens.HairlineWidth,
                                         PluginsGlassTokens.HairlineBorder,
-                                        RoundedCornerShape(PluginsGlassTokens.RadiusPill)
+                                        CircleShape
                                     )
-                                    .pluginsPressable(scaleDown = 0.98f, onClick = onDismiss),
+                                    .pluginsPressable(scaleDown = NetvioMotionTokens.PressScaleCard, onClick = onDismiss),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "Close",
-                                    color = Color.White,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium
+                                    text = "Cancel",
+                                    style = AppGlassTypography.secondaryButton.copy(color = Color.White),
+                                    maxLines = 1
                                 )
+                            }
+                        }
+
+                        is StatusDialogState.Success -> {
+                            Icon(
+                                imageVector = Icons.Outlined.CheckCircle,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(Dimens.iconXL)
+                            )
+
+                            Text(
+                                text = "Installation complete",
+                                style = AppTypography.titleMedium.copy(color = Color.White),
+                                textAlign = TextAlign.Center
+                            )
+
+                            Text(
+                                text = state.message,
+                                style = AppGlassTypography.body.copy(color = PluginsGlassTokens.TextSecondary),
+                                textAlign = TextAlign.Center
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(Dimens.buttonHeight)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                                    .pluginsPressable(scaleDown = NetvioMotionTokens.PressScaleCard, onClick = onDismiss),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Done",
+                                    style = AppGlassTypography.primaryButton,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        is StatusDialogState.Error -> {
+                            Icon(
+                                imageVector = Icons.Outlined.ErrorOutline,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(Dimens.iconXL)
+                            )
+
+                            Text(
+                                text = "Installation failed",
+                                style = AppTypography.titleMedium.copy(color = Color.White),
+                                textAlign = TextAlign.Center
+                            )
+
+                            Text(
+                                text = state.message,
+                                style = AppGlassTypography.body.copy(color = PluginsGlassTokens.TextSecondary),
+                                textAlign = TextAlign.Center
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+                            ) {
+                                if (state.onRetry != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(Dimens.buttonHeight)
+                                            .clip(CircleShape)
+                                            .background(Color.White)
+                                            .pluginsPressable(scaleDown = NetvioMotionTokens.PressScaleCard, onClick = state.onRetry),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Retry",
+                                            style = AppGlassTypography.primaryButton,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(Dimens.buttonHeight)
+                                        .clip(CircleShape)
+                                        .background(PluginsGlassTokens.GlassFill)
+                                        .border(
+                                            PluginsGlassTokens.HairlineWidth,
+                                            PluginsGlassTokens.HairlineBorder,
+                                            CircleShape
+                                        )
+                                        .pluginsPressable(scaleDown = NetvioMotionTokens.PressScaleCard, onClick = onDismiss),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Close",
+                                        style = AppGlassTypography.secondaryButton.copy(color = Color.White),
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
@@ -987,10 +961,9 @@ fun PluginsInstallStatusDialog(
         }
     }
 }
-}
 
 /**
- * 1.6s Shimmer skeleton animation modifier.
+ * 1.6s Shimmer skeleton animation modifier using `drawWithCache` and `LocalReduceMotion`.
  */
 fun Modifier.pluginsShimmer(): Modifier = composed {
     val reduceMotion = LocalReduceMotion.current
@@ -1009,23 +982,24 @@ fun Modifier.pluginsShimmer(): Modifier = composed {
         label = "pluginsShimmerAnim"
     )
 
-    val brush = Brush.linearGradient(
-        colors = listOf(
-            Color.White.copy(alpha = 0.04f),
-            Color.White.copy(alpha = 0.12f),
-            Color.White.copy(alpha = 0.04f)
-        ),
-        start = Offset(translateAnim, 0f),
-        end = Offset(translateAnim + 300f, 300f)
-    )
-
-    this.background(brush)
+    this.drawWithCache {
+        val brush = Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.04f),
+                Color.White.copy(alpha = 0.12f),
+                Color.White.copy(alpha = 0.04f)
+            ),
+            start = Offset(translateAnim, 0f),
+            end = Offset(translateAnim + 300f, 300f)
+        )
+        onDrawBehind {
+            drawRect(brush)
+        }
+    }
 }
 
 /**
- * Glass Toast Notification Pill.
- * Bottom-anchored frosted glass pill with slide-up entrance, outline check icon,
- * and 2.5s auto-dismiss. Replaces Android OS native Toasts across the subsystem.
+ * Glass Toast Notification Pill honoring `LocalAmoledMode` and `LocalReduceMotion`.
  */
 @Composable
 fun PluginsGlassToast(
@@ -1035,6 +1009,7 @@ fun PluginsGlassToast(
     icon: ImageVector = Icons.Outlined.CheckCircle
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val isAmoled = LocalAmoledMode.current
     LaunchedEffect(message) {
         if (!message.isNullOrBlank()) {
             kotlinx.coroutines.delay(2500)
@@ -1044,48 +1019,48 @@ fun PluginsGlassToast(
 
     AnimatedVisibility(
         visible = !message.isNullOrBlank(),
-        enter = if (reduceMotion) fadeIn(tween(120)) else slideInVertically(
+        enter = if (reduceMotion) fadeIn(snap()) else slideInVertically(
             initialOffsetY = { it },
-            animationSpec = tween(220, easing = FastOutSlowInEasing)
-        ) + fadeIn(tween(180)),
-        exit = if (reduceMotion) fadeOut(tween(100)) else slideOutVertically(
+            animationSpec = tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)
+        ) + fadeIn(tween(Motion.DurationPopoverEnter)),
+        exit = if (reduceMotion) fadeOut(snap()) else slideOutVertically(
             targetOffsetY = { it },
-            animationSpec = tween(180, easing = FastOutSlowInEasing)
-        ) + fadeOut(tween(150)),
+            animationSpec = tween(Motion.DurationExit, easing = Motion.EaseOutQuint)
+        ) + fadeOut(tween(Motion.DurationExit)),
         modifier = modifier
     ) {
         Box(
             modifier = Modifier
-                .padding(horizontal = 24.dp, vertical = 20.dp)
-                .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
-                .background(Color(0xD80B0B0F))
+                .padding(horizontal = Dimens.spacing24, vertical = Dimens.spacing20)
+                .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                .clip(CircleShape)
+                .background(NetvioGlassTokens.fallbackFill(isAmoled))
                 .border(
                     PluginsGlassTokens.HairlineWidth,
                     PluginsGlassTokens.HairlineBorder,
-                    RoundedCornerShape(PluginsGlassTokens.RadiusPill)
+                    CircleShape
                 )
-                .pluginsPressable(scaleDown = 0.98f, onClick = onDismiss)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .pluginsPressable(scaleDown = NetvioMotionTokens.PressScaleCard, onClick = onDismiss)
+                .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
             contentAlignment = Alignment.Center
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(Dimens.iconS)
                 )
                 Text(
                     text = message ?: "",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
+                    style = AppTypography.labelMedium.copy(color = Color.White),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
     }
 }
-

@@ -44,3 +44,26 @@ val DetailsBackdropGradient = Brush.verticalGradient(
         1.0f to Background
     )
 )
+
+/**
+ * Compact top header gradient scrim fading into Background cleanly.
+ */
+val TopHeaderGradient = Brush.verticalGradient(
+    colorStops = arrayOf(
+        0.0f to Background.copy(alpha = 0.88f),
+        0.65f to Background.copy(alpha = 0.48f),
+        1.0f to Color.Transparent
+    )
+)
+
+/**
+ * Compact poster/thumbnail bottom legibility scrim without washing out artwork.
+ */
+val PosterBottomScrim = Brush.verticalGradient(
+    colorStops = arrayOf(
+        0.0f to Color.Transparent,
+        0.55f to Color.Transparent,
+        0.82f to Color.Black.copy(alpha = 0.42f),
+        1.0f to Color.Black.copy(alpha = 0.78f)
+    )
+)

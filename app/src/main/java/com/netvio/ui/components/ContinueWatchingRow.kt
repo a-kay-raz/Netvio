@@ -18,10 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.Tv
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,8 +38,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.netvio.data.local.PlaybackHistoryEntity
+import com.netvio.ui.icons.LucideIcons
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.ShapeM
 import com.netvio.ui.theme.SurfaceLow
 import com.netvio.ui.theme.TextPrimary
@@ -124,10 +124,10 @@ fun ContinueWatchingRow(
         NetvioGlassDialog(
             onDismissRequest = { itemToDelete = null },
             title = "Remove from Continue Watching?",
-            message = "Remove this title from your continue watching list?",
+            message = "This removes ${item.title} from your continue watching list.",
             confirmText = "Remove",
             dismissText = "Cancel",
-            icon = Icons.Outlined.VisibilityOff,
+            icon = LucideIcons.EyeOff,
             isDestructive = true,
             itemPreview = {
                 NetvioDialogSingleItemRow(
@@ -151,7 +151,7 @@ fun ContinueWatchingRow(
             message = "This will remove all items from your continue watching list.",
             confirmText = "Clear All",
             dismissText = "Cancel",
-            icon = Icons.Outlined.VisibilityOff,
+            icon = LucideIcons.EyeOff,
             isDestructive = true,
             onConfirm = {
                 onClearAll?.invoke()
@@ -170,6 +170,7 @@ fun ContinueWatchingCard(
     modifier: Modifier = Modifier
 ) {
     val scaleMode = LocalCardScaleMode.current
+    val isAmoled = LocalAmoledMode.current
     val cardWidth = CardDimensions.horizontalWidth(scaleMode)
     val titleTopGap = CardDimensions.titleTopSpacing(scaleMode)
     val titleFontSize = CardDimensions.titleFontSize(scaleMode)
@@ -194,7 +195,7 @@ fun ContinueWatchingCard(
         isSeries -> "Series"
         else -> "Movie"
     }
-    val tagIcon = if (tagText == "Movie") Icons.Outlined.Movie else Icons.Outlined.Tv
+    val tagIcon = if (tagText == "Movie") LucideIcons.Film else LucideIcons.Tv
 
     Column(
         modifier = modifier
@@ -209,7 +210,7 @@ fun ContinueWatchingCard(
                 .aspectRatio(Dimens.backdropAspectRatio)
                 .clip(ShapeM)
                 .background(SurfaceLow)
-                .border(0.5.dp, Color.White.copy(alpha = 0.08f), ShapeM)
+                .border(Dimens.HairlineWidth, NetvioColors.HairlineDividerSubtle, ShapeM)
         ) {
             AppAsyncImage(
                 model = item.backdropUrl ?: item.posterUrl,
@@ -219,29 +220,29 @@ fun ContinueWatchingCard(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Top Season/Episode Tag with cool icon matching library page style
+            // Top Season/Episode Tag
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(8.dp)
+                    .padding(Dimens.spacing8)
                     .clip(CircleShape)
-                    .background(Color(0xFF0B0B0F).copy(alpha = 0.85f))
+                    .background(EuthopiarGlassTokens.fallbackFill(isAmoled))
                     .border(
-                        0.5.dp,
-                        Color.White.copy(alpha = 0.16f),
+                        Dimens.HairlineWidth,
+                        NetvioColors.HairlineBorder,
                         CircleShape
                     )
-                    .padding(horizontal = 8.dp, vertical = 3.5.dp)
+                    .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                 ) {
                     Icon(
                         imageVector = tagIcon,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(12.dp)
+                        modifier = Modifier.size(Dimens.iconXS)
                     )
                     Text(
                         text = tagText,
@@ -249,8 +250,12 @@ fun ContinueWatchingCard(
                             fontFamily = AppFontFamily,
                             fontWeight = FontWeight.Medium,
                             fontSize = 11.sp,
+                            fontFeatureSettings = "tnum",
                             color = Color.White
-                        )
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

@@ -2,7 +2,6 @@ package com.netvio.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -11,28 +10,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import coil3.request.crossfade
-import com.netvio.ui.theme.Accent
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.ShapeM
-import com.netvio.ui.theme.SurfaceHigh
 import com.netvio.ui.theme.SurfaceLow
 import com.netvio.ui.theme.TextPrimary
 import com.netvio.ui.theme.TextSecondary
@@ -51,8 +44,6 @@ fun BackdropCard(
     width: Dp = 240.dp,
     progress: Float? = null
 ) {
-    val context = LocalContext.current
-
     val a11yDescription = buildString {
         append(title)
         if (subtitle != null) append(", $subtitle")
@@ -77,7 +68,7 @@ fun BackdropCard(
                 .aspectRatio(Dimens.backdropAspectRatio)
                 .clip(ShapeM)
                 .background(SurfaceLow)
-                .border(0.5.dp, Color.White.copy(alpha = 0.08f), ShapeM)
+                .border(Dimens.HairlineWidth, NetvioColors.HairlineDividerSubtle, ShapeM)
         ) {
             AppAsyncImage(
                 model = backdropUrl,
@@ -88,14 +79,9 @@ fun BackdropCard(
             )
 
             if (progress != null && progress in 0f..1f) {
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .align(Alignment.BottomCenter),
-                    color = Accent,
-                    trackColor = SurfaceHigh
+                ProgressBarThin(
+                    progress = progress,
+                    modifier = Modifier.align(Alignment.BottomCenter)
                 )
             }
         }

@@ -1,20 +1,23 @@
 package com.netvio.ui.search
 
-import androidx.compose.animation.*
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,8 +27,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
@@ -33,11 +39,14 @@ import com.netvio.core.model.MediaItem
 import com.netvio.core.registry.PluginRegistry
 import com.netvio.core.repository.ProviderRepository
 import com.netvio.ui.components.EmptyState
-import com.netvio.ui.components.LocalSnackbarController
+import com.netvio.ui.components.ErrorState
 import com.netvio.ui.components.PosterCard
 import com.netvio.ui.components.tvFocusable
 import com.netvio.ui.theme.*
-import com.netvio.ui.util.findActivity
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import com.netvio.ui.util.UserError
+import com.netvio.ui.util.toUserError
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -54,59 +63,103 @@ fun InPluginSearchOverlay(
     val scope = rememberCoroutineScope()
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val activity = remember(context) { context.findActivity() }
-    val snackbarController = LocalSnackbarController.current
-    val preferencesRepository = remember { com.netvio.data.preferences.PreferencesRepository.getInstance(context) }
-    val profileManager = remember { com.netvio.data.profile.ProfileManager.getInstance(context) }
-    val activeProfile by profileManager.activeProfile.collectAsState()
-    val extraContentEnabled by preferencesRepository.extraContentEnabled.collectAsState(initial = false)
+    val reduceMotion = LocalReduceMotion.current
+    val isAmoled = LocalAmoledMode.current
+    val density = LocalDensity.current
 
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<UserError?>(null) }
     var searchJob by remember { mutableStateOf<Job?>(null) }
+    val revealedKeys = remember { mutableSetOf<Any>() }
     val windowDimensions = rememberWindowDimensions()
-    val navLayout = LocalNavigationLayout.current
     val gridColumns = windowDimensions.posterGridColumns(
         minItemWidth = 115.dp,
         minCols = 3,
         maxCols = 6,
-        reservedStartDp = navLayout.sideRailStartClearance
+        reservedStartDp = 0.dp
     )
 
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+    val overlayAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    var isDismissing by remember { mutableStateOf(false) }
+    val dismissWithAnim: () -> Unit = {
+        if (!isDismissing) {
+            isDismissing = true
+            keyboardController?.hide()
+            scope.launch {
+                if (!reduceMotion) {
+                    overlayAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(Motion.DurationExit, easing = Motion.EaseOutQuint)
+                    )
+                }
+                onDismiss()
+            }
+        }
     }
 
-    fun triggerSearch(q: String) {
+    BackHandler { dismissWithAnim() }
+
+    LaunchedEffect(Unit) {
+        if (!reduceMotion) {
+            overlayAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)
+            )
+        }
+        try {
+            focusRequester.requestFocus()
+        } catch (_: Throwable) {}
+    }
+
+    fun triggerSearch(q: String, immediate: Boolean = false) {
         searchJob?.cancel()
         if (q.isBlank()) {
             results = emptyList()
             isLoading = false
+            searchError = null
             return
         }
         searchJob = scope.launch {
-            delay(300)
+            if (!immediate) delay(300)
             isLoading = true
+            searchError = null
             try {
                 val searchResults = repository.search(q.trim(), isGlobal = false)
                 results = searchResults
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 results = emptyList()
+                searchError = e.toUserError()
             } finally {
                 isLoading = false
             }
         }
     }
 
+    val slidePx = with(density) { 16.dp.toPx() }
+    val bgColor = if (isAmoled) NetvioColors.AmoledBackground else NetvioColors.Background
+    val overlayHazeState = rememberHazeState()
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Background)
+            .graphicsLayer {
+                alpha = overlayAnim.value
+                translationY = (1f - overlayAnim.value) * slidePx
+            }
+            .background(bgColor)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { /* absorb backdrop taps */ }
             .statusBarsPadding()
     ) {
+        SearchAmbientHazeBackground(
+            hazeState = overlayHazeState,
+            modifier = Modifier.fillMaxSize()
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -126,17 +179,20 @@ fun InPluginSearchOverlay(
                 // Back Button (48dp touch target)
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(ShapeFull)
+                        .size(Dimens.minTouchTarget)
+                        .searchGlassSurface(
+                            shape = ShapeFull,
+                            hazeState = overlayHazeState
+                        )
                         .tvFocusable(shape = ShapeFull)
-                        .pressable(role = Role.Button, onClickLabel = "Close search") { onDismiss() },
+                        .pressable(role = Role.Button, onClickLabel = "Close search") { dismissWithAnim() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                         contentDescription = "Close search",
                         tint = TextPrimary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(Dimens.iconM)
                     )
                 }
 
@@ -146,11 +202,13 @@ fun InPluginSearchOverlay(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
-                        .clip(ShapeFull)
-                        .background(SurfaceMid)
-                        .border(HairlineWidth, Outline, ShapeFull)
-                        .padding(horizontal = Dimens.spacing16),
+                        .height(Dimens.minTouchTarget)
+                        .searchGlassSurface(
+                            shape = ShapeFull,
+                            hazeState = overlayHazeState,
+                            isActive = query.isNotEmpty()
+                        )
+                        .padding(start = Dimens.spacing16, end = Dimens.spacing4),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     Row(
@@ -158,10 +216,10 @@ fun InPluginSearchOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Search,
-                            contentDescription = null, // decorative - search field is labeled by placeholder and input semantics
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = null,
                             tint = if (query.isNotEmpty()) TextPrimary else TextTertiary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(Dimens.iconM)
                         )
 
                         Spacer(modifier = Modifier.width(Dimens.spacing8))
@@ -170,8 +228,9 @@ fun InPluginSearchOverlay(
                             if (query.isEmpty()) {
                                 Text(
                                     text = "Search in ${activePlugin.name}...",
-                                    style = AppTypography.bodyLarge,
-                                    color = TextTertiary
+                                    style = AppTypography.bodyLarge.copy(color = TextTertiary),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             BasicTextField(
@@ -182,11 +241,11 @@ fun InPluginSearchOverlay(
                                 },
                                 singleLine = true,
                                 textStyle = AppTypography.bodyLarge.copy(color = TextPrimary),
-                                cursorBrush = SolidColor(Accent),
+                                cursorBrush = SolidColor(TextPrimary),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = {
                                     keyboardController?.hide()
-                                    triggerSearch(query)
+                                    triggerSearch(query, immediate = true)
                                 }),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -197,63 +256,34 @@ fun InPluginSearchOverlay(
                         if (query.isNotEmpty()) {
                             Box(
                                 modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .tvFocusable(shape = CircleShape)
+                                    .size(Dimens.minTouchTarget)
+                                    .clip(ShapeFull)
+                                    .tvFocusable(shape = ShapeFull)
                                     .pressable(role = Role.Button, onClickLabel = "Clear search") {
                                         query = ""
                                         results = emptyList()
+                                        searchError = null
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(ShapeFull)
-                                        .background(SurfaceHigh),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Clear,
-                                        contentDescription = "Clear search",
-                                        tint = TextPrimary,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Clear search",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(Dimens.iconS)
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Scoped Provider Subtitle Indicator (no developer URLs)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(Accent)
-                )
-                Spacer(modifier = Modifier.width(Dimens.spacing8))
-                Text(
-                    text = "Searching in ${activePlugin.name}",
-                    style = AppTypography.labelSmall,
-                    color = TextSecondary
-                )
-            }
-
-            Spacer(modifier = Modifier.height(Dimens.spacing12))
-
-            // Body Content: Loading / Empty / Responsive Grid
+            // Body Content: Loading / Error / Empty / Responsive Grid
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .hazeSource(state = overlayHazeState)
             ) {
                 if (isLoading) {
                     Box(
@@ -261,9 +291,19 @@ fun InPluginSearchOverlay(
                         contentAlignment = Alignment.Center
                     ) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(32.dp),
-                            color = Color.White.copy(alpha = 0.75f),
+                            modifier = Modifier.size(Dimens.iconXL),
+                            color = TextPrimary.copy(alpha = 0.75f),
                             strokeWidth = 2.dp
+                        )
+                    }
+                } else if (searchError != null) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ErrorState(
+                            error = searchError!!,
+                            onRetry = { triggerSearch(query, immediate = true) }
                         )
                     }
                 } else if (query.isNotEmpty() && results.isEmpty()) {
@@ -284,14 +324,15 @@ fun InPluginSearchOverlay(
                     }
                 } else {
                     val distinctResults = remember(results) { results.distinctBy { it.id } }
+                    val navBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(gridColumns),
-                        contentPadding = PaddingValues(bottom = 120.dp, top = 8.dp),
+                        contentPadding = PaddingValues(top = Dimens.spacing8, bottom = navBottomPad + Dimens.spacing24),
                         horizontalArrangement = Arrangement.spacedBy(Dimens.posterGap),
                         verticalArrangement = Arrangement.spacedBy(Dimens.spacing12),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(distinctResults, key = { it.id }) { item ->
+                        itemsIndexed(distinctResults, key = { _, item -> item.id }) { index, item ->
                             PosterCard(
                                 id = item.id,
                                 posterUrl = item.posterUrl ?: item.backdropUrl,
@@ -304,13 +345,19 @@ fun InPluginSearchOverlay(
                                     com.netvio.core.model.MediaType.LIVE_TV -> "Live TV"
                                 },
                                 onClick = { onMediaClick(item) },
-                                width = Dp.Unspecified
+                                width = Dp.Unspecified,
+                                modifier = Modifier.gpuStaggeredEntrance(
+                                    key = item.id,
+                                    index = index,
+                                    revealedKeys = revealedKeys,
+                                    translateY = 10.dp
+                                )
                             )
                         }
                     }
                 }
             }
         }
-
+        }
     }
 }

@@ -1,35 +1,29 @@
 package com.netvio.ui.player
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -41,23 +35,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.ui.res.painterResource
 import com.netvio.R
 import com.netvio.data.local.PlaybackHistoryEntity
 import com.netvio.ui.player.subtitles.SubtitlePreset
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,18 +54,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.netvio.core.model.EpisodeItem
 import com.netvio.ui.components.tvFocusable
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.HairlineWidth
 import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.tabularNumbers
 
 enum class PlayerSidePanelType {
     NONE,
@@ -211,8 +203,8 @@ fun PlayerSidePanel(
         // Scrim over video (30% black). Tapping scrim dismisses panel.
         AnimatedVisibility(
             visible = activePanel != PlayerSidePanelType.NONE,
-            enter = fadeIn(tween(PlayerTokens.SidePanelScrimFadeMs)),
-            exit = fadeOut(tween(PlayerTokens.SidePanelScrimFadeMs))
+            enter = fadeIn(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeInMs else PlayerTokens.SidePanelScrimFadeMs)),
+            exit = fadeOut(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeOutMs else PlayerTokens.SidePanelScrimFadeMs))
         ) {
             Box(
                 modifier = Modifier
@@ -232,16 +224,16 @@ fun PlayerSidePanel(
             } else {
                 slideInHorizontally(
                     initialOffsetX = { it },
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)
-                ) + fadeIn(spring(dampingRatio = 0.85f, stiffness = 420f))
+                    animationSpec = tween(PlayerTokens.SidePanelEnterMs, easing = PlayerTokens.EaseOut)
+                ) + fadeIn(tween(PlayerTokens.SidePanelEnterMs, easing = PlayerTokens.EaseOut))
             },
             exit = if (reduceMotion) {
                 fadeOut(tween(PlayerTokens.ReduceMotionFadeOutMs))
             } else {
                 slideOutHorizontally(
                     targetOffsetX = { it },
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)
-                ) + fadeOut(spring(dampingRatio = 0.85f, stiffness = 420f))
+                    animationSpec = tween(PlayerTokens.SidePanelExitMs, easing = PlayerTokens.EaseIn)
+                ) + fadeOut(tween(PlayerTokens.SidePanelExitMs, easing = PlayerTokens.EaseIn))
             },
             modifier = Modifier.align(Alignment.CenterEnd)
         ) {
@@ -249,40 +241,48 @@ fun PlayerSidePanel(
                 modifier = Modifier
                     .width(drawerWidth)
                     .fillMaxHeight()
-                    .sheetGlass(shape = PlayerTokens.RadiusSidePanel)
+                    .sheetGlass(shape = PlayerTokens.RadiusSidePanel, border = false)
+                    .sheetLeftHairline()
                     .statusBarsPadding()
                     .navigationBarsPadding()
                     .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.End))
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Header: Clean dedicated panel title with styled Icon and Close Button
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 18.dp, start = 18.dp, end = 16.dp, bottom = 14.dp),
+                            .padding(
+                                top = Dimens.spacing16,
+                                start = Dimens.spacing20,
+                                end = Dimens.spacing12,
+                                bottom = Dimens.spacing12
+                            ),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12),
+                            modifier = Modifier.weight(1f).padding(end = Dimens.spacing8)
                         ) {
                             Icon(
                                 painter = painterResource(id = activeIconRes),
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(Dimens.iconM)
                             )
                             Text(
                                 text = activeTitle,
-                                style = PlayerTokens.SheetHeadline.copy(fontSize = 20.sp),
-                                color = Color.White
+                                style = PlayerTokens.SheetHeadline.copy(fontSize = 20.sp, lineHeight = 24.sp),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(Dimens.minTouchTarget)
                                 .tvFocusable(shape = PlayerTokens.RadiusCircle)
                                 .playerPressable(
                                     role = Role.Button,
@@ -293,7 +293,7 @@ fun PlayerSidePanel(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(Dimens.chipHeight)
                                     .videoOverlayGlass(shape = PlayerTokens.RadiusCircle),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -301,7 +301,7 @@ fun PlayerSidePanel(
                                     imageVector = Icons.Outlined.Close,
                                     contentDescription = "Close",
                                     tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(Dimens.iconM)
                                 )
                             }
                         }
@@ -312,7 +312,7 @@ fun PlayerSidePanel(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(HairlineWidth)
-                            .background(Color.White.copy(alpha = 0.14f))
+                            .background(NetvioColors.HairlineDivider)
                     )
 
                     // Dedicated panel content (NO global multi-tab strip!)
@@ -407,6 +407,19 @@ fun PlayerSidePanel(
                                     onSelectQuality = onSelectQuality
                                 )
                             }
+                            PlayerSidePanelType.EPISODES -> {
+                                EpisodesTabContent(
+                                    episodes = episodes,
+                                    availableSeasons = availableSeasons,
+                                    selectedSeason = selectedSeason,
+                                    currentEpisodeNumber = currentEpisodeNumber,
+                                    onSelectSeason = onSelectSeason,
+                                    onSelectEpisode = { ep ->
+                                        onSelectEpisode(ep)
+                                        onDismiss()
+                                    }
+                                )
+                            }
                             else -> {}
                         }
                     }
@@ -435,12 +448,12 @@ private fun AudioOnlyTabContent(
         verticalArrangement = Arrangement.spacedBy(4.dp),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
-        // Section: AUDIO TRACKS
+        // Section: Audio tracks
         item {
             Text(
-                text = "AVAILABLE AUDIO TRACKS",
+                text = "Audio tracks",
                 style = PlayerTokens.SectionLabel,
-                modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 10.dp)
+                modifier = Modifier.padding(start = Dimens.spacing20, top = Dimens.spacing16, bottom = Dimens.spacing8)
             )
         }
         val displayTracks = audioTracks.filter { it.displayName.isNotBlank() && !it.displayName.contains("Track -1", ignoreCase = true) }
@@ -449,13 +462,13 @@ private fun AudioOnlyTabContent(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 24.dp),
+                        .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing24),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "No additional audio tracks found",
                         style = PlayerTokens.SheetSubtitle,
-                        color = Color.White.copy(alpha = 0.60f)
+                        color = NetvioColors.TextWhite72
                     )
                 }
             }
@@ -471,17 +484,16 @@ private fun AudioOnlyTabContent(
             }
         }
 
-        // Section: ENHANCEMENTS
+        // Section: Audio enhancements
         item {
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing16))
             Text(
-                text = "AUDIO ENHANCEMENTS",
+                text = "Audio enhancements",
                 style = PlayerTokens.SectionLabel,
-                modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 10.dp)
+                modifier = Modifier.padding(start = Dimens.spacing20, top = Dimens.spacing12, bottom = Dimens.spacing8)
             )
         }
 
-        // Dialogue Boost Selection Row
         // Dialogue Boost Selection Row (Section 3.5)
         item {
             ResponsiveDialogueBoostControl(
@@ -503,8 +515,7 @@ private fun AudioOnlyTabContent(
 }
 
 /**
- * Dedicated Subtitles Only Tab Content with generous breathing room.
- * Minimum row height 62dp, 20dp padding, Online Search button, and fine-tuning sync.
+ * Dedicated Subtitles Only Tab Content.
  */
 @Composable
 private fun SubtitlesOnlyTabContent(
@@ -519,19 +530,17 @@ private fun SubtitlesOnlyTabContent(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        contentPadding = PaddingValues(bottom = 24.dp)
+        verticalArrangement = Arrangement.spacedBy(Dimens.spacing4),
+        contentPadding = PaddingValues(bottom = Dimens.spacing24)
     ) {
-        // Section: SUBTITLES
         item {
             Text(
-                text = "SUBTITLE TRACKS",
+                text = "Subtitles",
                 style = PlayerTokens.SectionLabel,
-                modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 10.dp)
+                modifier = Modifier.padding(start = Dimens.spacing20, top = Dimens.spacing16, bottom = Dimens.spacing8)
             )
         }
 
-        // First row of subtitles: "Off"
         val isOffSelected = selectedSubtitle.id == "off" || selectedSubtitle.label.equals("Off", ignoreCase = true)
         item {
             DrawerSelectionRow(
@@ -553,17 +562,17 @@ private fun SubtitlesOnlyTabContent(
             )
         }
 
-        // Online Subtitle Search Button
+        // Online Subtitle Search Button (48dp touch height)
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing12)
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(Dimens.buttonHeight)
                         .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
                         .tvFocusable(shape = PlayerTokens.RadiusPill)
                         .playerPressable(
@@ -574,22 +583,24 @@ private fun SubtitlesOnlyTabContent(
                     contentAlignment = Alignment.Center
                 ) {
                     if (isSearchingExternalSubtitles) {
-                        BufferingSpinnerArc(modifier = Modifier.size(20.dp))
+                        BufferingSpinnerArc(modifier = Modifier.size(Dimens.iconM))
                     } else {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                         ) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_player_subtitles),
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(Dimens.iconM)
                             )
                             Text(
                                 text = "Search Online Subtitles",
                                 style = PlayerTokens.PillText,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -599,16 +610,16 @@ private fun SubtitlesOnlyTabContent(
 
         // Subtitle Sync / Delay Adjustment
         item {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing16))
             Text(
-                text = "SUBTITLE SYNCHRONIZATION",
+                text = "Subtitle synchronization",
                 style = PlayerTokens.SectionLabel,
-                modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 10.dp)
+                modifier = Modifier.padding(start = Dimens.spacing20, top = Dimens.spacing8, bottom = Dimens.spacing8)
             )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp)
+                    .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing8)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -617,7 +628,7 @@ private fun SubtitlesOnlyTabContent(
                 ) {
                     Text(
                         text = "Offset",
-                        style = PlayerTokens.RowTitle.copy(fontSize = 15.sp)
+                        style = PlayerTokens.RowTitle
                     )
                     Text(
                         text = if (subtitleOffsetMs == 0L) "0 ms" else "${subtitleOffsetMs} ms",
@@ -625,70 +636,50 @@ private fun SubtitlesOnlyTabContent(
                         color = Color.White
                     )
                 }
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing8))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp)
-                            .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                            .playerPressable(role = Role.Button, onClickLabel = "-250ms", onClick = { onAdjustSubtitleOffset(-250L) }),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = "-250ms", style = PlayerTokens.PillText)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp)
-                            .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                            .playerPressable(role = Role.Button, onClickLabel = "-50ms", onClick = { onAdjustSubtitleOffset(-50L) }),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = "-50ms", style = PlayerTokens.PillText)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp)
-                            .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                            .playerPressable(role = Role.Button, onClickLabel = "Reset 0ms", onClick = onResetSubtitleOffset),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = "Reset", style = PlayerTokens.PillText)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp)
-                            .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                            .playerPressable(role = Role.Button, onClickLabel = "+50ms", onClick = { onAdjustSubtitleOffset(50L) }),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = "+50ms", style = PlayerTokens.PillText)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp)
-                            .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                            .playerPressable(role = Role.Button, onClickLabel = "+250ms", onClick = { onAdjustSubtitleOffset(250L) }),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = "+250ms", style = PlayerTokens.PillText)
+                    listOf(
+                        "-250ms" to { onAdjustSubtitleOffset(-250L) },
+                        "-50ms" to { onAdjustSubtitleOffset(-50L) },
+                        "Reset" to onResetSubtitleOffset,
+                        "+50ms" to { onAdjustSubtitleOffset(50L) },
+                        "+250ms" to { onAdjustSubtitleOffset(250L) }
+                    ).forEach { (label, action) ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(Dimens.minTouchTarget)
+                                .playerPressable(role = Role.Button, onClickLabel = label, onClick = action),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(Dimens.chipHeight)
+                                    .videoOverlayGlass(shape = PlayerTokens.RadiusPill),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = PlayerTokens.PillText.copy(fontSize = 11.sp),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing8))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = Dimens.spacing20)
                     .height(HairlineWidth)
-                    .background(Color.White.copy(alpha = 0.14f))
+                    .background(NetvioColors.HairlineDivider)
             )
         }
     }
@@ -696,9 +687,6 @@ private fun SubtitlesOnlyTabContent(
 
 /**
  * Audio & Subtitles Tab Content.
- * Section labels: AUDIO and SUBTITLES (11 sp uppercase wide spacing, white 45%).
- * "Off" is the first row of subtitles.
- * Hairline-divided rows, 20 dp solid white check circle on active.
  */
 @Composable
 private fun AudioSubtitlesTabContent(
@@ -712,13 +700,15 @@ private fun AudioSubtitlesTabContent(
     onAdjustSubtitleOffset: (Long) -> Unit,
     onResetSubtitleOffset: () -> Unit
 ) {
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
-        // Section: AUDIO
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = Dimens.spacing24)
+    ) {
         item {
             Text(
-                text = "AUDIO",
+                text = "Audio",
                 style = PlayerTokens.SectionLabel,
-                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
+                modifier = Modifier.padding(start = Dimens.spacing20, top = Dimens.spacing16, bottom = Dimens.spacing8)
             )
         }
         val displayTracks = audioTracks.filter { it.displayName.isNotBlank() && !it.displayName.contains("Track -1", ignoreCase = true) }
@@ -732,17 +722,15 @@ private fun AudioSubtitlesTabContent(
             )
         }
 
-        // Section: SUBTITLES
         item {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing16))
             Text(
-                text = "SUBTITLES",
+                text = "Subtitles",
                 style = PlayerTokens.SectionLabel,
-                modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
+                modifier = Modifier.padding(start = Dimens.spacing20, top = Dimens.spacing8, bottom = Dimens.spacing8)
             )
         }
 
-        // First row of subtitles: "Off"
         val isOffSelected = selectedSubtitle.id == "off" || selectedSubtitle.label.equals("Off", ignoreCase = true)
         item {
             DrawerSelectionRow(
@@ -764,51 +752,69 @@ private fun AudioSubtitlesTabContent(
             )
         }
 
-        // Subtitle Sync / Delay Adjustment
         item {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing16))
             Text(
-                text = "SUBTITLE TIMING",
+                text = "Subtitle timing",
                 style = PlayerTokens.SectionLabel,
-                modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
+                modifier = Modifier.padding(start = Dimens.spacing20, top = Dimens.spacing8, bottom = Dimens.spacing8)
             )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
-                    .padding(horizontal = 16.dp),
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = Dimens.spacing20),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
                     text = "Delay: ${subtitleOffsetMs}ms",
-                    style = PlayerTokens.RowTitle
+                    style = PlayerTokens.RowTitle.tabularNumbers(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)) {
                     Box(
                         modifier = Modifier
-                            .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                            .playerPressable(role = Role.Button, onClickLabel = "-50ms", onClick = { onAdjustSubtitleOffset(-50L) })
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .heightIn(min = Dimens.minTouchTarget)
+                            .playerPressable(role = Role.Button, onClickLabel = "-50ms", onClick = { onAdjustSubtitleOffset(-50L) }),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "-50ms", style = PlayerTokens.PillText)
+                        Box(
+                            modifier = Modifier
+                                .height(Dimens.chipHeight)
+                                .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
+                                .padding(horizontal = Dimens.spacing12),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(text = "-50ms", style = PlayerTokens.PillText, maxLines = 1, softWrap = false)
+                        }
                     }
                     Box(
                         modifier = Modifier
-                            .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                            .playerPressable(role = Role.Button, onClickLabel = "+50ms", onClick = { onAdjustSubtitleOffset(50L) })
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .heightIn(min = Dimens.minTouchTarget)
+                            .playerPressable(role = Role.Button, onClickLabel = "+50ms", onClick = { onAdjustSubtitleOffset(50L) }),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "+50ms", style = PlayerTokens.PillText)
+                        Box(
+                            modifier = Modifier
+                                .height(Dimens.chipHeight)
+                                .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
+                                .padding(horizontal = Dimens.spacing12),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(text = "+50ms", style = PlayerTokens.PillText, maxLines = 1, softWrap = false)
+                        }
                     }
                 }
             }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = Dimens.spacing20)
                     .height(HairlineWidth)
-                    .background(Color.White.copy(alpha = 0.14f))
+                    .background(NetvioColors.HairlineDivider)
             )
         }
     }
@@ -823,19 +829,22 @@ private fun QualityTabContent(
     selectedQuality: VideoQualityOption,
     onSelectQuality: (VideoQualityOption) -> Unit
 ) {
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = Dimens.spacing24)
+    ) {
         item {
             Text(
-                text = "RESOLUTION",
+                text = "Resolution",
                 style = PlayerTokens.SectionLabel,
-                modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 10.dp)
+                modifier = Modifier.padding(start = Dimens.spacing20, top = Dimens.spacing16, bottom = Dimens.spacing8)
             )
         }
         itemsIndexed(qualities) { idx, q ->
             val isSelected = q.id == selectedQuality.id
             val (iconRes, cleanTitle) = resolveQualityFullTitle(q)
             val metaText = when {
-                q.id == "auto" || q.isAuto -> "Dynamically adapts to bandwidth"
+                (q.id == "auto" || q.isAuto) && (q.height ?: 0) <= 0 -> "Dynamically adapts to bandwidth"
                 q.bitrate != null && q.bitrate > 0 -> "${q.bitrate / 1000} kbps"
                 q.height != null -> "${q.height}p video stream"
                 else -> null
@@ -848,8 +857,8 @@ private fun QualityTabContent(
                     Icon(
                         painter = painterResource(id = iconRes),
                         contentDescription = null,
-                        tint = if (isSelected) Color.White else Color.White.copy(alpha = 0.6f),
-                        modifier = Modifier.size(20.dp)
+                        tint = if (isSelected) Color.White else NetvioColors.TextWhite72,
+                        modifier = Modifier.size(Dimens.iconM)
                     )
                 },
                 onClick = { onSelectQuality(q) }
@@ -860,7 +869,6 @@ private fun QualityTabContent(
 
 /**
  * Playback Speed Tab Content.
- * 0.5x, 0.75x, 1.0x (Normal), 1.25x, 1.5x, 2.0x.
  */
 @Composable
 private fun SpeedTabContent(
@@ -876,12 +884,15 @@ private fun SpeedTabContent(
         2.0f to "2.0x"
     )
 
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = Dimens.spacing24)
+    ) {
         item {
             Text(
-                text = "PLAYBACK SPEED",
+                text = "Playback speed",
                 style = PlayerTokens.SectionLabel,
-                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
+                modifier = Modifier.padding(start = Dimens.spacing20, top = Dimens.spacing16, bottom = Dimens.spacing8)
             )
         }
         itemsIndexed(speeds) { idx, (spd, label) ->
@@ -898,7 +909,6 @@ private fun SpeedTabContent(
 
 /**
  * Sleep Timer Tab Content.
- * Off, 15, 30, 45, 60 minutes, End of episode.
  */
 @Composable
 private fun SleepTimerTabContent(
@@ -915,12 +925,15 @@ private fun SleepTimerTabContent(
         SleepTimerOption.END_OF_EPISODE to "End of episode"
     )
 
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = Dimens.spacing24)
+    ) {
         item {
             Text(
-                text = "SLEEP TIMER",
+                text = "Sleep timer",
                 style = PlayerTokens.SectionLabel,
-                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
+                modifier = Modifier.padding(start = Dimens.spacing20, top = Dimens.spacing16, bottom = Dimens.spacing8)
             )
         }
         itemsIndexed(options) { idx, (opt, label) ->
@@ -956,33 +969,46 @@ private fun EpisodesTabContent(
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing8),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
             ) {
                 items(availableSeasons) { season ->
                     val isSelected = season == selectedSeason
                     Box(
                         modifier = Modifier
-                            .clip(PlayerTokens.RadiusPill)
-                            .background(if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBase)
-                            .border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, PlayerTokens.RadiusPill)
+                            .heightIn(min = Dimens.minTouchTarget)
                             .playerPressable(
                                 isWhiteElement = isSelected,
                                 onClick = { onSelectSeason(season) }
-                            )
-                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                            ),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "Season $season",
-                            style = PlayerTokens.PillText,
-                            color = if (isSelected) PlayerTokens.LabelDark else Color.White
-                        )
+                        Box(
+                            modifier = Modifier
+                                .height(Dimens.chipHeight)
+                                .clip(PlayerTokens.RadiusPill)
+                                .background(if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBase)
+                                .border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, PlayerTokens.RadiusPill)
+                                .padding(horizontal = Dimens.spacing16),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Season $season",
+                                style = PlayerTokens.PillText,
+                                color = if (isSelected) PlayerTokens.LabelDark else Color.White,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
         }
 
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = Dimens.spacing24)
+        ) {
             items(episodes, key = { ep -> "${ep.seasonNumber}_${ep.episodeNumber}" }) { ep ->
                 val isSelected = ep.episodeNumber == currentEpisodeNumber
                 DrawerSelectionRow(
@@ -997,8 +1023,7 @@ private fun EpisodesTabContent(
 }
 
 /**
- * Player Settings Panel Content with generous breathing room.
- * Double tap seek interval, smart failover, aspect ratio, screen lock, sleep timer, dialogue boost, night mode DRC.
+ * Player Settings Panel Content.
  */
 @Composable
 private fun PlayerSettingsPanelContent(
@@ -1019,15 +1044,14 @@ private fun PlayerSettingsPanelContent(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        contentPadding = PaddingValues(bottom = 24.dp)
+        verticalArrangement = Arrangement.spacedBy(Dimens.spacing4),
+        contentPadding = PaddingValues(bottom = Dimens.spacing24)
     ) {
-        // Section: PLAYBACK PREFERENCES
         item {
             Text(
-                text = "PLAYBACK PREFERENCES",
+                text = "Playback preferences",
                 style = PlayerTokens.SectionLabel,
-                modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 10.dp)
+                modifier = Modifier.padding(start = Dimens.spacing20, top = Dimens.spacing16, bottom = Dimens.spacing8)
             )
         }
 
@@ -1036,18 +1060,18 @@ private fun PlayerSettingsPanelContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing8)
             ) {
                 Text(
                     text = "Aspect Ratio",
-                    style = PlayerTokens.RowTitle.copy(fontSize = 15.sp)
+                    style = PlayerTokens.RowTitle
                 )
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing4))
                 Text(
                     text = "Adjust video frame scaling and crop",
-                    style = PlayerTokens.RowMeta.copy(fontSize = 12.sp)
+                    style = PlayerTokens.RowMeta
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing8))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(PlayerMotionMath.BUTTON_GAP_DP.dp)
@@ -1063,10 +1087,7 @@ private fun PlayerSettingsPanelContent(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(40.dp)
-                                .clip(PlayerTokens.RadiusPill)
-                                .background(if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBase)
-                                .border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, PlayerTokens.RadiusPill)
+                                .heightIn(min = Dimens.minTouchTarget)
                                 .tvFocusable(shape = PlayerTokens.RadiusPill)
                                 .playerPressable(
                                     isWhiteElement = isSelected,
@@ -1074,11 +1095,23 @@ private fun PlayerSettingsPanelContent(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = label,
-                                style = PlayerTokens.PillText,
-                                color = if (isSelected) PlayerTokens.LabelDark else Color.White
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(Dimens.spacing40)
+                                    .clip(PlayerTokens.RadiusPill)
+                                    .background(if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBase)
+                                    .border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, PlayerTokens.RadiusPill),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = PlayerTokens.PillText,
+                                    color = if (isSelected) PlayerTokens.LabelDark else Color.White,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
@@ -1090,18 +1123,18 @@ private fun PlayerSettingsPanelContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing8)
             ) {
                 Text(
                     text = "Double Tap Seek Interval",
-                    style = PlayerTokens.RowTitle.copy(fontSize = 15.sp)
+                    style = PlayerTokens.RowTitle
                 )
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing4))
                 Text(
                     text = "Number of seconds to skip on double tap",
-                    style = PlayerTokens.RowMeta.copy(fontSize = 12.sp)
+                    style = PlayerTokens.RowMeta
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing8))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(PlayerMotionMath.BUTTON_GAP_DP.dp)
@@ -1111,10 +1144,7 @@ private fun PlayerSettingsPanelContent(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(40.dp)
-                                .clip(PlayerTokens.RadiusPill)
-                                .background(if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBase)
-                                .border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, PlayerTokens.RadiusPill)
+                                .heightIn(min = Dimens.minTouchTarget)
                                 .tvFocusable(shape = PlayerTokens.RadiusPill)
                                 .playerPressable(
                                     isWhiteElement = isSelected,
@@ -1122,11 +1152,23 @@ private fun PlayerSettingsPanelContent(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "${sec}s",
-                                style = PlayerTokens.PillText,
-                                color = if (isSelected) PlayerTokens.LabelDark else Color.White
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(Dimens.spacing40)
+                                    .clip(PlayerTokens.RadiusPill)
+                                    .background(if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBase)
+                                    .border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, PlayerTokens.RadiusPill),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${sec}s",
+                                    style = PlayerTokens.PillText,
+                                    color = if (isSelected) PlayerTokens.LabelDark else Color.White,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
@@ -1143,17 +1185,16 @@ private fun PlayerSettingsPanelContent(
             )
         }
 
-        // Section: CONTROLS & SECURITY
+        // Section: Controls & display
         item {
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing16))
             Text(
-                text = "CONTROLS & DISPLAY",
+                text = "Controls & display",
                 style = PlayerTokens.SectionLabel,
-                modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 10.dp)
+                modifier = Modifier.padding(start = Dimens.spacing20, top = Dimens.spacing12, bottom = Dimens.spacing8)
             )
         }
 
-        // Screen Lock Row
         item {
             DrawerSelectionRow(
                 title = "Lock Screen Gestures",
@@ -1163,7 +1204,6 @@ private fun PlayerSettingsPanelContent(
             )
         }
 
-        // Sleep Timer Row
         item {
             DrawerSelectionRow(
                 title = "Sleep Timer",
@@ -1173,7 +1213,6 @@ private fun PlayerSettingsPanelContent(
             )
         }
 
-        // PiP Row
         if (isPipSupported) {
             item {
                 DrawerSelectionRow(
@@ -1185,17 +1224,16 @@ private fun PlayerSettingsPanelContent(
             }
         }
 
-        // Section: AUDIO ENHANCEMENTS
+        // Section: Audio enhancements
         item {
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing16))
             Text(
-                text = "AUDIO ENHANCEMENTS",
+                text = "Audio enhancements",
                 style = PlayerTokens.SectionLabel,
-                modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 10.dp)
+                modifier = Modifier.padding(start = Dimens.spacing20, top = Dimens.spacing12, bottom = Dimens.spacing8)
             )
         }
 
-        // Dialogue Boost (Section 3.5)
         item {
             ResponsiveDialogueBoostControl(
                 selectedLevel = dialogueBoostLevel,
@@ -1203,7 +1241,6 @@ private fun PlayerSettingsPanelContent(
             )
         }
 
-        // Night Mode DRC
         item {
             DrawerActionToggleRow(
                 title = "Night Mode DRC",
@@ -1229,32 +1266,32 @@ private fun DrawerActionToggleRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 62.dp)
+                .heightIn(min = 64.dp)
                 .playerPressable(
                     role = Role.Switch,
                     onClickLabel = title,
                     onClick = { onCheckedChange(!checked) }
                 )
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing12),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = PlayerTokens.RowTitle.copy(fontSize = 15.sp),
+                    style = PlayerTokens.RowTitle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing4))
                 Text(
                     text = subtitle,
-                    style = PlayerTokens.RowMeta.copy(fontSize = 12.sp),
+                    style = PlayerTokens.RowMeta,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing16))
             Switch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
@@ -1270,16 +1307,15 @@ private fun DrawerActionToggleRow(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = Dimens.spacing20)
                 .height(HairlineWidth)
-                .background(Color.White.copy(alpha = 0.14f))
+                .background(NetvioColors.HairlineDivider)
         )
     }
 }
 
 /**
  * Hairline-divided row with 20 dp solid white circle with dark check for active items.
- * Generous breathing space: 62 dp minimum height, 20 dp padding.
  */
 @Composable
 private fun DrawerSelectionRow(
@@ -1301,35 +1337,35 @@ private fun DrawerSelectionRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 62.dp)
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .heightIn(min = 64.dp)
+                .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing12),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             if (leadingIcon != null) {
                 leadingIcon()
-                Spacer(modifier = Modifier.width(14.dp))
+                Spacer(modifier = Modifier.width(Dimens.spacing16))
             }
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = PlayerTokens.RowTitle.copy(fontSize = 15.sp),
+                    style = PlayerTokens.RowTitle.tabularNumbers(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!meta.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing4))
                     Text(
                         text = meta,
-                        style = PlayerTokens.RowMeta.copy(fontSize = 12.sp),
+                        style = PlayerTokens.RowMeta,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing16))
 
             // Reserved 20 dp slot
             Box(
@@ -1359,18 +1395,15 @@ private fun DrawerSelectionRow(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = Dimens.spacing20)
                 .height(HairlineWidth)
-                .background(Color.White.copy(alpha = 0.14f))
+                .background(NetvioColors.HairlineDivider)
         )
     }
 }
 
 /**
  * Responsive 3-Tier Segmented Control for Dialogue Clarity Boost (Section 3.5).
- * Tier 1 (W_eff >= 72dp): Full Two-Line Stack ("Off", "Low", "Medium", "High" / "0 dB", "+3 dB", "+6 dB", "+8 dB")
- * Tier 2 (52dp <= W_eff < 72dp): Compact Two-Tier Micro ("Off", "Low", "Med", "High" / "—", "+3dB", "+6dB", "+8dB")
- * Tier 3 (W_eff < 52dp): Numeric Badge ("Off", "1", "2", "3") with dynamic active value echoed in header.
  */
 @Composable
 fun ResponsiveDialogueBoostControl(
@@ -1389,7 +1422,7 @@ fun ResponsiveDialogueBoostControl(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing8)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1398,25 +1431,29 @@ fun ResponsiveDialogueBoostControl(
         ) {
             Text(
                 text = "Dialogue Clarity Boost",
-                style = PlayerTokens.RowTitle.copy(fontSize = 15.sp)
+                style = PlayerTokens.RowTitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = Dimens.spacing8)
             )
             if (tier == PlayerMotionMath.SegmentedControlTier.TIER_3_NUMERIC_BADGE) {
                 Text(
                     text = selectedLevel.label,
                     style = PlayerTokens.RowMeta.copy(
-                        fontSize = 12.sp,
                         color = Color.White,
                         fontWeight = FontWeight.SemiBold
-                    )
+                    ),
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
-        Spacer(modifier = Modifier.height(3.dp))
+        Spacer(modifier = Modifier.height(Dimens.spacing4))
         Text(
             text = "Enhances vocal frequencies for clearer speech",
-            style = PlayerTokens.RowMeta.copy(fontSize = 12.sp)
+            style = PlayerTokens.RowMeta
         )
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(Dimens.spacing8))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1446,15 +1483,12 @@ fun ResponsiveDialogueBoostControl(
                     }
                 }
 
-                val buttonHeight = if (tier == PlayerMotionMath.SegmentedControlTier.TIER_1_TWO_LINE_STACK) 44.dp else 40.dp
+                val buttonHeight = if (tier == PlayerMotionMath.SegmentedControlTier.TIER_1_TWO_LINE_STACK) 44.dp else Dimens.spacing40
 
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(buttonHeight)
-                        .clip(PlayerTokens.RadiusPill)
-                        .background(if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBase)
-                        .border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, PlayerTokens.RadiusPill)
+                        .heightIn(min = Dimens.minTouchTarget)
                         .tvFocusable(shape = PlayerTokens.RadiusPill)
                         .playerPressable(
                             isWhiteElement = isSelected,
@@ -1462,49 +1496,62 @@ fun ResponsiveDialogueBoostControl(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (line2 != null) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(buttonHeight)
+                            .clip(PlayerTokens.RadiusPill)
+                            .background(if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBase)
+                            .border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, PlayerTokens.RadiusPill),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (line2 != null) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    text = line1,
+                                    style = TextStyle(
+                                        fontFamily = AppFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = if (tier == PlayerMotionMath.SegmentedControlTier.TIER_1_TWO_LINE_STACK) 12.sp else 11.sp,
+                                        lineHeight = if (tier == PlayerMotionMath.SegmentedControlTier.TIER_1_TWO_LINE_STACK) 14.sp else 13.sp,
+                                        fontFeatureSettings = "tnum",
+                                        color = if (isSelected) PlayerTokens.LabelDark else Color.White
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = line2,
+                                    style = TextStyle(
+                                        fontFamily = AppFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 10.sp,
+                                        lineHeight = 12.sp,
+                                        fontFeatureSettings = "tnum",
+                                        color = if (isSelected) PlayerTokens.LabelDark.copy(alpha = 0.75f) else NetvioColors.TextWhite72
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        } else {
                             Text(
                                 text = line1,
                                 style = TextStyle(
-                                    fontFamily = com.netvio.ui.theme.AppFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = if (tier == PlayerMotionMath.SegmentedControlTier.TIER_1_TWO_LINE_STACK) 12.sp else 10.5.sp,
-                                    lineHeight = if (tier == PlayerMotionMath.SegmentedControlTier.TIER_1_TWO_LINE_STACK) 14.sp else 12.sp,
+                                    fontFamily = AppFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    fontFeatureSettings = "tnum",
                                     color = if (isSelected) PlayerTokens.LabelDark else Color.White
-                                ),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = line2,
-                                style = TextStyle(
-                                    fontFamily = com.netvio.ui.theme.AppFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = if (tier == PlayerMotionMath.SegmentedControlTier.TIER_1_TWO_LINE_STACK) 10.sp else 9.5.sp,
-                                    lineHeight = if (tier == PlayerMotionMath.SegmentedControlTier.TIER_1_TWO_LINE_STACK) 12.sp else 11.sp,
-                                    color = if (isSelected) PlayerTokens.LabelDark.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.75f)
                                 ),
                                 maxLines = 1,
                                 softWrap = false
                             )
                         }
-                    } else {
-                        Text(
-                            text = line1,
-                            style = TextStyle(
-                                fontFamily = com.netvio.ui.theme.AppFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = if (isSelected) PlayerTokens.LabelDark else Color.White
-                            ),
-                            maxLines = 1,
-                            softWrap = false
-                        )
                     }
                 }
             }

@@ -427,15 +427,14 @@ object MatchScorer {
             }
 
             val lowerTitle = rawTitleOnly.lowercase()
-            val isPureEmbed = lowerTitle.contains("vidmoly") || lowerTitle.contains("streamtape") ||
-                    lowerTitle.contains("filemoon") || lowerTitle.contains("doodstream") ||
-                    lowerTitle.contains("server 1") || lowerTitle.contains("server 2") ||
-                    lowerTitle == "auto" || lowerTitle == "hls" || lowerTitle == "default"
-            val score = if (isPureEmbed) 0.65 else 0.78
+            val isVerifiedDirectHost = Regex(
+                """\b(?:hubcloud|gdflix|pixeldrain|gofile|fsl|vcloud|gdrive|fastcloud|r2|cloudflare|10gbps|1gbps|desiupload|indiashare|filepress|zipdisk|google\s*cdn)\b"""
+            ).containsMatchIn(lowerTitle)
+            val score = if (isVerifiedDirectHost) 0.78 else 0.65
             return StreamVerificationResult(
                 score = score,
                 isAccepted = true,
-                reason = if (isPureEmbed) "Generic server name pass-through" else "Host/Server label trusted pass"
+                reason = if (isVerifiedDirectHost) "Verified host/CDN label pass" else "Generic server name pass-through"
             )
         }
 
@@ -602,7 +601,21 @@ object MatchScorer {
             .filter { it.isNotBlank() }
             .ifEmpty { listOf(normCandidateTitle) }
 
-        val maxTitleSim = allHintTitles.maxOfOrNull { jaroWinkler(it, normCandidateTitle) } ?: 0.0
+        val maxTitleSim = allHintTitles.maxOfOrNull { hintNorm ->
+            val jw = jaroWinkler(hintNorm, normCandidateTitle)
+            // Apply token overlap check on Latin titles to prevent prefix-inflation false positives (e.g. "nocturne" vs "nocturnal animals")
+            val isAsciiLatin = hintNorm.any { it in 'a'..'z' } && normCandidateTitle.any { it in 'a'..'z' }
+            if (isAsciiLatin) {
+                val tokF1 = tokenOverlapScore(hintNorm, normCandidateTitle)
+                when {
+                    tokF1 == 0.0 && jw < 0.96 -> minOf(jw, 0.30)
+                    tokF1 < 0.50 -> (jw * 0.45) + (tokF1 * 0.55)
+                    else -> jw
+                }
+            } else {
+                jw
+            }
+        } ?: 0.0
 
         // 7. Year Verification
         val allCandidateYears = Regex("""(?<!\d)((?:19|20)\d{2})(?!p|\d)""").findAll(releaseCandidate)
@@ -655,11 +668,11 @@ object MatchScorer {
 
         // 9. Final Score Calculation with Soft-Ranking
         val finalScore = ((maxTitleSim * 0.70) + yearBonus + episodeBonus + sequelPenalty).coerceIn(0.0, 1.0)
-        // Soft-ranking: accept unless title similarity is critically non-matching (< 0.35)
-        val isAccepted = if (isRangeMatched || isSeasonPack) {
-            maxTitleSim >= 0.50
-        } else {
-            maxTitleSim >= 0.35 && finalScore >= 0.35
+        val hasStrongExternalConfirmation = (streamYear != null && yearBonus >= 0.10) || episodeBonus >= 0.15
+        val isAccepted = when {
+            isRangeMatched || isSeasonPack -> maxTitleSim >= 0.50
+            hasStrongExternalConfirmation -> maxTitleSim >= 0.40 && finalScore >= 0.40
+            else -> maxTitleSim >= 0.55 && finalScore >= 0.38
         }
         val effectiveScore = if (isRangeMatched || isSeasonPack) {
             if (isAccepted) finalScore.coerceAtLeast(0.80) else finalScore
@@ -670,6 +683,46 @@ object MatchScorer {
             isAccepted = isAccepted,
             reason = if (isAccepted) "Verified (score: $effectiveScore)" else "Title similarity too low ($maxTitleSim)"
         )
+    }
+
+    private val TITLE_STOPWORDS = setOf(
+        "a", "an", "of", "in", "on", "at", "to", "for", "and", "or", "by", "de", "la", "le"
+    )
+
+    private fun levenshteinDistance(a: String, b: String): Int {
+        if (a == b) return 0
+        if (a.isEmpty()) return b.length
+        if (b.isEmpty()) return a.length
+        var prev = IntArray(b.length + 1) { it }
+        var curr = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            curr[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                curr[j] = minOf(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost)
+            }
+            val tmp = prev; prev = curr; curr = tmp
+        }
+        return prev[b.length]
+    }
+
+    private fun tokenOverlapScore(hintNorm: String, candNorm: String): Double {
+        val hTokens = hintNorm.split(' ').filter { it.isNotBlank() && it !in TITLE_STOPWORDS }
+            .ifEmpty { hintNorm.split(' ').filter { it.isNotBlank() } }
+        val cTokens = candNorm.split(' ').filter { it.isNotBlank() && it !in TITLE_STOPWORDS }
+            .ifEmpty { candNorm.split(' ').filter { it.isNotBlank() } }
+        if (hTokens.isEmpty() || cTokens.isEmpty()) return 0.0
+
+        var matched = 0
+        for (ht in hTokens) {
+            val hit = cTokens.any { ct ->
+                ct == ht || (ht.length >= 5 && ct.length >= 5 && levenshteinDistance(ht, ct) <= 1)
+            }
+            if (hit) matched++
+        }
+        val recall = matched.toDouble() / hTokens.size.toDouble()
+        val precision = matched.toDouble() / cTokens.size.toDouble()
+        return if (recall + precision > 0.0) (2.0 * recall * precision) / (recall + precision) else 0.0
     }
 
     private fun isGenericStreamLabel(text: String, scraperName: String?, titleYearsOrNumbers: Set<Int> = emptySet()): Boolean {

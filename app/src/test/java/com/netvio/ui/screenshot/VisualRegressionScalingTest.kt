@@ -248,7 +248,7 @@ class VisualRegressionScalingTest {
 
         composeTestRule.mainClock.advanceTimeBy(1000)
         composeTestRule.onNodeWithText("Dune: Part Two").assertExists()
-        composeTestRule.onNodeWithText("S1 · E4 · Chapter 4: The Arrakis Prophecy").assertExists()
+        composeTestRule.onNodeWithText("S1 E4 — Chapter 4: The Arrakis Prophecy").assertExists()
         composeTestRule.onNodeWithContentDescription("Back").assertExists()
         composeTestRule.onNodeWithContentDescription("Pause").assertExists()
     }
@@ -288,7 +288,7 @@ class VisualRegressionScalingTest {
 
         composeTestRule.mainClock.advanceTimeBy(1000)
         composeTestRule.onNodeWithText("Dune: Part Two").assertExists()
-        composeTestRule.onNodeWithText("S1 · E4 · Chapter 4: The Arrakis Prophecy").assertExists()
+        composeTestRule.onNodeWithText("S1 E4 — Chapter 4: The Arrakis Prophecy").assertExists()
         composeTestRule.onNodeWithContentDescription("Back").assertExists()
         composeTestRule.onNodeWithContentDescription("Pause").assertExists()
     }
@@ -390,10 +390,10 @@ class VisualRegressionScalingTest {
             }
         }
 
-        composeTestRule.onNodeWithText("PLAYBACK").assertExists()
+        composeTestRule.onNodeWithText("Playback").assertExists()
         composeTestRule.onNodeWithText("Preferred quality").assertExists()
         composeTestRule.onNodeWithText("Auto-play next episode").assertExists()
-        composeTestRule.onNodeWithText("GENERAL").assertExists()
+        composeTestRule.onNodeWithText("General").assertExists()
         composeTestRule.onNodeWithText("Clear image cache").assertExists()
     }
 
@@ -428,10 +428,10 @@ class VisualRegressionScalingTest {
             }
         }
 
-        composeTestRule.onNodeWithText("PLAYBACK").assertExists()
+        composeTestRule.onNodeWithText("Playback").assertExists()
         composeTestRule.onNodeWithText("Preferred quality").assertExists()
         composeTestRule.onNodeWithText("Auto-play next episode").assertExists()
-        composeTestRule.onNodeWithText("GENERAL").assertExists()
+        composeTestRule.onNodeWithText("General").assertExists()
         composeTestRule.onNodeWithText("Clear image cache").assertExists()
     }
 }

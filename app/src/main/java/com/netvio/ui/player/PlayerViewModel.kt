@@ -130,7 +130,15 @@ data class ServerSourceOption(
     val isTorrent: Boolean = false,
     val hdrType: String? = null,
     val codec: String? = null,
-    val addonNames: List<String> = emptyList()
+    val addonNames: List<String> = emptyList(),
+    val primaryServer: String? = null,
+    val subServer: String? = null,
+    val streamTypeBadge: String? = null,
+    val audioFormat: String? = null,
+    val sourceType: String? = null,
+    val technicalTags: List<String> = emptyList(),
+    val languageBadge: String? = null,
+    val description: String? = null
 )
 
 data class VideoQualityOption(
@@ -450,13 +458,7 @@ class PlayerViewModel(
         registerNetworkCallback()
         viewModelScope.launch {
             preferencesRepository.defaultQuality.collect { q ->
-                sortPrefHeight = when {
-                    q.contains("4K", ignoreCase = true) || q.contains("2160", ignoreCase = true) -> 2160
-                    q.contains("1440", ignoreCase = true) || q.contains("2K", ignoreCase = true) -> 1440
-                    q.contains("720", ignoreCase = true) -> 720
-                    q.contains("480", ignoreCase = true) -> 480
-                    else -> 1080
-                }
+                sortPrefHeight = qualityPreferenceHeight(q)
             }
         }
     }
@@ -2007,13 +2009,7 @@ class PlayerViewModel(
                                 val needsStart = preselectedStreamKey == null && !userExplicitServerSelection && (!hasStartedPlayback || _uiState.value.errorMessage != null || _uiState.value.userError != null || (curSelected != null && curSelected.id in failedServerIds))
                                 if (needsStart) {
                                     val prefQualityStr = preferencesRepository.defaultQuality.firstOrNull() ?: "Auto"
-                                    val prefHeight = when {
-                                        prefQualityStr.contains("4K", ignoreCase = true) || prefQualityStr.contains("2160", ignoreCase = true) -> 2160
-                                        prefQualityStr.contains("1440", ignoreCase = true) || prefQualityStr.contains("2K", ignoreCase = true) -> 1440
-                                        prefQualityStr.contains("720", ignoreCase = true) -> 720
-                                        prefQualityStr.contains("480", ignoreCase = true) -> 480
-                                        else -> 1080
-                                    }
+                                    val prefHeight = qualityPreferenceHeight(prefQualityStr)
 
                                     if (isPrimeCandidate(option, hasDebrid, prefHeight)) {
                                         // Immediate 0ms start for prime candidate
@@ -2026,10 +2022,12 @@ class PlayerViewModel(
                                             playStreamSource(option.streamSource, collectedSubtitles, seekToPosition = resumePosition)
                                         }
                                     } else if (!hasStartedPlayback) {
-                                        // 450ms readiness window
+                                        // Dynamic readiness window: wait longer if first arrival is unverified 3rd-party
+                                        val isLowConfidenceThirdParty = !option.streamSource.isOfficialProvider && option.streamSource.matchScore < 0.80
+                                        val readinessWindowMs = if (isLowConfidenceThirdParty) 1400L else 450L
                                         if (fastStartJob == null || !fastStartJob!!.isActive) {
                                             fastStartJob = viewModelScope.launch {
-                                                delay(450L)
+                                                delay(readinessWindowMs)
                                                 if (isActive && !hasStartedPlayback) {
                                                     hasStartedPlayback = true
                                                     playbackStartTimestampMs = System.currentTimeMillis()
@@ -2255,11 +2253,7 @@ class PlayerViewModel(
                 if (!hasStartedPlayback && _uiState.value.availableServers.isNotEmpty()) {
                     val hasDebrid = isUserDebridActive()
                     val prefQualityStr = preferencesRepository.defaultQuality.firstOrNull() ?: "Auto"
-                    val prefHeight = when {
-                        prefQualityStr.contains("4K", ignoreCase = true) || prefQualityStr.contains("2160", ignoreCase = true) -> 2160
-                        prefQualityStr.contains("720", ignoreCase = true) -> 720
-                        else -> 1080
-                    }
+                    val prefHeight = qualityPreferenceHeight(prefQualityStr)
                     val candidates = _uiState.value.availableServers.filter {
                         it.id !in failedServerIds && it.healthCategory != ServerHealthCategory.UNWATCHABLE
                     }
@@ -2760,10 +2754,24 @@ class PlayerViewModel(
                         try {
                             _uiState.update { it.copy(isLoading = true, isBuffering = true) }
                             com.netvio.core.p2p.P2pStreamingEngine.initialize(getApplication())
-                            val loopbackUrl = com.netvio.core.p2p.P2pStreamingEngine.startStream(p2pRequest)
+                            val loopbackUrl = kotlinx.coroutines.withTimeout(30_000L) {
+                                com.netvio.core.p2p.P2pStreamingEngine.startStream(p2pRequest)
+                            }
                             ensureActive()
                             observeP2pEngineState()
                             currentSource = currentSource.copy(url = loopbackUrl)
+                        } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+                            try { com.netvio.core.p2p.P2pStreamingEngine.stopStream(evictTorrent = true) } catch (_: Throwable) {}
+                            val err = "No active P2P peers found — try a Direct server, a higher-seed source, or connect Debrid in Settings."
+                            val srv = _uiState.value.selectedServer
+                            if (srv != null) failedServerIds.add(srv.id)
+                            if (_uiState.value.smartFailoverEnabled) {
+                                triggerFailover(err)
+                            } else {
+                                showToast(err)
+                                _uiState.update { it.copy(isLoading = false, isBuffering = false, userError = com.netvio.ui.util.UserError.SourceUnavailable, errorMessage = err) }
+                            }
+                            return@launch
                         } catch (e: Exception) {
                             if (e is kotlinx.coroutines.CancellationException) throw e
                             val err = e.message ?: "Failed to start P2P stream"
@@ -2814,10 +2822,24 @@ class PlayerViewModel(
                             if (p2pRequest != null) {
                                 try {
                                     com.netvio.core.p2p.P2pStreamingEngine.initialize(getApplication())
-                                    val loopbackUrl = com.netvio.core.p2p.P2pStreamingEngine.startStream(p2pRequest)
+                                    val loopbackUrl = kotlinx.coroutines.withTimeout(30_000L) {
+                                        com.netvio.core.p2p.P2pStreamingEngine.startStream(p2pRequest)
+                                    }
                                     ensureActive()
                                     observeP2pEngineState()
                                     currentSource = currentSource.copy(url = loopbackUrl)
+                                } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+                                    try { com.netvio.core.p2p.P2pStreamingEngine.stopStream(evictTorrent = true) } catch (_: Throwable) {}
+                                    val err = "No active P2P peers found — try a Direct server, a higher-seed source, or connect Debrid in Settings."
+                                    val srv = _uiState.value.selectedServer
+                                    if (srv != null) failedServerIds.add(srv.id)
+                                    if (_uiState.value.smartFailoverEnabled) {
+                                        triggerFailover(err)
+                                    } else {
+                                        showToast(err)
+                                        _uiState.update { it.copy(isLoading = false, isBuffering = false, userError = com.netvio.ui.util.UserError.SourceUnavailable, errorMessage = err) }
+                                    }
+                                    return@launch
                                 } catch (p2pErr: Exception) {
                                     if (p2pErr is kotlinx.coroutines.CancellationException) throw p2pErr
                                     val err = resolveResult.exceptionOrNull()?.message ?: "Debrid resolution failed"
@@ -3509,19 +3531,25 @@ class PlayerViewModel(
         val serverName = server?.serverName ?: ""
         val resLabel = server?.resolutionLabel ?: ""
         val currentAudioLabel = _uiState.value.selectedAudioTrack.label
-        val combinedMeta = "$serverName $resLabel $currentAudioLabel"
+        val combinedMeta = listOfNotNull(
+            serverName,
+            server?.description,
+            server?.hdrType,
+            server?.audioFormat,
+            resLabel,
+            currentAudioLabel
+        ).joinToString(" ")
 
-        // Resolution: e.g. "4K", "1440p", "1080p", "720p"
-        val height = vFormat?.height?.takeIf { it > 0 } ?: _uiState.value.selectedQuality.height ?: 0
-        val width = vFormat?.width?.takeIf { it > 0 } ?: 0
-        val resolutionBadge = when {
-            height >= 2160 || width >= 3800 || combinedMeta.contains("4K", ignoreCase = true) || combinedMeta.contains("2160") -> "4K"
-            height >= 1440 || width >= 2500 || combinedMeta.contains("1440") -> "1440p"
-            height >= 1080 || width >= 1900 || combinedMeta.contains("1080") -> "1080p"
-            height >= 720 || width >= 1200 || combinedMeta.contains("720") -> "720p"
-            height in 1..719 -> "${height}p"
-            else -> null
-        }
+        // Resolution: strictly trust actual decoded ExoPlayer dimensions first;
+        // fall back to word-boundary metadata parsing only before decoder format is available.
+        val vHeight = vFormat?.height?.takeIf { it > 0 } ?: 0
+        val vWidth = vFormat?.width?.takeIf { it > 0 } ?: 0
+        val resolutionBadge = resolveAccurateResolutionBadge(
+            decodedWidth = vWidth,
+            decodedHeight = vHeight,
+            selectedQualityHeight = _uiState.value.selectedQuality.height?.takeIf { it > 0 } ?: 0,
+            fallbackMeta = combinedMeta
+        )
 
         // Dynamic Range: Dolby Vision, HDR10+, HDR10, HLG HDR, HDR
         val mime = vFormat?.sampleMimeType ?: ""
@@ -3841,21 +3869,7 @@ class PlayerViewModel(
         return 0
     }
 
-    fun parseResolutionHeight(label: String): Int {
-        val clean = label.lowercase()
-        return when {
-            clean.contains("4k") || clean.contains("2160") || clean.contains("uhd") -> 2160
-            clean.contains("1440") || clean.contains("2k") || clean.contains("qhd") -> 1440
-            clean.contains("1080") || clean.contains("fhd") -> 1080
-            clean.contains("720") || clean.contains("hd") -> 720
-            clean.contains("480") || clean.contains("sd") -> 480
-            clean.contains("360") -> 360
-            else -> {
-                val num = Regex("""(\d{3,4})p""").find(clean)?.groupValues?.get(1)?.toIntOrNull()
-                num ?: 0
-            }
-        }
-    }
+    fun parseResolutionHeight(label: String): Int = parseResolutionHeightFromMeta(label)
 
     fun labelForHeight(h: Int): String {
         return when {
@@ -3925,6 +3939,9 @@ class PlayerViewModel(
         } else if (matchScore > 0.0) {
             score += (matchScore * 100.0)
         }
+        if (src.isOfficialProvider) {
+            score += 60.0
+        }
 
         // 3. Resolution & Codec Compatibility Tier
         val height = parseResolutionHeight(option.resolutionLabel.ifBlank { src.quality })
@@ -3990,6 +4007,7 @@ class PlayerViewModel(
 
     fun isPrimeCandidate(option: ServerSourceOption, hasDebrid: Boolean, prefHeight: Int = 1080): Boolean {
         val src = option.streamSource
+        if (!src.isOfficialProvider && src.matchScore < 0.80) return false
         if (src.matchScore < 0.75) return false
         val url = src.url.lowercase()
         val isTorrent = src.infoHash != null || url.startsWith("magnet:") || url.startsWith("torrent:") || url.startsWith("torrent://") || com.netvio.core.p2p.extractP2pStreamRequest(src.url, src.infoHash) != null
@@ -4044,12 +4062,20 @@ class PlayerViewModel(
 
         val resultQualities = mutableListOf<VideoQualityOption>()
 
-        val isAdaptiveStream = exoTracks.size > 1 ||
-                activeServer?.streamSource?.isM3u8 == true ||
-                activeServer?.streamSource?.container in listOf(
+        val source = activeServer?.streamSource
+        val isHlsOrDash = source?.isM3u8 == true ||
+                source?.container in listOf(
                     com.netvio.core.model.StreamContainer.HLS,
                     com.netvio.core.model.StreamContainer.DASH
                 )
+        val hasDiscoveredTracks = currentTracks != null && exoTracks.isNotEmpty()
+        val isAdaptiveStream = when {
+            exoTracks.size > 1 -> true
+            source?.isAdaptive == false -> false
+            hasDiscoveredTracks && exoTracks.size <= 1 -> false
+            isHlsOrDash && source?.isAdaptive == true -> true
+            else -> false
+        }
 
         if (isAdaptiveStream) {
             // Adaptive multi-rendition stream (HLS / DASH)
@@ -4104,43 +4130,11 @@ class PlayerViewModel(
                 )
             }
         } else {
-            // Single-resolution direct / debrid / P2P stream
+            // Single-resolution direct / debrid / P2P / single-variant HLS stream
             val single = exoTracks.firstOrNull()
             val activeHeight = single?.height?.takeIf { it > 0 } ?: parseResolutionHeight(
                 activeServer?.resolutionLabel.orEmpty().ifBlank { activeServer?.streamSource?.quality.orEmpty() }
             )
-
-            resultQualities.add(
-                VideoQualityOption(
-                    id = "auto",
-                    label = "Auto (Recommended)",
-                    height = null,
-                    bitrate = null,
-                    groupIndex = -1,
-                    trackIndex = -1,
-                    isAuto = true,
-                    latencyMs = activeServer?.latencyMs,
-                    healthCategory = activeServer?.healthCategory
-                )
-            )
-
-            if (activeHeight > 0) {
-                resultQualities.add(
-                    VideoQualityOption(
-                        id = single?.let { "video_${it.groupIndex}_${it.trackIndex}" } ?: "current_res_$activeHeight",
-                        label = "${labelForHeight(activeHeight)} (Current)",
-                        height = activeHeight,
-                        bitrate = single?.bitrate,
-                        groupIndex = single?.groupIndex ?: -1,
-                        trackIndex = single?.trackIndex ?: -1,
-                        isAuto = false,
-                        linkedServerId = activeServer?.id,
-                        isServerSwitch = false,
-                        latencyMs = activeServer?.latencyMs,
-                        healthCategory = activeServer?.healthCategory
-                    )
-                )
-            }
 
             val activeBaseName = activeServer?.serverName?.substringBefore("•")?.trim().orEmpty()
             val activeAddon = activeServer?.streamSource?.addonName ?: activeServer?.streamSource?.addonId ?: currentProvider
@@ -4158,6 +4152,39 @@ class PlayerViewModel(
                 parseResolutionHeight(it.resolutionLabel.ifBlank { it.streamSource.quality })
             }.filter { (tierHeight, _) ->
                 tierHeight > 0 && tierHeight != activeHeight
+            }
+
+            val isFixedSingleVariant = activeHeight > 0 && otherTiers.isEmpty()
+            resultQualities.add(
+                VideoQualityOption(
+                    id = "auto",
+                    label = if (isFixedSingleVariant) labelForHeight(activeHeight) else "Auto (Recommended)",
+                    height = if (isFixedSingleVariant) activeHeight else null,
+                    bitrate = if (isFixedSingleVariant) single?.bitrate else null,
+                    groupIndex = -1,
+                    trackIndex = -1,
+                    isAuto = true,
+                    latencyMs = activeServer?.latencyMs,
+                    healthCategory = activeServer?.healthCategory
+                )
+            )
+
+            if (activeHeight > 0 && !isFixedSingleVariant) {
+                resultQualities.add(
+                    VideoQualityOption(
+                        id = single?.let { "video_${it.groupIndex}_${it.trackIndex}" } ?: "current_res_$activeHeight",
+                        label = "${labelForHeight(activeHeight)} (Current)",
+                        height = activeHeight,
+                        bitrate = single?.bitrate,
+                        groupIndex = single?.groupIndex ?: -1,
+                        trackIndex = single?.trackIndex ?: -1,
+                        isAuto = false,
+                        linkedServerId = activeServer?.id,
+                        isServerSwitch = false,
+                        latencyMs = activeServer?.latencyMs,
+                        healthCategory = activeServer?.healthCategory
+                    )
+                )
             }
 
             for ((tierHeight, tierServers) in otherTiers) {
@@ -6118,6 +6145,21 @@ class PlayerViewModel(
                     ?: best.codec
                 val mergedAudioBadge = group.firstNotNullOfOrNull { it.audioBadge?.takeIf { a -> a.isNotBlank() } }
                     ?: best.audioBadge
+                val mergedAudioFormat = group.firstNotNullOfOrNull { it.audioFormat?.takeIf { a -> a.isNotBlank() } }
+                    ?: best.audioFormat
+                val mergedSourceType = group.firstNotNullOfOrNull { it.sourceType?.takeIf { st -> st.isNotBlank() } }
+                    ?: best.sourceType
+                val mergedLanguageBadge = group.firstNotNullOfOrNull { it.languageBadge?.takeIf { l -> l.isNotBlank() } }
+                    ?: best.languageBadge
+                val mergedStreamTypeBadge = group.firstNotNullOfOrNull { it.streamTypeBadge?.takeIf { s -> s.isNotBlank() } }
+                    ?: best.streamTypeBadge
+                val mergedPrimaryServer = group.firstNotNullOfOrNull { it.primaryServer?.takeIf { p -> p.isNotBlank() } }
+                    ?: best.primaryServer
+                val mergedSubServer = group.firstNotNullOfOrNull { it.subServer?.takeIf { s -> s.isNotBlank() } }
+                    ?: best.subServer
+                val mergedDescription = group.firstNotNullOfOrNull { it.description?.takeIf { d -> d.isNotBlank() } }
+                    ?: best.description
+                val mergedTags = group.flatMap { it.technicalTags }.distinctBy { it.uppercase(java.util.Locale.US) }
 
                 best.copy(
                     size = mergedSize,
@@ -6127,7 +6169,15 @@ class PlayerViewModel(
                     hdrType = mergedHdr,
                     codec = mergedCodec,
                     audioBadge = mergedAudioBadge,
-                    addonNames = if (aggregatedAddons.isNotEmpty()) aggregatedAddons else best.addonNames
+                    addonNames = if (aggregatedAddons.isNotEmpty()) aggregatedAddons else best.addonNames,
+                    primaryServer = mergedPrimaryServer,
+                    subServer = mergedSubServer,
+                    streamTypeBadge = mergedStreamTypeBadge,
+                    audioFormat = mergedAudioFormat,
+                    sourceType = mergedSourceType,
+                    technicalTags = if (mergedTags.isNotEmpty()) mergedTags else best.technicalTags,
+                    languageBadge = mergedLanguageBadge,
+                    description = mergedDescription
                 )
             }
         }
@@ -6335,19 +6385,34 @@ class PlayerViewModel(
             s.quality.isNotBlank() && !s.quality.startsWith("http") -> s.quality
             else -> "Source $sIndex"
         }
+        val (resolvedPrimaryServer, resolvedSubServer) = parseServerHierarchy(
+            serverName = cleanServerName,
+            primaryServer = s.primaryServer,
+            subServer = s.subServer
+        )
         val parsedLangs = if (s.audioTracks.isNotEmpty()) {
             s.audioTracks.map { it.isoCode.ifBlank { it.languageName } }
         } else {
             com.netvio.core.streams.AudioLanguageDiscovery.parseAudioLanguagesFromMetadata(
-                cleanServerName + " " + s.url,
+                listOfNotNull(cleanServerName, s.description, s.language, s.url).joinToString(" "),
                 originalLanguage ?: if (mediaType == MediaType.ANIME) "ja" else null
             )
         }
         val aBadge = com.netvio.core.streams.AudioLanguageDiscovery.formatLanguageBadges(parsedLangs)
+        val compactLanguageBadge = formatCompactLanguageBadge(parsedLangs, aBadge)
 
-        val rawMeta = "$cleanServerName ${s.url} ${s.quality} ${s.resolutionLabel}"
-        val parsedHdr = s.hdrType ?: extractHdrType(rawMeta)
-        val parsedCodec = s.codec ?: extractCodec(rawMeta)
+        val rawMeta = listOfNotNull(
+            cleanServerName,
+            s.description,
+            s.tags.takeIf { it.isNotEmpty() }?.joinToString(" "),
+            s.url,
+            s.quality,
+            s.resolutionLabel
+        ).joinToString(" ")
+        val parsedHdr = s.hdrType?.takeIf { it.isNotBlank() } ?: extractHdrType(rawMeta)
+        val parsedCodec = s.codec?.takeIf { it.isNotBlank() } ?: extractCodec(rawMeta)
+        val parsedAudioFormat = s.audioFormat?.takeIf { it.isNotBlank() } ?: extractAudioFormat(rawMeta)
+        val parsedSourceType = s.sourceType?.takeIf { it.isNotBlank() } ?: extractSourceType(rawMeta)
         val parsedSize = s.size ?: extractSizeFromText(rawMeta)
         val rawIsTorrent = s.infoHash != null ||
                 s.url.startsWith("magnet:", ignoreCase = true) ||
@@ -6366,12 +6431,27 @@ class PlayerViewModel(
         }
         val initialAddon = s.addonName?.takeIf { it.isNotBlank() } ?: s.addonId?.takeIf { it.isNotBlank() } ?: extractAddonName(cleanServerName)
         val addonList = listOfNotNull(initialAddon)
-        val audioFormat = extractAudioFormat(rawMeta)
         val finalAudioBadge = when {
-            audioFormat != null && aBadge != null -> "$audioFormat • $aBadge"
-            audioFormat != null -> audioFormat
+            parsedAudioFormat != null && aBadge != null -> "$parsedAudioFormat • $aBadge"
+            parsedAudioFormat != null -> parsedAudioFormat
             else -> aBadge
         }
+
+        val knownStructuredUpper = listOfNotNull(
+            parsedHdr,
+            parsedCodec,
+            parsedAudioFormat,
+            parsedSourceType
+        ).map { it.uppercase(java.util.Locale.US) }.toSet()
+        val mergedTags = (s.tags + extractExtraTechnicalTags(rawMeta))
+            .map { it.trim() }
+            .filter { tag ->
+                tag.isNotBlank() &&
+                    tag.uppercase(java.util.Locale.US) !in knownStructuredUpper
+            }
+            .distinctBy { it.uppercase(java.util.Locale.US) }
+
+        val streamTypeBadge = resolveStreamTypeBadge(s, isTorrent)
 
         return ServerSourceOption(
             id = "server_${sIndex}_${s.url.hashCode()}",
@@ -6388,8 +6468,126 @@ class PlayerViewModel(
             isTorrent = isTorrent,
             hdrType = parsedHdr,
             codec = parsedCodec,
-            addonNames = addonList
+            addonNames = addonList,
+            primaryServer = resolvedPrimaryServer,
+            subServer = resolvedSubServer,
+            streamTypeBadge = streamTypeBadge,
+            audioFormat = parsedAudioFormat,
+            sourceType = parsedSourceType,
+            technicalTags = mergedTags,
+            languageBadge = compactLanguageBadge,
+            description = s.description?.trim()?.takeIf { it.isNotBlank() }
         )
+    }
+
+    private fun parseServerHierarchy(
+        serverName: String,
+        primaryServer: String?,
+        subServer: String?
+    ): Pair<String, String?> {
+        val explicitPrimary = primaryServer?.trim()?.takeIf { it.isNotBlank() }
+        val explicitSub = subServer?.trim()?.takeIf { it.isNotBlank() }
+        if (explicitPrimary != null) {
+            val cleanSub = explicitSub?.takeUnless { it.equals(explicitPrimary, ignoreCase = true) }
+            return explicitPrimary to cleanSub
+        }
+        val trimmed = serverName.trim()
+        if (trimmed.contains("›")) {
+            val parts = trimmed.split("›").map { it.trim() }.filter { it.isNotBlank() }
+            if (parts.size >= 2) {
+                return parts[0] to parts.drop(1).joinToString(" › ")
+            }
+        }
+        val parenMatch = Regex("""^(.+?)\s*\(([^()]{2,32})\)\s*$""").find(trimmed)
+        if (parenMatch != null) {
+            val main = parenMatch.groupValues[1].trim()
+            val inner = parenMatch.groupValues[2].trim()
+            val isTransportOnly = inner.equals("P2P", ignoreCase = true) ||
+                inner.equals("Debrid", ignoreCase = true) ||
+                inner.equals("Debrid/P2P", ignoreCase = true)
+            if (main.isNotBlank() && !isTransportOnly && !inner.equals(main, ignoreCase = true)) {
+                return main to inner
+            }
+        }
+        if (trimmed.contains(" • ")) {
+            val left = trimmed.substringBefore(" • ").trim()
+            val right = trimmed.substringAfter(" • ").trim()
+            if (left.isNotBlank() && right.isNotBlank() && !left.equals(right, ignoreCase = true) && right.length <= 42) {
+                return left to right
+            }
+        }
+        return trimmed to explicitSub
+    }
+
+    private fun resolveStreamTypeBadge(source: StreamSource, isTorrent: Boolean = false): String? {
+        if (isTorrent || source.container == com.netvio.core.model.StreamContainer.P2P) return "P2P"
+        val rawType = source.streamType?.trim()?.lowercase(java.util.Locale.US).orEmpty()
+        return when {
+            source.container == com.netvio.core.model.StreamContainer.HLS || source.isM3u8 || rawType == "hls" || rawType == "m3u8" || rawType.contains("adaptive") -> {
+                if (source.isAdaptive == true) "Adaptive HLS" else "HLS"
+            }
+            source.container == com.netvio.core.model.StreamContainer.DASH || rawType == "dash" || rawType == "mpd" -> "DASH"
+            source.container == com.netvio.core.model.StreamContainer.MKV || rawType == "mkv" -> "Direct MKV"
+            source.container == com.netvio.core.model.StreamContainer.MP4 || rawType == "mp4" -> "Direct MP4"
+            source.container == com.netvio.core.model.StreamContainer.WEBM || rawType == "webm" -> "Direct WebM"
+            source.container == com.netvio.core.model.StreamContainer.TS || rawType == "ts" -> "MPEG-TS"
+            rawType == "direct" -> "Direct"
+            else -> null
+        }
+    }
+
+    private fun formatCompactLanguageBadge(langs: List<String>, fallbackBadge: String?): String? {
+        val normalized = langs.mapNotNull { raw ->
+            val clean = raw.trim().lowercase(java.util.Locale.US)
+            when {
+                clean.isBlank() || clean == "und" -> null
+                clean == "multi" || clean.contains("multi") -> "MULTI"
+                clean == "dual" || clean.contains("dual") -> "MULTI"
+                clean.startsWith("en") -> "ENG"
+                clean.startsWith("hi") -> "HIN"
+                clean.startsWith("ja") || clean.startsWith("jp") -> "JPN"
+                clean.startsWith("ko") -> "KOR"
+                clean.startsWith("es") -> "SPA"
+                clean.startsWith("fr") -> "FRE"
+                clean.startsWith("de") -> "GER"
+                clean.startsWith("ta") -> "TAM"
+                clean.startsWith("te") -> "TEL"
+                clean.startsWith("ml") -> "MAL"
+                clean.startsWith("kn") -> "KAN"
+                clean.length <= 3 -> clean.uppercase(java.util.Locale.US)
+                else -> clean.take(3).uppercase(java.util.Locale.US)
+            }
+        }.distinct()
+        return when {
+            "MULTI" in normalized -> "[MULTI]"
+            normalized.size >= 3 -> "[MULTI]"
+            normalized.size == 2 -> "[${normalized.joinToString("/")}]"
+            normalized.size == 1 -> "[${normalized.first()}]"
+            !fallbackBadge.isNullOrBlank() -> fallbackBadge
+            else -> null
+        }
+    }
+
+    private fun extractSourceType(text: String): String? {
+        val upper = text.uppercase(java.util.Locale.US)
+        return when {
+            Regex("""\bREMUX\b""").containsMatchIn(upper) -> "REMUX"
+            Regex("""\b(?:BLU-?RAY|BDRIP|BRRIP)\b""").containsMatchIn(upper) -> "BluRay"
+            Regex("""\bWEB-?DL\b""").containsMatchIn(upper) -> "WEB-DL"
+            Regex("""\bWEB-?RIP\b""").containsMatchIn(upper) -> "WEBRip"
+            Regex("""\bHDTV\b""").containsMatchIn(upper) -> "HDTV"
+            Regex("""\bDVDRIP\b""").containsMatchIn(upper) -> "DVDRip"
+            else -> null
+        }
+    }
+
+    private fun extractExtraTechnicalTags(text: String): List<String> {
+        val upper = text.uppercase(java.util.Locale.US)
+        val out = mutableListOf<String>()
+        if (Regex("""\b10-?BIT\b""").containsMatchIn(upper)) out.add("10bit")
+        if (Regex("""\bIMAX\b""").containsMatchIn(upper)) out.add("IMAX")
+        if (Regex("""\bHYBRID\b""").containsMatchIn(upper)) out.add("Hybrid")
+        return out
     }
 
     private fun extractHdrType(text: String): String? {
@@ -6472,4 +6670,63 @@ class PlayerViewModel(
         onExitPlayer()
         super.onCleared()
     }
+}
+
+private val RESOLUTION_BRAND_NOISE_REGEX =
+    Regex("""(?i)\b(?:4khdhub|ds4k|4k\s*remaster(?:ed)?|hdr10\+?|hdr|hdrip|hdts|hdtv|hdtc|hdcam)\b""")
+
+private fun heightToBadge(height: Int): String? = when {
+    height >= 2160 -> "4K"
+    height >= 1440 -> "1440p"
+    height >= 1080 -> "1080p"
+    height >= 720 -> "720p"
+    height in 1..719 -> "${height}p"
+    else -> null
+}
+
+internal fun parseResolutionHeightFromMeta(label: String): Int {
+    if (label.isBlank()) return 0
+    val cleaned = label
+        .replace('_', ' ')
+        .replace(RESOLUTION_BRAND_NOISE_REGEX, " ")
+        .lowercase(java.util.Locale.US)
+    return when {
+        Regex("""\b2160p?\b(?!\s*(?:mb|gb|kb|kbps|mbps|hz|fps))""").containsMatchIn(cleaned) ||
+            Regex("""\b(?:4k|uhd)\b""").containsMatchIn(cleaned) -> 2160
+        Regex("""\b1440p?\b(?!\s*(?:mb|gb|kb|kbps|mbps|hz|fps))""").containsMatchIn(cleaned) ||
+            Regex("""\b(?:2k|qhd)\b""").containsMatchIn(cleaned) -> 1440
+        Regex("""\b1080p?\b(?!\s*(?:mb|gb|kb|kbps|mbps|hz|fps))""").containsMatchIn(cleaned) ||
+            Regex("""\bfhd\b""").containsMatchIn(cleaned) -> 1080
+        Regex("""\b720p?\b(?!\s*(?:mb|gb|kb|kbps|mbps|hz|fps))""").containsMatchIn(cleaned) ||
+            Regex("""\bhd\b""").containsMatchIn(cleaned) -> 720
+        Regex("""\b480p?\b(?!\s*(?:mb|gb|kb|kbps|mbps|hz|fps))""").containsMatchIn(cleaned) ||
+            Regex("""\bsd\b""").containsMatchIn(cleaned) -> 480
+        Regex("""\b360p?\b(?!\s*(?:mb|gb|kb|kbps|mbps|hz|fps))""").containsMatchIn(cleaned) -> 360
+        else -> Regex("""\b(\d{3,4})p\b""").find(cleaned)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+    }
+}
+
+internal fun resolveAccurateResolutionBadge(
+    decodedWidth: Int,
+    decodedHeight: Int,
+    selectedQualityHeight: Int = 0,
+    fallbackMeta: String = ""
+): String? {
+    // 1. Actual decoded frame dimensions (CinemaScope-aware width thresholds)
+    if (decodedHeight > 0 || decodedWidth > 0) {
+        return when {
+            decodedHeight >= 2100 || decodedWidth >= 3800 -> "4K"
+            decodedHeight >= 1400 || decodedWidth >= 2500 -> "1440p"
+            decodedHeight >= 1000 || decodedWidth >= 1900 -> "1080p"
+            decodedHeight >= 680 || decodedWidth >= 1200 -> "720p"
+            decodedHeight in 1..679 -> "${decodedHeight}p"
+            else -> null
+        }
+    }
+    // 2. Explicitly selected quality height
+    if (selectedQualityHeight > 0) {
+        return heightToBadge(selectedQualityHeight)
+    }
+    // 3. Brand-stripped word-boundary fallback (ignores "4KHDHub", "1440MB", "2kbps", etc.)
+    return heightToBadge(parseResolutionHeightFromMeta(fallbackMeta))
 }

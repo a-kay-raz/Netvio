@@ -3,8 +3,8 @@ package com.netvio.ui.longpress
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -22,8 +22,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -57,19 +57,20 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.netvio.ui.components.AppAsyncImage
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.GlassDefaults
+import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.LocalWindowDimensions
+import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.ShapeFull
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
 import com.netvio.ui.theme.pressable
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /**
  * Style E: Hero Poster with Pill Actions
@@ -92,28 +93,32 @@ fun PillActionsSheet(
     hazeState: HazeState? = LocalLongPressHazeState.current
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val reduceMotion = LocalReduceMotion.current
     val openAnim = remember { Animatable(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var isDismissing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        openAnim.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioLowBouncy,
-                stiffness = 320f
+        if (reduceMotion) {
+            openAnim.snapTo(1f)
+        } else {
+            openAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = NetvioMotionTokens.SpringSheet
             )
-        )
+        }
     }
 
     val dismissWithAnim: () -> Unit = {
         if (!isDismissing) {
             isDismissing = true
             coroutineScope.launch {
-                openAnim.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-                )
+                if (!reduceMotion) {
+                    openAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = Motion.DurationSheetExit, easing = Motion.DrawerCurve)
+                    )
+                }
                 onDismiss()
             }
         }
@@ -322,6 +327,7 @@ fun PillActionsSheet(
                     if (actions.onAddToPlaylist != null) {
                         Row(
                             modifier = Modifier
+                                .heightIn(min = Dimens.minTouchTarget)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
@@ -330,9 +336,9 @@ fun PillActionsSheet(
                                         actions.onAddToPlaylist.invoke()
                                     }
                                 )
-                                .padding(vertical = 4.dp, horizontal = 8.dp),
+                                .padding(horizontal = Dimens.spacing8),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.PlaylistAdd,
@@ -344,7 +350,9 @@ fun PillActionsSheet(
                                 text = "Playlist",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Color.White.copy(alpha = 0.70f)
+                                color = Color.White.copy(alpha = 0.70f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -352,6 +360,7 @@ fun PillActionsSheet(
                     // C. Centered "View details" link (14 sp, white at 70%) with 12 dp chevron
                     Row(
                         modifier = Modifier
+                            .heightIn(min = Dimens.minTouchTarget)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -360,15 +369,17 @@ fun PillActionsSheet(
                                     actions.onOpenDetails()
                                 }
                             )
-                            .padding(vertical = 4.dp, horizontal = 8.dp),
+                            .padding(horizontal = Dimens.spacing8),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                     ) {
                         Text(
                             text = "View details",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color.White.copy(alpha = 0.70f)
+                            color = Color.White.copy(alpha = 0.70f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,

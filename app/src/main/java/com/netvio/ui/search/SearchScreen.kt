@@ -3,12 +3,10 @@ package com.netvio.ui.search
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -18,14 +16,12 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -39,51 +35,66 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.netvio.core.model.MediaItem
 import com.netvio.core.model.MediaType
+import com.netvio.ui.components.AnchoredInWindowGlassPopup
 import com.netvio.ui.components.OfflineBanner
 import com.netvio.ui.components.tvFocusable
+import com.netvio.ui.longpress.LocalLongPressHazeState
 import com.netvio.ui.navigation.LocalTabReselection
 import com.netvio.ui.navigation.NavTab
 import com.netvio.ui.navigation.ObserveScrollForNavbar
-import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.AppTypography
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalNavigationLayout
 import com.netvio.ui.theme.LocalReduceMotion
-import com.netvio.ui.theme.WindowWidthClass
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.ShapeCard
+import com.netvio.ui.theme.ShapeFull
+import com.netvio.ui.theme.ShapeM
+import com.netvio.ui.theme.ShapeS
+import com.netvio.ui.theme.TextPrimary
+import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.gpuStaggeredEntrance
+import com.netvio.ui.theme.netvioGlassCard
 import com.netvio.ui.theme.pressable
 import com.netvio.ui.theme.rememberWindowDimensions
-import com.netvio.ui.theme.LocalNavigationLayout
-import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.tabularNumbers
+import com.netvio.ui.util.UserError
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
@@ -130,6 +141,7 @@ fun SearchScreen(
 
     val searchHazeState = rememberHazeState()
     val scope = rememberCoroutineScope()
+    val revealedKeys = remember { mutableSetOf<Any>() }
 
     // Dropdown popover state (only one open at a time)
     var openDropdown by remember { mutableStateOf<String?>(null) } // "type", "genre", "year", "sort", null
@@ -137,6 +149,11 @@ fun SearchScreen(
     // Search input focus state for border highlight
     var isSearchFocused by remember { mutableStateOf(false) }
     val searchFocusRequester = remember { FocusRequester() }
+    val searchBarFocusScale by animateFloatAsState(
+        targetValue = if (isSearchFocused && !reduceMotion) 1.005f else 1f,
+        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringSnappy,
+        label = "searchFocusScale"
+    )
 
     // Text field state with cursor selection control
     var textFieldValue by remember {
@@ -164,19 +181,19 @@ fun SearchScreen(
     LaunchedEffect(Unit) {
         if (shouldAnimateEntrance) {
             launch {
-                headlineAnim1.animateTo(1f, animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f))
+                headlineAnim1.animateTo(1f, animationSpec = NetvioMotionTokens.SpringSheet)
             }
             launch {
                 delay(30)
-                headlineAnim2.animateTo(1f, animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f))
+                headlineAnim2.animateTo(1f, animationSpec = NetvioMotionTokens.SpringSheet)
             }
             launch {
                 delay(60)
-                searchBarAnim.animateTo(1f, animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f))
+                searchBarAnim.animateTo(1f, animationSpec = NetvioMotionTokens.SpringSheet)
             }
             launch {
                 delay(90)
-                contentAnim.animateTo(1f, animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f))
+                contentAnim.animateTo(1f, animationSpec = NetvioMotionTokens.SpringSheet)
             }
             hasPlayedEntrance = true
         } else {
@@ -251,17 +268,17 @@ fun SearchScreen(
         }
     }
 
+    CompositionLocalProvider(LocalLongPressHazeState provides searchHazeState) {
     Box(modifier = modifier.fillMaxSize()) {
         SearchAmbientHazeBackground(
             hazeState = searchHazeState,
             modifier = Modifier
                 .fillMaxSize()
-                .hazeSource(state = searchHazeState)
-                .statusBarsPadding()
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .statusBarsPadding()
                     .adaptiveHorizontalSafePadding()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -277,28 +294,28 @@ fun SearchScreen(
                         .then(
                             if (isWideScreen) {
                                 Modifier
-                                    .widthIn(max = 760.dp)
+                                    .widthIn(max = Dimens.maxContentWidth)
                                     .align(Alignment.Center)
                             } else {
                                 Modifier.fillMaxWidth()
                             }
                         )
-                        .padding(horizontal = 20.dp)
+                        .padding(horizontal = Dimens.spacing20)
                 ) {
                     // 1. Collapsing Top Headline: "Find\nsomething." (single compact line in compact landscape height)
                     AnimatedVisibility(
                         visible = !isResultsActive,
-                        enter = if (reduceMotion) fadeIn(tween(0)) else (
-                            fadeIn(animationSpec = tween(180)) +
+                        enter = if (reduceMotion) fadeIn(snap()) else (
+                            fadeIn(animationSpec = tween(Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint)) +
                             expandVertically(
-                                animationSpec = spring(dampingRatio = 0.86f, stiffness = 360f),
+                                animationSpec = NetvioMotionTokens.SpringAccordionSize,
                                 expandFrom = Alignment.Bottom
                             )
                         ),
-                        exit = if (reduceMotion) fadeOut(tween(0)) else (
-                            fadeOut(animationSpec = tween(140)) +
+                        exit = if (reduceMotion) fadeOut(snap()) else (
+                            fadeOut(animationSpec = tween(Motion.DurationExit)) +
                             shrinkVertically(
-                                animationSpec = spring(dampingRatio = 0.86f, stiffness = 360f),
+                                animationSpec = NetvioMotionTokens.SpringAccordionSize,
                                 shrinkTowards = Alignment.Top
                             )
                         )
@@ -307,7 +324,7 @@ fun SearchScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 6.dp, bottom = 6.dp),
+                                    .padding(vertical = Dimens.spacing8),
                                 contentAlignment = Alignment.CenterStart
                             ) {
                                 Text(
@@ -325,7 +342,7 @@ fun SearchScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 16.dp, bottom = 8.dp),
+                                    .padding(top = Dimens.spacing16, bottom = Dimens.spacing8),
                                 contentAlignment = Alignment.CenterStart
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -350,70 +367,73 @@ fun SearchScreen(
                         }
                     }
 
-                    // 2. SEARCH BAR ROW (Fluid width morph, 48dp touch floor)
+                    // 2. SEARCH BAR ROW (GPU focus scale, 48dp touch floor)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp),
+                            .height(Dimens.minTouchTarget),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         // Back button on Results screen (48dp touch floor, 40dp visual glass)
                         AnimatedVisibility(
                             visible = isResultsActive,
-                            enter = fadeIn(animationSpec = if (reduceMotion) tween(0) else tween(200)) +
-                                    scaleIn(initialScale = 0.92f, animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.82f, stiffness = 400f)),
-                            exit = fadeOut(animationSpec = if (reduceMotion) tween(0) else tween(140)) +
-                                   scaleOut(targetScale = 0.92f, animationSpec = if (reduceMotion) tween(0) else tween(140))
+                            enter = if (reduceMotion) fadeIn(snap()) else (
+                                fadeIn(animationSpec = tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)) +
+                                scaleIn(initialScale = 0.92f, animationSpec = NetvioMotionTokens.SpringSnappy)
+                            ),
+                            exit = if (reduceMotion) fadeOut(snap()) else (
+                                fadeOut(animationSpec = tween(Motion.DurationExit)) +
+                                scaleOut(targetScale = 0.92f, animationSpec = tween(Motion.DurationExit))
+                            )
                         ) {
                             Row {
                                 Box(
                                     modifier = Modifier
-                                        .size(48.dp)
-                                        .tvFocusable(shape = RoundedCornerShape(SearchTokens.BackButtonRadius)),
+                                        .size(Dimens.minTouchTarget)
+                                        .tvFocusable(shape = ShapeM)
+                                        .pressable(
+                                            role = Role.Button,
+                                            onClickLabel = "Back to search",
+                                            onClick = { viewModel.backToSearch() }
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(40.dp)
+                                            .size(Dimens.spacing40)
                                             .searchGlassSurface(
-                                                shape = RoundedCornerShape(SearchTokens.BackButtonRadius),
+                                                shape = ShapeM,
                                                 hazeState = searchHazeState
-                                            )
-                                            .pressable(
-                                                role = Role.Button,
-                                                onClickLabel = "Back to search",
-                                                onClick = { viewModel.backToSearch() }
                                             ),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                                             contentDescription = "Back",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(20.dp)
+                                            tint = TextPrimary,
+                                            modifier = Modifier.size(Dimens.iconM)
                                         )
                                     }
                                 }
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(Dimens.spacing8))
                             }
                         }
 
-                        // Glass Search Bar with layout animation
+                        // Glass Search Bar (GPU transforms only, no layout-thrashing animateContentSize)
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .animateContentSize(
-                                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f)
-                                )
                                 .graphicsLayer {
+                                    scaleX = searchBarFocusScale
+                                    scaleY = searchBarFocusScale
                                     if (!isResultsActive) {
                                         alpha = searchBarAnim.value
                                         translationY = (1f - searchBarAnim.value) * 12.dp.toPx()
                                     }
                                 }
                                 .searchGlassSurface(
-                                    shape = RoundedCornerShape(SearchTokens.SearchBarRadius),
+                                    shape = ShapeCard,
                                     hazeState = searchHazeState,
                                     isActive = isSearchFocused
                                 )
@@ -427,7 +447,7 @@ fun SearchScreen(
                                         keyboardController?.show()
                                     }
                                 )
-                                .padding(horizontal = 14.dp),
+                                .padding(start = Dimens.spacing16, end = Dimens.spacing4),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             Row(
@@ -437,22 +457,19 @@ fun SearchScreen(
                                 Icon(
                                     imageVector = Icons.Outlined.Search,
                                     contentDescription = null,
-                                    tint = if (isSearchFocused || query.isNotBlank()) Color.White else SearchTokens.TextMuted,
-                                    modifier = Modifier.size(19.dp)
+                                    tint = if (isSearchFocused || query.isNotBlank()) TextPrimary else SearchTokens.TextMuted,
+                                    modifier = Modifier.size(Dimens.iconM)
                                 )
 
-                                Spacer(modifier = Modifier.width(10.dp))
+                                Spacer(modifier = Modifier.width(Dimens.spacing12))
 
                                 Box(modifier = Modifier.weight(1f)) {
                                     if (query.isEmpty()) {
                                         Text(
                                             text = "Movies, series, anime",
-                                            style = TextStyle(
-                                                fontFamily = AppFontFamily,
-                                                fontWeight = FontWeight.Normal,
-                                                fontSize = 15.sp,
-                                                color = SearchTokens.TextMuted
-                                            )
+                                            style = AppTypography.bodyLarge.copy(fontSize = 15.sp, color = SearchTokens.TextMuted),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
 
@@ -465,13 +482,8 @@ fun SearchScreen(
                                             }
                                         },
                                         singleLine = true,
-                                        textStyle = TextStyle(
-                                            fontFamily = AppFontFamily,
-                                            fontWeight = FontWeight.Normal,
-                                            fontSize = 15.sp,
-                                            color = Color.White
-                                        ),
-                                        cursorBrush = SolidColor(Color.White),
+                                        textStyle = AppTypography.bodyLarge.copy(fontSize = 15.sp, color = TextPrimary),
+                                        cursorBrush = SolidColor(TextPrimary),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .focusRequester(searchFocusRequester)
@@ -485,22 +497,22 @@ fun SearchScreen(
                                     )
                                 }
 
-                                // Trailing slot: Refinement spinner or Clear button
+                                // Trailing slot: 48dp accessible hit target for Clear or Refinement spinner
                                 Box(
-                                    modifier = Modifier.size(36.dp),
+                                    modifier = Modifier.size(Dimens.minTouchTarget),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (isRefining) {
                                         CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            color = Color.White.copy(alpha = 0.75f),
+                                            modifier = Modifier.size(Dimens.iconS),
+                                            color = TextPrimary.copy(alpha = 0.75f),
                                             strokeWidth = 2.dp
                                         )
                                     } else if (query.isNotEmpty()) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
-                                                .tvFocusable(shape = RoundedCornerShape(8.dp))
+                                                .tvFocusable(shape = ShapeFull)
                                                 .pressable(
                                                     role = Role.Button,
                                                     onClickLabel = "Clear search",
@@ -517,7 +529,7 @@ fun SearchScreen(
                                                 imageVector = Icons.Outlined.Close,
                                                 contentDescription = "Clear search",
                                                 tint = SearchTokens.TextMuted,
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(Dimens.iconS)
                                             )
                                         }
                                     }
@@ -526,12 +538,12 @@ fun SearchScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing8))
 
                     // 3. FILTER DROPDOWN ROW (Equal-width, persistent across Search and Results screens)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                     ) {
                         // 1. All Types Dropdown
                         val currentTypeLabel = when (selectedType) {
@@ -595,7 +607,7 @@ fun SearchScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing8))
 
                     // Offline Awareness Banner
                     OfflineBanner()
@@ -603,14 +615,15 @@ fun SearchScreen(
                     // MAIN CONTENT CONTAINER: Smooth transition between Search screen and Results screen
                     AnimatedContent(
                         targetState = isResultsActive,
+                        modifier = Modifier.hazeSource(state = searchHazeState),
                         transitionSpec = {
                             if (reduceMotion) {
-                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                fadeIn(snap()) togetherWith fadeOut(snap())
                             } else {
-                                (fadeIn(animationSpec = tween(180, delayMillis = 50)) +
-                                 slideInVertically(animationSpec = spring(dampingRatio = 0.84f, stiffness = 400f)) { it / 6 }) togetherWith
-                                (fadeOut(animationSpec = tween(120)) +
-                                 slideOutVertically(animationSpec = tween(120)) { -it / 8 })
+                                (fadeIn(animationSpec = tween(Motion.DurationPopoverEnter, delayMillis = 40)) +
+                                 slideInVertically(animationSpec = NetvioMotionTokens.SpringAccordion) { it / 6 }) togetherWith
+                                (fadeOut(animationSpec = tween(Motion.DurationExit)) +
+                                 slideOutVertically(animationSpec = tween(Motion.DurationExit)) { -it / 8 })
                             }
                         },
                         label = "SearchToResultsTransition"
@@ -621,7 +634,7 @@ fun SearchScreen(
                             // ----------------------------------------------------
                             LazyColumn(
                                 state = searchListState,
-                                contentPadding = PaddingValues(bottom = listBottomClearance, top = 8.dp),
+                                contentPadding = PaddingValues(bottom = listBottomClearance, top = Dimens.spacing8),
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 // 1. Recent Searches Section (hidden if empty, collapses on Clear All)
@@ -629,8 +642,8 @@ fun SearchScreen(
                                     item(key = "recent_section") {
                                         AnimatedVisibility(
                                             visible = !isClearingRecents && recentSearches.isNotEmpty(),
-                                            enter = fadeIn(tween(180)) + expandVertically(spring(dampingRatio = 0.84f, stiffness = 380f)),
-                                            exit = fadeOut(tween(140)) + shrinkVertically(spring(dampingRatio = 0.84f, stiffness = 380f))
+                                            enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(Motion.DurationPopoverEnter)) + expandVertically(NetvioMotionTokens.SpringAccordionSize),
+                                            exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationExit)) + shrinkVertically(NetvioMotionTokens.SpringAccordionSize)
                                         ) {
                                             Column(modifier = Modifier.fillMaxWidth()) {
                                                 Row(
@@ -639,57 +652,51 @@ fun SearchScreen(
                                                         .graphicsLayer {
                                                             alpha = contentAnim.value
                                                         }
-                                                        .padding(top = 10.dp, bottom = 4.dp),
+                                                        .padding(top = Dimens.spacing8, bottom = Dimens.spacing4),
                                                     horizontalArrangement = Arrangement.SpaceBetween,
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     Text(
-                                                        text = "RECENT",
+                                                        text = "Recent",
                                                         style = SearchTokens.SectionLabel
                                                     )
 
                                                     Box(
                                                         modifier = Modifier
-                                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                                                            .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
+                                                            .tvFocusable(shape = ShapeS)
+                                                            .pressable(
+                                                                role = Role.Button,
+                                                                onClickLabel = "Clear all recent searches",
+                                                                onClick = {
+                                                                    scope.launch {
+                                                                        isClearingRecents = true
+                                                                        delay(if (reduceMotion) 0L else 200L)
+                                                                        previousRecentSearches = recentSearches
+                                                                        viewModel.clearRecentSearches()
+                                                                        isClearingRecents = false
+                                                                        toastVisible = true
+                                                                    }
+                                                                }
+                                                            )
+                                                            .padding(horizontal = Dimens.spacing8),
                                                         contentAlignment = Alignment.CenterEnd
                                                     ) {
                                                         Text(
                                                             text = "Clear all",
-                                                            style = TextStyle(
-                                                                fontFamily = AppFontFamily,
-                                                                fontWeight = FontWeight.Normal,
-                                                                fontSize = 12.sp,
-                                                                color = SearchTokens.TextMuted
-                                                            ),
-                                                            modifier = Modifier
-                                                                .tvFocusable(shape = RoundedCornerShape(6.dp))
-                                                                .pressable(
-                                                                    role = Role.Button,
-                                                                    onClickLabel = "Clear all recent searches",
-                                                                    onClick = {
-                                                                        scope.launch {
-                                                                            isClearingRecents = true
-                                                                            delay(220)
-                                                                            previousRecentSearches = recentSearches
-                                                                            viewModel.clearRecentSearches()
-                                                                            isClearingRecents = false
-                                                                            toastVisible = true
-                                                                        }
-                                                                    }
-                                                                )
-                                                                .padding(vertical = 8.dp, horizontal = 6.dp)
+                                                            style = AppTypography.bodySmall.copy(color = SearchTokens.TextMuted)
                                                         )
                                                     }
                                                 }
 
-                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Spacer(modifier = Modifier.height(Dimens.spacing4))
                                                 SearchHairlineDivider()
 
                                                 recentSearches.take(6).forEachIndexed { _, recent ->
                                                     val rowVisible = removingRecentQuery != recent
                                                     AnimatedVisibility(
                                                         visible = rowVisible,
-                                                        exit = fadeOut(tween(160)) + shrinkVertically(spring(dampingRatio = 0.82f, stiffness = 400f))
+                                                        exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationExit)) + shrinkVertically(NetvioMotionTokens.SpringAccordionSize)
                                                     ) {
                                                         RecentSearchRow(
                                                             query = recent,
@@ -700,7 +707,7 @@ fun SearchScreen(
                                                             onRemove = {
                                                                 scope.launch {
                                                                     removingRecentQuery = recent
-                                                                    delay(180)
+                                                                    delay(if (reduceMotion) 0L else 160L)
                                                                     viewModel.removeRecentSearch(recent)
                                                                     removingRecentQuery = null
                                                                 }
@@ -712,7 +719,7 @@ fun SearchScreen(
                                                     }
                                                 }
 
-                                                Spacer(modifier = Modifier.height(18.dp))
+                                                Spacer(modifier = Modifier.height(Dimens.spacing16))
                                             }
                                         }
                                     }
@@ -726,13 +733,13 @@ fun SearchScreen(
                                             .graphicsLayer {
                                                 alpha = contentAnim.value
                                             }
-                                            .padding(top = 8.dp, bottom = 4.dp)
+                                            .padding(top = Dimens.spacing8, bottom = Dimens.spacing4)
                                     ) {
                                         Text(
-                                            text = "TRENDING TODAY",
+                                            text = "Trending today",
                                             style = SearchTokens.SectionLabel
                                         )
-                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Spacer(modifier = Modifier.height(Dimens.spacing8))
                                         SearchHairlineDivider()
                                     }
                                 }
@@ -747,28 +754,19 @@ fun SearchScreen(
                                         items = trendingList.take(10),
                                         key = { _, item -> "trending_${item.id}_${item.provider ?: "p"}" }
                                     ) { index, item ->
-                                        val isInitial = remember { searchListState.firstVisibleItemIndex == 0 && index < 6 }
-                                        val rowAnim = remember { Animatable(if (shouldAnimateEntrance && isInitial) 0f else 1f) }
-                                        LaunchedEffect(Unit) {
-                                            if (shouldAnimateEntrance && isInitial) {
-                                                val staggerDelay = index * 20
-                                                delay(staggerDelay.toLong())
-                                                rowAnim.animateTo(1f, animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f))
-                                            } else {
-                                                rowAnim.snapTo(1f)
-                                            }
-                                        }
+                                        val rowKey = "trending_${item.id}_${item.provider ?: "p"}"
                                         TrendingRankedRow(
                                             rank = index + 1,
                                             item = item,
                                             onClick = { onMediaClick(item) },
                                             modifier = Modifier
                                                 .animateItem()
-                                                .graphicsLayer {
-                                                    val combinedAlpha = contentAnim.value * rowAnim.value
-                                                    alpha = combinedAlpha
-                                                    translationY = (1f - rowAnim.value) * 8.dp.toPx()
-                                                }
+                                                .gpuStaggeredEntrance(
+                                                    key = rowKey,
+                                                    index = index,
+                                                    revealedKeys = revealedKeys,
+                                                    translateY = 8.dp
+                                                )
                                         )
                                     }
                                 }
@@ -781,7 +779,7 @@ fun SearchScreen(
                             LaunchedEffect(query) {
                                 if (!reduceMotion) {
                                     resultsHeadlineAnim.snapTo(0f)
-                                    resultsHeadlineAnim.animateTo(1f, animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f))
+                                    resultsHeadlineAnim.animateTo(1f, animationSpec = NetvioMotionTokens.SpringSheet)
                                 } else {
                                     resultsHeadlineAnim.snapTo(1f)
                                 }
@@ -904,30 +902,28 @@ fun SearchScreen(
                                                 targetState = countText,
                                                 transitionSpec = {
                                                     if (reduceMotion) {
-                                                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                                        fadeIn(snap()) togetherWith fadeOut(snap())
                                                     } else {
                                                         (slideInVertically { height -> height / 2 } + fadeIn(tween(140))) togetherWith
                                                         (slideOutVertically { height -> -height / 2 } + fadeOut(tween(110)))
                                                     }
                                                 },
-                                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                                modifier = Modifier
+                                                    .weight(1f, fill = false)
+                                                    .semantics { liveRegion = LiveRegionMode.Polite },
                                                 label = "resultCountTransition"
                                             ) { targetCount ->
                                                 Text(
                                                     text = targetCount,
-                                                    style = TextStyle(
-                                                        fontFamily = AppFontFamily,
-                                                        fontWeight = FontWeight.Normal,
-                                                        fontSize = 12.sp,
-                                                        color = SearchTokens.TextMuted,
-                                                        fontFeatureSettings = "tnum"
-                                                    )
+                                                    style = AppTypography.bodySmall.copy(color = SearchTokens.TextMuted).tabularNumbers(),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
 
                                             // Unified glass Sort dropdown with 48dp touch floor
                                             Box(
-                                                modifier = Modifier.height(48.dp),
+                                                modifier = Modifier.height(Dimens.minTouchTarget),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 var isSortPopupRendered by remember { mutableStateOf(false) }
@@ -935,7 +931,7 @@ fun SearchScreen(
 
                                                 val sortChevronAngle by animateFloatAsState(
                                                     targetValue = if (openDropdown == "sort") 180f else 0f,
-                                                    animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.82f, stiffness = 380f),
+                                                    animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringSnappy,
                                                     label = "sortChevronAngle"
                                                 )
 
@@ -945,29 +941,32 @@ fun SearchScreen(
                                                         if (reduceMotion) {
                                                             sortPopupAnim.snapTo(1f)
                                                         } else {
-                                                            sortPopupAnim.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 460f))
+                                                            sortPopupAnim.animateTo(1f, NetvioMotionTokens.SpringDialogScale)
                                                         }
                                                     } else if (isSortPopupRendered) {
                                                         if (reduceMotion) {
                                                             sortPopupAnim.snapTo(0f)
                                                             isSortPopupRendered = false
                                                         } else {
-                                                            sortPopupAnim.animateTo(0f, tween(120, easing = FastOutSlowInEasing))
+                                                            sortPopupAnim.animateTo(0f, tween(Motion.DurationPopoverExit, easing = Motion.EaseOutQuint))
                                                             isSortPopupRendered = false
                                                         }
                                                     }
                                                 }
 
+                                                var sortTriggerBounds by remember { mutableStateOf<Rect?>(null) }
+
                                                 Box(
                                                     modifier = Modifier
-                                                        .width(125.dp)
-                                                        .height(32.dp)
+                                                        .width(128.dp)
+                                                        .height(Dimens.chipHeight)
+                                                        .onGloballyPositioned { sortTriggerBounds = it.boundsInRoot() }
                                                         .searchGlassSurface(
-                                                            shape = RoundedCornerShape(10.dp),
+                                                            shape = ShapeM,
                                                             hazeState = searchHazeState,
                                                             isActive = openDropdown == "sort"
                                                         )
-                                                        .tvFocusable(shape = RoundedCornerShape(10.dp))
+                                                        .tvFocusable(shape = ShapeM)
                                                         .pressable(
                                                             role = Role.DropdownList,
                                                             onClickLabel = "Sort by ${selectedSort.displayName}",
@@ -975,7 +974,7 @@ fun SearchScreen(
                                                                 openDropdown = if (openDropdown == "sort") null else "sort"
                                                             }
                                                         )
-                                                        .padding(horizontal = 10.dp),
+                                                        .padding(horizontal = Dimens.spacing12),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Row(
@@ -985,22 +984,23 @@ fun SearchScreen(
                                                     ) {
                                                         Text(
                                                             text = selectedSort.displayName,
-                                                            style = TextStyle(
-                                                                fontFamily = AppFontFamily,
+                                                            style = AppTypography.bodySmall.copy(
                                                                 fontWeight = FontWeight.Normal,
-                                                                fontSize = 11.5.sp,
-                                                                color = Color.White
+                                                                color = TextPrimary
                                                             ),
                                                             maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false)
                                                         )
+
+                                                        Spacer(modifier = Modifier.width(Dimens.spacing4))
 
                                                         Icon(
                                                             imageVector = Icons.Outlined.KeyboardArrowDown,
                                                             contentDescription = null,
                                                             tint = SearchTokens.TextMuted,
                                                             modifier = Modifier
-                                                                .size(14.dp)
+                                                                .size(Dimens.iconS)
                                                                 .graphicsLayer { rotationZ = sortChevronAngle }
                                                         )
                                                     }
@@ -1008,20 +1008,22 @@ fun SearchScreen(
 
                                                 if (isSortPopupRendered) {
                                                     val density = LocalDensity.current
-                                                    val sortScale = 0.94f + (0.06f * sortPopupAnim.value)
+                                                    val sortScale = NetvioMotionTokens.PopoverInitialScale + ((1f - NetvioMotionTokens.PopoverInitialScale) * sortPopupAnim.value)
                                                     val sortAlpha = sortPopupAnim.value
                                                     val sortOffsetY = (1f - sortPopupAnim.value) * (-6f) * density.density
 
-                                                    Popup(
+                                                    AnchoredInWindowGlassPopup(
+                                                        overlayKey = "search_sort_dropdown",
+                                                        visible = true,
+                                                        triggerBoundsInRoot = sortTriggerBounds,
                                                         alignment = Alignment.TopEnd,
-                                                        offset = IntOffset(0, with(density) { 38.dp.roundToPx() }),
-                                                        onDismissRequest = { openDropdown = null },
-                                                        properties = PopupProperties(focusable = true)
-                                                    ) {
-                                                        val isAmoled = com.netvio.ui.theme.LocalAmoledMode.current
+                                                        verticalOffsetPx = with(density) { Dimens.minTouchTarget.roundToPx() },
+                                                        onDismissRequest = { openDropdown = null }
+                                                    ) { inWindowHaze ->
+                                                        val isAmoled = LocalAmoledMode.current
                                                         Box(
                                                             modifier = Modifier
-                                                                .width(140.dp)
+                                                                .width(152.dp)
                                                                 .graphicsLayer {
                                                                     scaleX = sortScale
                                                                     scaleY = sortScale
@@ -1029,13 +1031,13 @@ fun SearchScreen(
                                                                     translationY = sortOffsetY
                                                                     transformOrigin = TransformOrigin(1f, 0f)
                                                                 }
-                                                                .searchGlassSurface(
-                                                                    shape = RoundedCornerShape(SearchTokens.PopoverRadius),
-                                                                    hazeState = searchHazeState,
-                                                                    isActive = true
+                                                                .netvioGlassCard(
+                                                                    shape = ShapeCard,
+                                                                    hazeState = inWindowHaze,
+                                                                    isAmoled = isAmoled,
+                                                                    useSpecularBrush = true
                                                                 )
-                                                                .background(if (isAmoled) Color(0xFF07070A) else Color(0xFF141522).copy(alpha = 0.96f))
-                                                                .padding(vertical = 4.dp)
+                                                                .padding(vertical = Dimens.spacing4)
                                                         ) {
                                                             Column {
                                                                 SearchSortOption.entries.forEachIndexed { idx, opt ->
@@ -1043,8 +1045,8 @@ fun SearchScreen(
                                                                     Row(
                                                                         modifier = Modifier
                                                                             .fillMaxWidth()
-                                                                            .height(42.dp)
-                                                                            .tvFocusable(shape = RoundedCornerShape(8.dp))
+                                                                            .heightIn(min = Dimens.minTouchTarget)
+                                                                            .tvFocusable(shape = ShapeS)
                                                                             .pressable(
                                                                                 role = Role.RadioButton,
                                                                                 onClickLabel = "Sort by ${opt.displayName}",
@@ -1053,32 +1055,35 @@ fun SearchScreen(
                                                                                     openDropdown = null
                                                                                 }
                                                                             )
-                                                                            .padding(horizontal = 12.dp),
+                                                                            .padding(horizontal = Dimens.spacing12),
                                                                         verticalAlignment = Alignment.CenterVertically,
                                                                         horizontalArrangement = Arrangement.SpaceBetween
                                                                     ) {
                                                                         Text(
                                                                             text = opt.displayName,
-                                                                            style = TextStyle(
-                                                                                fontFamily = AppFontFamily,
+                                                                            style = AppTypography.bodySmall.copy(
+                                                                                fontSize = 13.sp,
                                                                                 fontWeight = if (isPicked) FontWeight.Medium else FontWeight.Normal,
-                                                                                fontSize = 12.5.sp,
-                                                                                color = if (isPicked) Color.White else SearchTokens.TextMuted
-                                                                            )
+                                                                                color = if (isPicked) TextPrimary else SearchTokens.TextMuted
+                                                                            ),
+                                                                            maxLines = 1,
+                                                                            overflow = TextOverflow.Ellipsis,
+                                                                            modifier = Modifier.weight(1f, fill = false)
                                                                         )
                                                                         if (isPicked) {
+                                                                            Spacer(modifier = Modifier.width(Dimens.spacing8))
                                                                             Icon(
                                                                                 imageVector = Icons.Outlined.Check,
                                                                                 contentDescription = "Selected",
-                                                                                tint = Color.White,
-                                                                                modifier = Modifier.size(15.dp)
+                                                                                tint = TextPrimary,
+                                                                                modifier = Modifier.size(Dimens.iconS)
                                                                             )
                                                                         }
                                                                     }
 
                                                                     if (idx < SearchSortOption.entries.lastIndex) {
                                                                         SearchHairlineDivider(
-                                                                            modifier = Modifier.padding(horizontal = 10.dp)
+                                                                            modifier = Modifier.padding(horizontal = Dimens.spacing12)
                                                                         )
                                                                     }
                                                                 }
@@ -1089,7 +1094,7 @@ fun SearchScreen(
                                             }
                                         }
 
-                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Spacer(modifier = Modifier.height(Dimens.spacing8))
                                         SearchHairlineDivider()
                                     }
                                 }
@@ -1107,71 +1112,58 @@ fun SearchScreen(
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(vertical = 28.dp),
+                                                    .padding(vertical = Dimens.spacing24),
                                                 horizontalAlignment = Alignment.CenterHorizontally
                                             ) {
                                                 Text(
                                                     text = "No results for \"$query\"",
-                                                    style = TextStyle(
-                                                        fontFamily = AppFontFamily,
-                                                        fontWeight = FontWeight.Medium,
-                                                        fontSize = 18.sp,
-                                                        color = Color.White
-                                                    ),
+                                                    style = AppTypography.titleMedium.copy(fontWeight = FontWeight.Medium, color = TextPrimary),
                                                     maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
 
-                                                Spacer(modifier = Modifier.height(6.dp))
+                                                Spacer(modifier = Modifier.height(Dimens.spacing8))
 
                                                 Text(
                                                     text = "Check the spelling or try fewer filters.",
-                                                    style = TextStyle(
-                                                        fontFamily = AppFontFamily,
-                                                        fontWeight = FontWeight.Normal,
-                                                        fontSize = 13.sp,
-                                                        color = SearchTokens.TextMuted
-                                                    )
+                                                    style = AppTypography.bodyMedium.copy(fontSize = 13.sp, color = SearchTokens.TextMuted)
                                                 )
 
                                                 val hasActiveFilter = selectedType != null || !selectedGenre.isNullOrBlank() || !selectedYear.isNullOrBlank()
                                                 if (hasActiveFilter) {
-                                                    Spacer(modifier = Modifier.height(16.dp))
+                                                    Spacer(modifier = Modifier.height(Dimens.spacing16))
                                                     Box(
                                                         modifier = Modifier
+                                                            .heightIn(min = Dimens.minTouchTarget)
                                                             .searchGlassSurface(
-                                                                shape = RoundedCornerShape(12.dp),
+                                                                shape = ShapeM,
                                                                 hazeState = searchHazeState
                                                             )
-                                                            .tvFocusable(shape = RoundedCornerShape(12.dp))
+                                                            .tvFocusable(shape = ShapeM)
                                                             .pressable(
                                                                 role = Role.Button,
                                                                 onClickLabel = "Clear filters",
                                                                 onClick = { viewModel.clearFilters() }
                                                             )
-                                                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                                                            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
+                                                        contentAlignment = Alignment.Center
                                                     ) {
                                                         Text(
                                                             text = "Clear filters",
-                                                            style = TextStyle(
-                                                                fontFamily = AppFontFamily,
-                                                                fontWeight = FontWeight.Medium,
-                                                                fontSize = 13.sp,
-                                                                color = Color.White
-                                                            )
+                                                            style = AppTypography.labelLarge.copy(fontSize = 13.sp, color = TextPrimary)
                                                         )
                                                     }
                                                 }
 
                                                 // Trending suggestions below
                                                 if (cachedTrending.isNotEmpty()) {
-                                                    Spacer(modifier = Modifier.height(32.dp))
+                                                    Spacer(modifier = Modifier.height(Dimens.spacing32))
                                                     Text(
-                                                        text = "TRENDING TODAY",
+                                                        text = "Trending today",
                                                         style = SearchTokens.SectionLabel,
                                                         modifier = Modifier.align(Alignment.Start)
                                                     )
-                                                    Spacer(modifier = Modifier.height(8.dp))
+                                                    Spacer(modifier = Modifier.height(Dimens.spacing8))
                                                     SearchHairlineDivider()
                                                 }
                                             }
@@ -1193,47 +1185,46 @@ fun SearchScreen(
                                     }
 
                                     is SearchUiState.Error -> {
+                                        val errState = uiState as SearchUiState.Error
+                                        val errLabel = when (errState.error) {
+                                            UserError.Offline -> "You appear to be offline"
+                                            UserError.Timeout -> "Search timed out"
+                                            UserError.NoSources -> "No enabled search providers"
+                                            else -> "Couldn't load results"
+                                        }
                                         item(key = "error_card") {
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(vertical = 48.dp),
+                                                    .padding(vertical = Dimens.spacing48),
                                                 horizontalAlignment = Alignment.CenterHorizontally
                                             ) {
                                                 Text(
-                                                    text = "Couldn't load results",
-                                                    style = TextStyle(
-                                                        fontFamily = AppFontFamily,
-                                                        fontWeight = FontWeight.Medium,
-                                                        fontSize = 18.sp,
-                                                        color = Color.White
-                                                    )
+                                                    text = errLabel,
+                                                    style = AppTypography.titleMedium.copy(fontWeight = FontWeight.Medium, color = TextPrimary)
                                                 )
 
-                                                Spacer(modifier = Modifier.height(16.dp))
+                                                Spacer(modifier = Modifier.height(Dimens.spacing16))
 
                                                 Box(
                                                     modifier = Modifier
+                                                        .heightIn(min = Dimens.minTouchTarget)
                                                         .searchGlassSurface(
-                                                            shape = RoundedCornerShape(12.dp),
+                                                            shape = ShapeM,
                                                             hazeState = searchHazeState
                                                         )
-                                                        .tvFocusable(shape = RoundedCornerShape(12.dp))
+                                                        .tvFocusable(shape = ShapeM)
                                                         .pressable(
                                                             role = Role.Button,
                                                             onClickLabel = "Try again",
                                                             onClick = { viewModel.retrySearch() }
                                                         )
-                                                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                                                        .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing12),
+                                                    contentAlignment = Alignment.Center
                                                 ) {
                                                     Text(
                                                         text = "Try again",
-                                                        style = TextStyle(
-                                                            fontFamily = AppFontFamily,
-                                                            fontWeight = FontWeight.Medium,
-                                                            fontSize = 13.sp,
-                                                            color = Color.White
-                                                        )
+                                                        style = AppTypography.labelLarge.copy(fontSize = 13.sp, color = TextPrimary)
                                                     )
                                                 }
                                             }
@@ -1246,66 +1237,53 @@ fun SearchScreen(
                                                 Column(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .padding(vertical = 36.dp),
+                                                        .padding(vertical = Dimens.spacing32),
                                                     horizontalAlignment = Alignment.CenterHorizontally
                                                 ) {
                                                     Text(
                                                         text = if (query.isBlank()) "Type to search" else "No matching results",
-                                                        style = TextStyle(
-                                                            fontFamily = AppFontFamily,
-                                                            fontWeight = FontWeight.Medium,
-                                                            fontSize = 17.sp,
-                                                            color = Color.White
-                                                        )
+                                                        style = AppTypography.titleSmall.copy(fontWeight = FontWeight.Medium, fontSize = 17.sp, color = TextPrimary)
                                                     )
-                                                    Spacer(modifier = Modifier.height(6.dp))
+                                                    Spacer(modifier = Modifier.height(Dimens.spacing8))
                                                     Text(
                                                         text = if (query.isBlank()) "Enter a title or keyword above." else "Try clearing or relaxing your filters.",
-                                                        style = TextStyle(
-                                                            fontFamily = AppFontFamily,
-                                                            fontWeight = FontWeight.Normal,
-                                                            fontSize = 13.sp,
-                                                            color = SearchTokens.TextMuted
-                                                        )
+                                                        style = AppTypography.bodyMedium.copy(fontSize = 13.sp, color = SearchTokens.TextMuted)
                                                     )
 
                                                     val hasActiveFilter = selectedType != null || !selectedGenre.isNullOrBlank() || !selectedYear.isNullOrBlank()
                                                     if (hasActiveFilter && query.isNotBlank()) {
-                                                        Spacer(modifier = Modifier.height(14.dp))
+                                                        Spacer(modifier = Modifier.height(Dimens.spacing16))
                                                         Box(
                                                             modifier = Modifier
+                                                                .heightIn(min = Dimens.minTouchTarget)
                                                                 .searchGlassSurface(
-                                                                    shape = RoundedCornerShape(12.dp),
+                                                                    shape = ShapeM,
                                                                     hazeState = searchHazeState
                                                                 )
-                                                                .tvFocusable(shape = RoundedCornerShape(12.dp))
+                                                                .tvFocusable(shape = ShapeM)
                                                                 .pressable(
                                                                     role = Role.Button,
                                                                     onClickLabel = "Clear filters",
                                                                     onClick = { viewModel.clearFilters() }
                                                                 )
-                                                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                                                .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
+                                                            contentAlignment = Alignment.Center
                                                         ) {
                                                             Text(
                                                                 text = "Clear filters",
-                                                                style = TextStyle(
-                                                                    fontFamily = AppFontFamily,
-                                                                    fontWeight = FontWeight.Medium,
-                                                                    fontSize = 13.sp,
-                                                                    color = Color.White
-                                                                )
+                                                                style = AppTypography.labelLarge.copy(fontSize = 13.sp, color = TextPrimary)
                                                             )
                                                         }
                                                     }
 
                                                     if (cachedTrending.isNotEmpty()) {
-                                                        Spacer(modifier = Modifier.height(32.dp))
+                                                        Spacer(modifier = Modifier.height(Dimens.spacing32))
                                                         Text(
-                                                            text = "TRENDING TODAY",
+                                                            text = "Trending today",
                                                             style = SearchTokens.SectionLabel,
                                                             modifier = Modifier.align(Alignment.Start)
                                                         )
-                                                        Spacer(modifier = Modifier.height(8.dp))
+                                                        Spacer(modifier = Modifier.height(Dimens.spacing8))
                                                         SearchHairlineDivider()
                                                     }
                                                 }
@@ -1335,9 +1313,9 @@ fun SearchScreen(
                                                 val rowAnim = remember(item.id, query) { Animatable(if (reduceMotion || !isInitialBatch) 1f else 0f) }
                                                 LaunchedEffect(item.id, query) {
                                                     if (!reduceMotion && isInitialBatch) {
-                                                        val staggerDelay = index * 20
+                                                        val staggerDelay = index * Motion.DurationStaggerStep
                                                         delay(staggerDelay.toLong())
-                                                        rowAnim.animateTo(1f, animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f))
+                                                        rowAnim.animateTo(1f, animationSpec = NetvioMotionTokens.SpringSheet)
                                                     } else {
                                                         rowAnim.snapTo(1f)
                                                     }
@@ -1350,7 +1328,7 @@ fun SearchScreen(
                                                     }
 
                                                 if (index == 0) {
-                                                    // 1. BEST MATCH Row (larger layout)
+                                                    // 1. Best match row (larger layout)
                                                     BestMatchResultRow(
                                                         item = item,
                                                         onPlay = {
@@ -1401,7 +1379,7 @@ fun SearchScreen(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(bottom = if (navLayout.hasBottomNav) 96.dp else 20.dp)
+                        .padding(bottom = if (navLayout.hasBottomNav) Dimens.bottomClearanceFloating else Dimens.spacing20)
                 )
 
                 // Auto-dismiss toast after 4 seconds
@@ -1413,5 +1391,6 @@ fun SearchScreen(
                 }
             }
         }
+    }
     }
 }

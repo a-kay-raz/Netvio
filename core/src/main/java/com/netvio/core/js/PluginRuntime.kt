@@ -20,6 +20,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -30,6 +31,64 @@ object PluginRuntime {
     private val json = Json { ignoreUnknownKeys = true }
     private val scraperSemaphore = Semaphore(MAX_CONCURRENT_PLUGINS)
     private val activeRepoJobs = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CopyOnWriteArrayList<Job>>()
+
+    private data class ScraperHealthStats(
+        val consecutiveTimeouts: Int = 0,
+        val consecutiveFailures: Int = 0,
+        val lastFailureAtMs: Long = 0L
+    )
+
+    private val scraperHealthMap = java.util.concurrent.ConcurrentHashMap<String, ScraperHealthStats>()
+    private const val HEALTH_DECAY_WINDOW_MS = 10 * 60 * 1000L
+    private const val OFFICIAL_TIMEOUT_MS = 25_000L
+    private const val THIRD_PARTY_TIMEOUT_MS = 20_000L
+    private const val DEGRADED_TIMEOUT_MS = 12_000L
+
+    fun isScraperDegraded(scraperId: String): Boolean {
+        val stats = scraperHealthMap[scraperId] ?: return false
+        val expired = System.currentTimeMillis() - stats.lastFailureAtMs > HEALTH_DECAY_WINDOW_MS
+        if (expired) return false
+        return stats.consecutiveTimeouts >= 2 || stats.consecutiveFailures >= 3
+    }
+
+    fun recordScraperSuccess(scraperId: String) {
+        if (scraperId.isNotBlank()) scraperHealthMap.remove(scraperId)
+    }
+
+    fun recordScraperTimeout(scraperId: String) {
+        if (scraperId.isBlank()) return
+        scraperHealthMap.compute(scraperId) { _, prev ->
+            val now = System.currentTimeMillis()
+            val base = if (prev != null && now - prev.lastFailureAtMs <= HEALTH_DECAY_WINDOW_MS) prev else ScraperHealthStats()
+            base.copy(
+                consecutiveTimeouts = base.consecutiveTimeouts + 1,
+                consecutiveFailures = base.consecutiveFailures + 1,
+                lastFailureAtMs = now
+            )
+        }
+    }
+
+    fun recordScraperError(scraperId: String) {
+        if (scraperId.isBlank()) return
+        scraperHealthMap.compute(scraperId) { _, prev ->
+            val now = System.currentTimeMillis()
+            val base = if (prev != null && now - prev.lastFailureAtMs <= HEALTH_DECAY_WINDOW_MS) prev else ScraperHealthStats()
+            base.copy(
+                consecutiveFailures = base.consecutiveFailures + 1,
+                lastFailureAtMs = now
+            )
+        }
+    }
+
+    fun effectiveTimeoutMs(scraperId: String, isOfficial: Boolean): Long = when {
+        isOfficial -> OFFICIAL_TIMEOUT_MS
+        isScraperDegraded(scraperId) -> DEGRADED_TIMEOUT_MS
+        else -> THIRD_PARTY_TIMEOUT_MS
+    }
+
+    fun resetHealthForTesting() {
+        scraperHealthMap.clear()
+    }
 
     fun registerRepoJob(repoId: String, job: Job) {
         if (repoId.isBlank()) return
@@ -69,38 +128,51 @@ object PluginRuntime {
         anilistId: Int? = null,
         romajiTitle: String? = null,
         englishTitle: String? = null,
-        seasonSpecificTitle: String? = null
+        seasonSpecificTitle: String? = null,
+        isOfficial: Boolean = false
     ): List<PluginRuntimeResult> {
+        val timeoutMs = effectiveTimeoutMs(scraperId, isOfficial)
         return scraperSemaphore.withPermit {
             withContext(pluginDispatcher) {
                 coroutineContext[Job]?.let { job ->
                     if (repoId.isNotBlank()) registerRepoJob(repoId, job)
                 }
-                withTimeout(PLUGIN_TIMEOUT_MS) {
-                    executePluginInternal(
-                        code = code,
-                        tmdbId = tmdbId,
-                        mediaType = mediaType,
-                        season = season,
-                        episode = episode,
-                        scraperId = scraperId,
-                        scraperSettingsJson = scraperSettingsJson,
-                        imdbId = imdbId,
-                        absoluteEpisode = absoluteEpisode,
-                        title = title,
-                        year = year,
-                        repoId = repoId,
-                        originalTitle = originalTitle,
-                        alternativeTitles = alternativeTitles,
-                        tvdbId = tvdbId,
-                        seasonYear = seasonYear,
-                        seasonName = seasonName,
-                        malId = malId,
-                        anilistId = anilistId,
-                        romajiTitle = romajiTitle,
-                        englishTitle = englishTitle,
-                        seasonSpecificTitle = seasonSpecificTitle
-                    )
+                try {
+                    withTimeout(timeoutMs) {
+                        val results = executePluginInternal(
+                            code = code,
+                            tmdbId = tmdbId,
+                            mediaType = mediaType,
+                            season = season,
+                            episode = episode,
+                            scraperId = scraperId,
+                            scraperSettingsJson = scraperSettingsJson,
+                            imdbId = imdbId,
+                            absoluteEpisode = absoluteEpisode,
+                            title = title,
+                            year = year,
+                            repoId = repoId,
+                            originalTitle = originalTitle,
+                            alternativeTitles = alternativeTitles,
+                            tvdbId = tvdbId,
+                            seasonYear = seasonYear,
+                            seasonName = seasonName,
+                            malId = malId,
+                            anilistId = anilistId,
+                            romajiTitle = romajiTitle,
+                            englishTitle = englishTitle,
+                            seasonSpecificTitle = seasonSpecificTitle,
+                            timeoutMs = timeoutMs
+                        )
+                        if (results.isNotEmpty()) {
+                            recordScraperSuccess(scraperId)
+                        }
+                        results
+                    }
+                } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                    recordScraperTimeout(scraperId)
+                    android.util.Log.w("PluginRuntime", "Plugin $scraperId timed out after ${timeoutMs}ms")
+                    emptyList()
                 }
             }
         }
@@ -128,7 +200,8 @@ object PluginRuntime {
         anilistId: Int? = null,
         romajiTitle: String? = null,
         englishTitle: String? = null,
-        seasonSpecificTitle: String? = null
+        seasonSpecificTitle: String? = null,
+        timeoutMs: Long = PLUGIN_TIMEOUT_MS
     ): List<PluginRuntimeResult> {
         val jsRuntime = JsRuntime()
         val deferred = CompletableDeferred<String>()
@@ -174,7 +247,7 @@ object PluginRuntime {
         }
 
         try {
-            jsRuntime.use {
+            jsRuntime.use(timeoutMs = timeoutMs) {
                 hostRegistry.registerAll(this)
                 evaluateCached({ JsRuntime.polyfillBytecode(this) }, JsBindings.staticPolyfillCode)
                 evaluate<Any?>(wrapPluginModule(code))
@@ -185,6 +258,7 @@ object PluginRuntime {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
+            recordScraperError(scraperId)
             android.util.Log.e("PluginRuntime", "Error executing plugin $scraperId: ${e.message}", e)
             return emptyList()
         } finally {
@@ -370,12 +444,21 @@ object PluginRuntime {
                     // 4. Resolution parsing & fallback
                     val explicitQuality = obj.string("quality") ?: obj.string("resolution") ?: obj.string("res")
                     val combinedText = "$cleanTitle ${rawName.orEmpty()} $descStr ${explicitQuality.orEmpty()} $finalUrl"
+                    val strippedForQuality = combinedText.replace(
+                        Regex("""(?i)\b(?:4khdhub|ds4k|4k\s*remaster(?:ed)?|hdr10\+?|hdr|hdrip|hdts|hdtv|hdtc|hdcam)\b"""),
+                        " "
+                    )
                     val inferredQuality = when {
-                        Regex("""(?i)\b(4k|2160p?)\b""").containsMatchIn(combinedText) -> "4K"
-                        Regex("""(?i)\b(1440p?|2k)\b""").containsMatchIn(combinedText) -> "1440p"
-                        Regex("""(?i)\b(1080p?|fhd)\b""").containsMatchIn(combinedText) -> "1080p"
-                        Regex("""(?i)\b(720p?|hd)\b""").containsMatchIn(combinedText) -> "720p"
-                        Regex("""(?i)\b(480p?|sd)\b""").containsMatchIn(combinedText) -> "480p"
+                        Regex("""(?i)\b2160p?\b""").containsMatchIn(combinedText) -> "4K"
+                        Regex("""(?i)\b1440p?\b""").containsMatchIn(combinedText) -> "1440p"
+                        Regex("""(?i)\b1080p?\b""").containsMatchIn(combinedText) -> "1080p"
+                        Regex("""(?i)\b720p?\b""").containsMatchIn(combinedText) -> "720p"
+                        Regex("""(?i)\b(480p?|576p?|360p?)\b""").containsMatchIn(combinedText) -> "480p"
+                        Regex("""(?i)\b(4k|uhd)\b""").containsMatchIn(strippedForQuality) -> "4K"
+                        Regex("""(?i)\b2k\b""").containsMatchIn(strippedForQuality) -> "1440p"
+                        Regex("""(?i)\bfhd\b""").containsMatchIn(strippedForQuality) -> "1080p"
+                        Regex("""(?i)\bhd\b""").containsMatchIn(strippedForQuality) -> "720p"
+                        Regex("""(?i)\bsd\b""").containsMatchIn(strippedForQuality) -> "480p"
                         else -> null
                     }
                     val finalQuality = explicitQuality?.takeIf { it.isNotBlank() && !it.equals("Auto", ignoreCase = true) }
@@ -391,6 +474,20 @@ object PluginRuntime {
                     val type = obj.string("type")
                     val format = obj.string("format") ?: obj.string("container") ?: obj.string("mimeType")
                     val manifestContent = obj.string("manifestContent") ?: obj.string("manifest")
+
+                    // Structured v3.1.0 optional metadata
+                    val cleanDescription = rawDesc?.trim()?.takeIf { it.isNotBlank() }
+                    val cleanServer = (obj.string("server") ?: obj.string("serverName"))?.trim()?.takeIf { it.isNotBlank() }
+                    val cleanSubServer = (obj.string("subServer") ?: obj.string("sub_server") ?: obj.string("subserver"))?.trim()?.takeIf { it.isNotBlank() }
+                    val cleanStreamType = (obj.string("streamType") ?: obj.string("stream_type"))?.trim()?.takeIf { it.isNotBlank() }
+                    val cleanIsAdaptive = obj.boolean("isAdaptive") ?: obj.boolean("is_adaptive") ?: obj.boolean("adaptive")
+                    val cleanHdrType = (obj.string("hdrType") ?: obj.string("hdr_type") ?: obj.string("hdr"))?.trim()?.takeIf { it.isNotBlank() }
+                    val cleanCodec = (obj.string("codec") ?: obj.string("videoCodec") ?: obj.string("video_codec"))?.trim()?.takeIf { it.isNotBlank() }
+                    val cleanAudioFormat = (obj.string("audioFormat") ?: obj.string("audio_format") ?: obj.string("audio"))?.trim()?.takeIf { it.isNotBlank() }
+                    val cleanSourceType = (obj.string("sourceType") ?: obj.string("source_type") ?: obj.string("releaseType"))?.trim()?.takeIf { it.isNotBlank() }
+                    val cleanTags = (obj["tags"] as? JsonArray)?.mapNotNull { tElem ->
+                        (tElem as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+                    }?.distinct()?.takeIf { it.isNotEmpty() }
 
                     // Trackers extraction from trackers and sources arrays
                     val extractedTrackers = mutableListOf<String>()
@@ -474,7 +571,17 @@ object PluginRuntime {
                         trackers = if (extractedTrackers.isNotEmpty()) extractedTrackers.distinct() else null,
                         drm = drmConfig,
                         manifestContent = manifestContent?.trim(),
-                        rawTitle = explicitRawTitle?.trim()
+                        rawTitle = explicitRawTitle?.trim(),
+                        description = cleanDescription,
+                        server = cleanServer,
+                        subServer = cleanSubServer,
+                        streamType = cleanStreamType,
+                        isAdaptive = cleanIsAdaptive,
+                        hdrType = cleanHdrType,
+                        codec = cleanCodec,
+                        audioFormat = cleanAudioFormat,
+                        sourceType = cleanSourceType,
+                        tags = cleanTags
                     )
                 } catch (e: Exception) {
                     android.util.Log.w("PluginRuntime", "Skipping malformed stream item from $scraperId: ${e.message}")
@@ -487,8 +594,18 @@ object PluginRuntime {
         }
     }
 
-    private fun JsonObject.string(name: String): String? =
-        this[name]?.jsonPrimitive?.contentOrNull
+    private fun JsonObject.string(name: String): String? {
+        val primitive = this[name] as? JsonPrimitive ?: return null
+        if (primitive is JsonNull) return null
+        if (!primitive.isString && primitive.content.equals("null", ignoreCase = true)) return null
+        return primitive.contentOrNull
+    }
+
+    private fun JsonObject.boolean(name: String): Boolean? {
+        val primitive = this[name] as? JsonPrimitive ?: return null
+        if (primitive is JsonNull) return null
+        return primitive.booleanOrNull ?: primitive.contentOrNull?.trim()?.toBooleanStrictOrNull()
+    }
 
     private fun parseIntegerMetric(obj: JsonObject, vararg keys: String): Int? {
         for (k in keys) {

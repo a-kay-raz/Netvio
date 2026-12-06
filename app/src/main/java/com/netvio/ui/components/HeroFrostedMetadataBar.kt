@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -51,11 +52,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.netvio.R
+import com.netvio.ui.theme.appleFrostedEdgeIllumination
+import com.netvio.ui.theme.liquidGlassButtonEdgeOverlay
 import com.netvio.core.model.MediaType
 import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.EuthopiarGlassTokens
 import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalUiBlurEnabled
 import com.netvio.ui.theme.RottenTomatoesFresh
 import com.netvio.ui.theme.RottenTomatoesRotten
+import com.netvio.ui.theme.ShapeS
+import com.netvio.ui.theme.isLowEndHardware
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -179,15 +187,16 @@ private fun HeroMetadataChipsLayout(
     hazeState: HazeState?,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val isAmoled = LocalAmoledMode.current
-    val anchorColor = if (isAmoled) Color.Black else Color(0xFF000000)
-    val fallbackColor = if (isAmoled) Color.Black else Color(0xFF14151F).copy(alpha = 0.94f)
-    val anchorAlpha = 0.38f
-    val whiteLiftAlpha = 0.06f
+    val uiBlurEnabled = LocalUiBlurEnabled.current
+    val isLowEnd = remember(context) { context.isLowEndHardware() }
+    val chromeFill = EuthopiarGlassTokens.chromeFill(isAmoled)
+    val fallbackColor = EuthopiarGlassTokens.fallbackFill(isAmoled)
 
     var chipRects by remember { mutableStateOf<List<Rect>>(emptyList()) }
     val density = LocalDensity.current
-    val cornerRadiusPx = with(density) { 8.dp.toPx() }
+    val cornerRadiusPx = with(density) { Dimens.spacing8.toPx() }
 
     val chipMaskShape = remember(chipRects, cornerRadiusPx) {
         if (chipRects.isEmpty()) {
@@ -217,25 +226,56 @@ private fun HeroMetadataChipsLayout(
         }
     }
 
-    val uiBlurEnabled = com.netvio.ui.theme.LocalUiBlurEnabled.current
-    val isUsingHaze = uiBlurEnabled && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val isLiquidGlass = com.netvio.ui.theme.LocalGlassStyle.current == com.netvio.data.preferences.GlassStyle.LIQUID
+    val isUsingHaze = uiBlurEnabled && !isLowEnd && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     Box(modifier = modifier) {
-        // Unified Frosted Glass Blur Background Layer
-        // Shares a SINGLE Haze blur pass across all chips, eliminating multi-node sampling overhead!
+        // Unified Liquid / Frosted Glass Backdrop Layer
         if (isUsingHaze && chipRects.isNotEmpty()) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .clip(chipMaskShape)
                     .hazeEffect(state = hazeState!!) {
-                        blurRadius = 18.dp
-                        tints = listOf(
-                            HazeTint(anchorColor.copy(alpha = anchorAlpha)),
-                            HazeTint(Color.White.copy(alpha = whiteLiftAlpha))
-                        )
+                        backgroundColor = EuthopiarGlassTokens.backdropBaseColor(isAmoled)
+                        blurRadius = if (isLiquidGlass) {
+                            com.netvio.ui.theme.EuthopiarLiquidGlassTokens.CrystalBlurRadius
+                        } else {
+                            EuthopiarGlassTokens.AppleFrostBlurRadius
+                        }
+                        tints = if (isLiquidGlass) {
+                            com.netvio.ui.theme.EuthopiarLiquidGlassTokens.crystalHazeTints(
+                                isAmoled = isAmoled,
+                                variant = com.netvio.ui.theme.LiquidGlassVariant.DARK_CRYSTAL
+                            )
+                        } else {
+                            EuthopiarGlassTokens.appleDarkTints(
+                                material = EuthopiarGlassTokens.AppleHazeMaterial.ULTRA_THIN,
+                                isAmoled = isAmoled
+                            )
+                        }
+                        noiseFactor = if (isLiquidGlass) {
+                            com.netvio.ui.theme.EuthopiarLiquidGlassTokens.CrystalNoiseFactor
+                        } else {
+                            EuthopiarGlassTokens.AppleFrostNoiseFactor
+                        }
                         fallbackTint = HazeTint(fallbackColor)
                     }
+                    .then(
+                        if (isLiquidGlass) {
+                            // Individual HeroGlassChip applies exact per-chip Liquid specular rim
+                            // so wrapped multi-row chip groups never stretch one bounding diagonal rim.
+                            Modifier
+                        } else {
+                            Modifier.appleFrostedEdgeIllumination(
+                                shape = chipMaskShape,
+                                isAmoled = isAmoled,
+                                borderWidth = 0.dp,
+                                showBodySheen = false,
+                                showInnerTopGlow = true
+                            )
+                        }
+                    )
             )
         }
 
@@ -250,16 +290,15 @@ private fun HeroMetadataChipsLayout(
                         iconTint = chip.iconTint,
                         textWeight = chip.textWeight,
                         isFullColorBadge = chip.isFullColorBadge,
-                        isUsingUnifiedHaze = isUsingHaze && chipRects.isNotEmpty(),
-                        anchorColor = anchorColor,
-                        fallbackColor = fallbackColor,
-                        anchorAlpha = anchorAlpha,
-                        whiteLiftAlpha = whiteLiftAlpha
+                        isUsingHaze = isUsingHaze,
+                        isLiquidGlass = isLiquidGlass,
+                        isAmoled = isAmoled,
+                        fallbackColor = fallbackColor
                     )
                 }
             }
         ) { measurables, constraints ->
-            val spacingPx = with(density) { 6.dp.roundToPx() }
+            val spacingPx = with(density) { Dimens.spacing8.roundToPx() }
             val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
 
             val rects = ArrayList<Rect>(placeables.size)
@@ -305,11 +344,6 @@ private fun HeroMetadataChipsLayout(
     }
 }
 
-/**
- * Individual small glass chip (26 px tall, 7 px radius, 12 sp, 0.5 px specular border).
- * Anchored with 38% black tint + 6% white lift, 18 px background blur.
- * Meets WCAG AAA 7:1+ contrast against 100% white text.
- */
 @Composable
 private fun HeroGlassChip(
     icon: Painter,
@@ -318,30 +352,31 @@ private fun HeroGlassChip(
     iconTint: Color = Color.White.copy(alpha = 0.90f),
     textWeight: FontWeight = FontWeight.Medium,
     isFullColorBadge: Boolean = false,
-    isUsingUnifiedHaze: Boolean = false,
-    anchorColor: Color = Color.Black,
-    fallbackColor: Color = Color(0xFF14151F).copy(alpha = 0.94f),
-    anchorAlpha: Float = 0.38f,
-    whiteLiftAlpha: Float = 0.06f,
+    isUsingHaze: Boolean = false,
+    isLiquidGlass: Boolean = false,
+    isAmoled: Boolean = false,
+    fallbackColor: Color = EuthopiarGlassTokens.fallbackFill(false),
     modifier: Modifier = Modifier
 ) {
-    val chipShape = RoundedCornerShape(7.dp)
+    val chipShape = ShapeS
 
-    val specularBorderBrush = remember {
-        Brush.verticalGradient(
-            0.00f to Color.White.copy(alpha = 0.30f),
-            0.35f to Color.White.copy(alpha = 0.12f),
-            0.65f to Color.White.copy(alpha = 0.06f),
-            1.00f to Color.White.copy(alpha = 0.14f)
-        )
-    }
-
-    val chipBgModifier = if (isUsingUnifiedHaze) {
-        Modifier // Handled by unified background layer
-    } else {
+    // Keep transparent on frame-0 while Haze chipRects measure to avoid an opaque flash
+    val chipBgModifier = if (isUsingHaze) {
         Modifier
-            .background(fallbackColor, chipShape)
-            .background(Color.White.copy(alpha = whiteLiftAlpha), chipShape)
+    } else {
+        Modifier.background(fallbackColor, chipShape)
+    }
+    val edgeModifier = if (isLiquidGlass) {
+        Modifier.liquidGlassButtonEdgeOverlay(
+            shape = chipShape,
+            isAmoled = isAmoled
+        )
+    } else {
+        Modifier.border(
+            width = Dimens.HairlineWidth,
+            brush = EuthopiarGlassTokens.SpecularBorderBrush,
+            shape = chipShape
+        )
     }
 
     Box(
@@ -349,31 +384,18 @@ private fun HeroGlassChip(
             .heightIn(min = 26.dp)
             .clip(chipShape)
             .then(chipBgModifier)
-            .border(
-                width = 0.5.dp,
-                brush = specularBorderBrush,
-                shape = chipShape
-            )
-            .drawBehind {
-                // Subtle 0.5dp top inner highlight white at 12%
-                drawLine(
-                    color = Color.White.copy(alpha = 0.12f),
-                    start = Offset(4.dp.toPx(), 0.5.dp.toPx()),
-                    end = Offset(size.width - 4.dp.toPx(), 0.5.dp.toPx()),
-                    strokeWidth = 1.dp.toPx()
-                )
-            }
+            .then(edgeModifier)
             .semantics(mergeDescendants = true) {
                 if (contentDescription != null) {
                     this.contentDescription = contentDescription
                 }
             }
-            .padding(horizontal = 8.5.dp, vertical = 3.dp),
+            .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4),
         contentAlignment = Alignment.Center
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
         ) {
             if (isFullColorBadge) {
                 Image(
@@ -381,7 +403,7 @@ private fun HeroGlassChip(
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .height(13.dp)
+                        .height(Dimens.iconXS)
                         .aspectRatio(256f / 129f)
                         .clip(RoundedCornerShape(2.dp))
                 )
@@ -390,16 +412,17 @@ private fun HeroGlassChip(
                     painter = icon,
                     contentDescription = null,
                     tint = iconTint,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(Dimens.iconXS)
                 )
             }
             Text(
                 text = text,
-                fontFamily = AppFontFamily,
-                fontSize = 12.sp,
-                fontWeight = textWeight,
-                letterSpacing = (-0.01).em,
-                color = Color.White,
+                style = com.netvio.ui.theme.AppTypography.badge.copy(
+                    fontSize = 12.sp,
+                    fontWeight = textWeight,
+                    letterSpacing = (-0.01).em,
+                    color = Color.White
+                ),
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis

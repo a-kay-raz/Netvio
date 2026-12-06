@@ -1,9 +1,11 @@
 package com.netvio.ui.profile
 
-import android.os.Build
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,38 +15,55 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.netvio.data.profile.CustomAvatarRepository
-import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.AppGlassTypography
+import com.netvio.ui.theme.ApplyWindowBlurEffect
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
-import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeDialog
+import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.netvioGlassCard
+import com.netvio.ui.theme.pressable
+import com.netvio.ui.theme.rememberWindowDimensions
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
+import kotlinx.coroutines.launch
 
 /**
- * Avatar Upload Dialog matching Netvio frosted glass design language.
+ * Avatar Upload Dialog matching canonical frosted glass & GPU motion design.
  */
 @Composable
 fun DetroitAvatarUploadDialog(
@@ -55,46 +74,67 @@ fun DetroitAvatarUploadDialog(
     hazeState: HazeState? = null,
 ) {
     val recentAvatars by CustomAvatarRepository.recentAvatars.collectAsState()
-    val isAmoled = LocalAmoledMode.current
+    val reduceMotion = LocalReduceMotion.current
+    val coroutineScope = rememberCoroutineScope()
+    val dialogAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    var isClosing by remember { mutableStateOf(false) }
 
-    val cardShape = RoundedCornerShape(NetvioGlassTokens.RadiusDialog)
-    val cardFill = NetvioGlassTokens.cardFill(isAmoled)
-    val fallbackColor = NetvioGlassTokens.fallbackFill(isAmoled)
+    LaunchedEffect(Unit) {
+        if (!reduceMotion) {
+            dialogAnim.animateTo(1f, NetvioMotionTokens.SpringDialogScale)
+        } else {
+            dialogAnim.snapTo(1f)
+        }
+    }
+
+    fun animateDismiss(action: () -> Unit = onDismissRequest) {
+        if (isClosing) return
+        isClosing = true
+        coroutineScope.launch {
+            if (!reduceMotion) {
+                dialogAnim.animateTo(0f, tween(Motion.DurationExit, easing = Motion.EaseOutQuint))
+            }
+            action()
+        }
+    }
+
+    val animVal = dialogAnim.value
+    val scrimAlpha = if (reduceMotion) NetvioGlassTokens.ScrimAlpha else (NetvioGlassTokens.ScrimAlpha * animVal).coerceIn(0f, NetvioGlassTokens.ScrimAlpha)
+    val cardScale = if (reduceMotion) 1f else NetvioMotionTokens.DialogInitialScale + (1f - NetvioMotionTokens.DialogInitialScale) * animVal
+    val cardTranslationY = if (reduceMotion) 0f else (1f - animVal) * 24f
 
     Dialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = { animateDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        ApplyWindowBlurEffect()
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = NetvioGlassTokens.ScrimAlpha))
+                .background(Color.Black.copy(alpha = scrimAlpha))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismissRequest
+                    onClick = { animateDismiss() }
                 ),
             contentAlignment = Alignment.Center
         ) {
+            val windowDims = rememberWindowDimensions()
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .clip(cardShape)
-                    .then(
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                            Modifier.hazeEffect(state = hazeState) {
-                                blurRadius = NetvioGlassTokens.BlurRadius
-                                tints = listOf(HazeTint(cardFill))
-                                fallbackTint = HazeTint(fallbackColor)
-                            }
-                        } else {
-                            Modifier.background(fallbackColor)
-                        }
-                    )
-                    .border(
-                        width = NetvioGlassTokens.HairlineWidth,
-                        color = NetvioGlassTokens.HairlineBorder,
-                        shape = cardShape
+                    .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing16, baseEnd = Dimens.spacing16, includeRailClearance = false)
+                    .widthIn(max = Dimens.maxDialogWidth)
+                    .fillMaxWidth()
+                    .heightIn(max = windowDims.dialogMaxHeight())
+                    .graphicsLayer {
+                        alpha = animVal.coerceIn(0f, 1f)
+                        scaleX = cardScale
+                        scaleY = cardScale
+                        translationY = cardTranslationY
+                    }
+                    .netvioGlassCard(
+                        shape = ShapeDialog,
+                        hazeState = hazeState
                     )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -103,87 +143,94 @@ fun DetroitAvatarUploadDialog(
                     )
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                 ) {
                     // Header Row
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 20.dp),
+                            .padding(start = Dimens.spacing24, end = Dimens.spacing12, top = Dimens.spacing16, bottom = Dimens.spacing16),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Custom Avatar",
-                                style = NetvioGlassTokens.HeaderTitle,
+                                style = AppGlassTypography.sheetTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(Dimens.spacing4))
                             Text(
                                 text = "Upload image or reuse recent photos",
-                                style = NetvioGlassTokens.HeaderSubtitle,
+                                style = AppGlassTypography.sheetSubtitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
+
+                        Spacer(modifier = Modifier.width(Dimens.spacing8))
 
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, CircleShape)
-                                .clickable { onDismissRequest() },
+                                .size(Dimens.minTouchTarget)
+                                .pressable(
+                                    scaleDown = NetvioMotionTokens.PressScaleCompact,
+                                    role = Role.Button,
+                                    onClickLabel = "Close",
+                                    onClick = { animateDismiss() }
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "Close",
-                                tint = Color.White.copy(alpha = 0.72f),
-                                modifier = Modifier.size(18.dp),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(NetvioColors.SurfaceSubtle)
+                                    .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Close",
+                                    tint = NetvioColors.TextWhite72,
+                                    modifier = Modifier.size(Dimens.iconM),
+                                )
+                            }
                         }
                     }
 
-                    // Subtle Hairline Divider
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(NetvioGlassTokens.HairlineWidth)
-                            .background(NetvioGlassTokens.HairlineDivider)
-                    )
+                    HairlineDivider()
 
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 20.dp),
+                            .padding(horizontal = Dimens.spacing24, vertical = Dimens.spacing20),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        // Choose from Gallery: 48dp solid white primary pill
                         ProfileWhitePillButton(
                             text = "Choose from Gallery",
                             onClick = onChooseFromGallery
                         )
 
-                        if (recentAvatars.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(24.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing20))
 
+                        if (recentAvatars.isNotEmpty()) {
                             Text(
-                                text = "RECENT CUSTOM UPLOADS",
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 11.sp,
-                                    lineHeight = 14.sp,
-                                    letterSpacing = 0.08.sp,
-                                    color = ProfileGlassTokens.TextLabel45,
-                                ),
+                                text = "Recent uploads",
+                                style = AppGlassTypography.sectionLabel,
                                 modifier = Modifier.align(Alignment.Start),
                             )
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(Dimens.spacing12))
 
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing16),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 recentAvatars.forEach { fileName ->
@@ -192,20 +239,27 @@ fun DetroitAvatarUploadDialog(
 
                                     AvatarWithThinRing(
                                         avatarId = fullId,
-                                        avatarSize = 52.dp,
-                                        ringGap = 2.dp,
+                                        avatarSize = Dimens.spacing48,
+                                        ringGap = Dimens.spacing4,
                                         isSelected = isSelected,
                                         showSelectedCheck = true,
+                                        isAvatarOption = true,
                                         onClick = {
-                                            onAvatarSelected(fullId)
-                                            onDismissRequest()
+                                            animateDismiss {
+                                                onAvatarSelected(fullId)
+                                                onDismissRequest()
+                                            }
                                         }
                                     )
                                 }
                             }
+                        } else {
+                            Text(
+                                text = "Previously cropped photos appear here.",
+                                style = AppGlassTypography.caption,
+                                modifier = Modifier.align(Alignment.Start)
+                            )
                         }
-
-                        Spacer(modifier = Modifier.height(8.dp))
                     }
                 }
             }

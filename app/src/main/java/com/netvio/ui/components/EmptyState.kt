@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +18,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.netvio.ui.icons.LucideIcons
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.TextPrimary
@@ -34,7 +33,7 @@ fun EmptyState(
     title: String,
     message: String,
     modifier: Modifier = Modifier,
-    icon: ImageVector = Icons.Outlined.Search,
+    icon: ImageVector = LucideIcons.Search,
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null
 ) {

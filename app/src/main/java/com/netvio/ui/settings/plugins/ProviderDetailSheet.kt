@@ -1,14 +1,12 @@
 package com.netvio.ui.settings.plugins
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -36,14 +34,29 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.netvio.core.model.PluginManifest
+import com.netvio.data.preferences.GlassStyle
+import com.netvio.ui.components.LocalActiveHazeState
 import com.netvio.ui.settings.PluginManagerViewModel
 import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.AppGlassTypography
+import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.ApplyWindowBlurEffect
 import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalGlassStyle
+import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.NetvioLiquidGlassTokens
 import com.netvio.ui.theme.LocalUiBlurEnabled
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeCard
+import com.netvio.ui.theme.ShapeS
+import com.netvio.ui.theme.ShapeSheet
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.isLowEndHardware
+import com.netvio.ui.theme.tabularNumbers
 
 /**
  * Screen 3: Provider Detail Bottom Sheet.
@@ -62,107 +75,116 @@ fun ProviderDetailSheet(
     onInstall: () -> Unit,
     onUninstall: () -> Unit,
     onDismiss: () -> Unit,
-    hazeState: dev.chrisbanes.haze.HazeState? = null
+    @Suppress("UNUSED_PARAMETER") hazeState: dev.chrisbanes.haze.HazeState? = null
 ) {
     val haptic = LocalHapticFeedback.current
     val isAmoled = LocalAmoledMode.current
     val uiBlurEnabled = LocalUiBlurEnabled.current
-    val context = LocalContext.current
-    val isLowEnd = remember(context) { context.isLowEndDevice() }
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val reduceMotion = LocalReduceMotion.current
+    val isLowEnd = LocalContext.current.isLowEndHardware()
+    val effectiveBlur = uiBlurEnabled && !isLowEnd
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var isDescriptionExpanded by remember { mutableStateOf(false) }
     var showUninstallConfirm by remember { mutableStateOf(false) }
 
-    val containerBg = NetvioGlassTokens.sheetWindowFill(
-        isAmoled = isAmoled,
-        blurEnabled = uiBlurEnabled && !isLowEnd
-    )
+    val containerBg = if (isLiquidGlass && effectiveBlur) {
+        if (isAmoled) NetvioLiquidGlassTokens.GlazeAmoled.copy(alpha = 0.56f)
+        else NetvioLiquidGlassTokens.GlazeDark.copy(alpha = 0.48f)
+    } else {
+        NetvioGlassTokens.sheetWindowFill(
+            isAmoled = isAmoled,
+            blurEnabled = effectiveBlur
+        )
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         sheetMaxWidth = Dimens.maxSheetWidth,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp),
+        shape = ShapeSheet,
         containerColor = containerBg,
-        scrimColor = Color.Black.copy(alpha = 0.65f),
+        tonalElevation = 0.dp,
+        scrimColor = if (isLiquidGlass) Color.Black.copy(alpha = 0.44f) else Color.Black.copy(alpha = NetvioGlassTokens.ScrimAlpha),
         dragHandle = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 PluginsHairlineDivider()
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 6.dp),
+                        .padding(top = Dimens.spacing12, bottom = Dimens.spacing8),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(width = 36.dp, height = 4.dp)
+                            .size(width = Dimens.dragHandleWidth, height = Dimens.dragHandleHeight)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.30f))
+                            .background(Color.White.copy(alpha = if (isLiquidGlass) 0.56f else 0.30f))
                     )
                 }
             }
         }
     ) {
-        ApplyWindowBlurEffect(enabled = uiBlurEnabled && !isLowEnd)
+        CompositionLocalProvider(LocalActiveHazeState provides null) {
+        ApplyWindowBlurEffect(enabled = effectiveBlur)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .adaptiveHorizontalSafePadding(baseStart = 20.dp, baseEnd = 20.dp, includeRailClearance = false)
-                .padding(vertical = 8.dp)
+                .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false)
+                .padding(vertical = Dimens.spacing8)
         ) {
             // Scrollable Content
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                verticalArrangement = Arrangement.spacedBy(Dimens.spacing16)
             ) {
-                // Header: 52dp glass tile with 26dp outline puzzle icon, Name 26sp medium, Meta line
+                // Header: 52dp glass tile with 24dp outline icon, Name 26sp medium, Meta line
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing16),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
                             .size(52.dp)
-                            .pluginsRowGlass(shape = RoundedCornerShape(PluginsGlassTokens.RadiusProviderIcon)),
+                            .pluginsRowGlass(shape = ShapeCard),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Extension,
                             contentDescription = null,
                             tint = Color.White.copy(alpha = 0.90f),
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(Dimens.iconL)
                         )
                     }
 
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                     ) {
                         Text(
                             text = plugin.name,
                             style = TextStyle(
+                                fontFamily = AppFontFamily,
                                 color = Color.White,
-                                fontSize = 26.sp,
+                                fontSize = 24.sp,
+                                lineHeight = 28.sp,
                                 fontWeight = FontWeight.Medium
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        val authorStr = if (plugin.author.isNotBlank()) " \u00B7 By ${plugin.author}" else ""
+                        val authorStr = if (plugin.author.isNotBlank()) " by ${plugin.author}" else ""
                         val versionStr = "v${plugin.versionName.ifBlank { plugin.version.toString() }}$authorStr"
                         Text(
                             text = versionStr,
-                            style = TextStyle(
-                                color = PluginsGlassTokens.TextSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Normal
+                            style = AppGlassTypography.caption.tabularNumbers().copy(
+                                color = PluginsGlassTokens.TextSecondary
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -173,73 +195,71 @@ fun ProviderDetailSheet(
                 // Description (Clamped to 6 lines with More/Less expander)
                 if (plugin.description.isNotBlank()) {
                     Column(
-                        modifier = Modifier.animateContentSize(animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f)),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier.animateContentSize(
+                            animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.84f, stiffness = 400f)
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                     ) {
                         Text(
                             text = plugin.description,
-                            style = TextStyle(
-                                color = PluginsGlassTokens.TextSheetBody,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Normal,
-                                lineHeight = 20.sp
-                            ),
+                            style = AppGlassTypography.body.copy(color = PluginsGlassTokens.TextSheetBody),
                             maxLines = if (isDescriptionExpanded) Int.MAX_VALUE else 6,
                             overflow = TextOverflow.Ellipsis
                         )
                         if (plugin.description.length > 200) {
-                            Text(
-                                text = if (isDescriptionExpanded) "Show less" else "More",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
+                            Box(
                                 modifier = Modifier
+                                    .defaultMinSize(minHeight = Dimens.minTouchTarget)
                                     .pluginsPressable(scaleDown = 0.98f) {
                                         isDescriptionExpanded = !isDescriptionExpanded
-                                    }
-                                    .padding(vertical = 4.dp)
-                            )
+                                    },
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Text(
+                                    text = if (isDescriptionExpanded) "Show less" else "More",
+                                    style = AppTypography.labelLarge.copy(
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color.White
+                                    )
+                                )
+                            }
                         }
                     }
                 }
 
                 // Supports Section
                 if (plugin.supportedTypes.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacing8)) {
                         Text(
-                            text = "SUPPORTS",
-                            style = TextStyle(
-                                color = PluginsGlassTokens.TextTertiary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                letterSpacing = 1.1.sp
-                            )
+                            text = "Supports",
+                            style = AppGlassTypography.sectionLabel
                         )
 
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
+                            verticalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                         ) {
                             plugin.supportedTypes.forEach { type ->
                                 Box(
                                     modifier = Modifier
                                         .height(28.dp)
-                                        .clip(RoundedCornerShape(PluginsGlassTokens.RadiusTiny))
+                                        .clip(ShapeS)
                                         .background(PluginsGlassTokens.GlassFill)
                                         .border(
                                             PluginsGlassTokens.HairlineWidth,
                                             PluginsGlassTokens.HairlineBorder,
-                                            RoundedCornerShape(PluginsGlassTokens.RadiusTiny)
+                                            ShapeS
                                         )
-                                        .padding(horizontal = 10.dp),
+                                        .padding(horizontal = Dimens.spacing12),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = type,
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium
+                                        style = AppTypography.labelMedium.copy(color = Color.White),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -248,106 +268,118 @@ fun ProviderDetailSheet(
                 }
 
                 // Provider Health Latency Probe Row
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacing8)) {
                     PluginsHairlineDivider()
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp),
+                            .defaultMinSize(minHeight = Dimens.minTouchTarget),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = Dimens.spacing12),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Speed,
                                 contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.70f),
-                                modifier = Modifier.size(18.dp)
+                                tint = NetvioColors.TextWhite72,
+                                modifier = Modifier.size(Dimens.iconM)
                             )
 
                             if (health != null) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                                 ) {
                                     if (health.isWorking) {
                                         Icon(
                                             imageVector = Icons.Outlined.CheckCircle,
                                             contentDescription = null,
                                             tint = Color.White.copy(alpha = 0.85f),
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(Dimens.iconS)
                                         )
                                         Text(
                                             text = health.message,
-                                            style = TextStyle(
-                                                color = Color.White.copy(alpha = 0.85f),
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Normal
-                                            )
+                                            style = AppTypography.bodySmall.tabularNumbers().copy(
+                                                fontWeight = FontWeight.Normal,
+                                                color = Color.White.copy(alpha = 0.85f)
+                                            ),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     } else {
                                         Icon(
                                             imageVector = Icons.Outlined.ErrorOutline,
                                             contentDescription = null,
                                             tint = Color.White.copy(alpha = 0.60f),
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(Dimens.iconS)
                                         )
                                         Text(
                                             text = "Not responding",
-                                            style = TextStyle(
-                                                color = Color.White.copy(alpha = 0.60f),
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Normal
-                                            )
+                                            style = AppTypography.bodySmall.copy(
+                                                fontWeight = FontWeight.Normal,
+                                                color = Color.White.copy(alpha = 0.60f)
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
                             } else {
                                 Text(
                                     text = "Diagnostic probe",
-                                    style = TextStyle(
-                                        color = Color.White.copy(alpha = 0.75f),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Normal
-                                    )
+                                    style = AppTypography.bodySmall.copy(
+                                        fontWeight = FontWeight.Normal,
+                                        color = NetvioColors.TextWhite72
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
 
-                        // Test / Retest Button
+                        // Test / Retest Button (48dp touch wrapper)
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
-                                .background(PluginsGlassTokens.GlassFill)
-                                .border(
-                                    PluginsGlassTokens.HairlineWidth,
-                                    PluginsGlassTokens.HairlineBorder,
-                                    RoundedCornerShape(PluginsGlassTokens.RadiusPill)
-                                )
+                                .defaultMinSize(minHeight = Dimens.minTouchTarget)
                                 .pluginsPressable(enabled = !isTesting, scaleDown = 0.98f) {
                                     try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
                                     onTest()
-                                }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                },
                             contentAlignment = Alignment.Center
                         ) {
-                            if (isTesting) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 2.dp,
-                                    color = Color.White
-                                )
-                            } else {
-                                Text(
-                                    text = if (health != null) "Retest" else "Test",
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .height(32.dp)
+                                    .clip(CircleShape)
+                                    .background(PluginsGlassTokens.GlassFill)
+                                    .border(
+                                        PluginsGlassTokens.HairlineWidth,
+                                        PluginsGlassTokens.HairlineBorder,
+                                        CircleShape
+                                    )
+                                    .padding(horizontal = Dimens.spacing12),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isTesting) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(Dimens.iconXS),
+                                        strokeWidth = 2.dp,
+                                        color = Color.White
+                                    )
+                                } else {
+                                    Text(
+                                        text = if (health != null) "Retest" else "Test",
+                                        style = AppTypography.labelMedium.copy(color = Color.White),
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
@@ -355,59 +387,56 @@ fun ProviderDetailSheet(
                     PluginsHairlineDivider()
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing4))
             }
 
-            // Pinned Bottom Action Button (Crossfades smoothly, stays open after action)
+            // Pinned Bottom Action Button
             Crossfade(
                 targetState = isInstalled,
-                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint),
                 label = "providerActionCrossfade",
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 12.dp)
+                    .padding(vertical = Dimens.spacing12)
             ) { installed ->
                 if (installed) {
-                    // Installed: glass "Uninstall provider" (NEVER red)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
+                            .height(Dimens.buttonHeight)
+                            .clip(CircleShape)
                             .background(PluginsGlassTokens.GlassFill)
                             .border(
                                 PluginsGlassTokens.HairlineWidth,
                                 PluginsGlassTokens.HairlineBorder,
-                                RoundedCornerShape(PluginsGlassTokens.RadiusPill)
+                                CircleShape
                             )
                             .pluginsPressable(scaleDown = 0.98f, onClick = { showUninstallConfirm = true }),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.DeleteOutline,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(Dimens.iconM)
                             )
                             Text(
                                 text = "Uninstall provider",
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium
+                                style = AppGlassTypography.secondaryButton.copy(color = Color.White),
+                                maxLines = 1
                             )
                         }
                     }
                 } else {
-                    // Not installed: Solid white "Install provider"
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
+                            .height(Dimens.buttonHeight)
+                            .clip(CircleShape)
                             .background(Color.White)
                             .pluginsPressable(enabled = !isInstalling, scaleDown = 0.98f, onClick = onInstall),
                         contentAlignment = Alignment.Center
@@ -415,42 +444,41 @@ fun ProviderDetailSheet(
                         if (isInstalling) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                             ) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(Dimens.iconS),
                                     strokeWidth = 2.dp,
                                     color = PluginsGlassTokens.TextDark
                                 )
                                 Text(
                                     text = "Installing...",
-                                    color = PluginsGlassTokens.TextDark,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium
+                                    style = AppGlassTypography.primaryButton,
+                                    maxLines = 1
                                 )
                             }
                         } else {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Download,
                                     contentDescription = null,
                                     tint = PluginsGlassTokens.TextDark,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(Dimens.iconM)
                                 )
                                 Text(
                                     text = "Install provider",
-                                    color = PluginsGlassTokens.TextDark,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium
+                                    style = AppGlassTypography.primaryButton,
+                                    maxLines = 1
                                 )
                             }
                         }
                     }
                 }
             }
+        }
         }
     }
 
@@ -470,28 +498,32 @@ fun ProviderDetailSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .pluginsRowGlass(shape = RoundedCornerShape(PluginsGlassTokens.RadiusIcon))
-                        .padding(12.dp),
+                        .padding(Dimens.spacing12),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Extension,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(Dimens.iconM)
                     )
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = plugin.name,
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
+                            style = AppTypography.bodyMedium.copy(
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "v${plugin.versionName.ifBlank { plugin.version.toString() }}",
-                            color = PluginsGlassTokens.TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Normal
+                            style = AppGlassTypography.caption.tabularNumbers().copy(
+                                color = PluginsGlassTokens.TextSecondary
+                            ),
+                            maxLines = 1
                         )
                     }
                 }

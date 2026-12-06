@@ -1,24 +1,26 @@
 package com.netvio.ui.components
 
+import android.os.Build
 import androidx.compose.animation.*
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Wifi
-import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
+import com.netvio.ui.icons.LucideIcons
 import com.netvio.ui.theme.*
 import com.netvio.ui.util.ConnectivityObserver
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.delay
 
 /**
@@ -28,7 +30,8 @@ import kotlinx.coroutines.delay
 @Composable
 fun OfflineBanner(
     modifier: Modifier = Modifier,
-    isNetworkConnected: Boolean? = null
+    isNetworkConnected: Boolean? = null,
+    hazeState: HazeState? = null
 ) {
     val context = LocalContext.current
     val observedConnected by remember(context) {
@@ -38,6 +41,14 @@ fun OfflineBanner(
     val isConnected = isNetworkConnected ?: observedConnected
     var wasOffline by remember { mutableStateOf(false) }
     var showBackOnline by remember { mutableStateOf(false) }
+
+    val reduceMotion = LocalReduceMotion.current
+    val isAmoled = LocalAmoledMode.current
+    val uiBlurEnabled = LocalUiBlurEnabled.current
+    val isLowEnd = remember(context) { context.isLowEndHardware() }
+    val canBlur = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
+    val bannerFill = EuthopiarGlassTokens.chromeFill(isAmoled)
+    val fallbackFill = EuthopiarGlassTokens.fallbackFill(isAmoled)
 
     LaunchedEffect(isConnected) {
         if (!isConnected) {
@@ -53,8 +64,14 @@ fun OfflineBanner(
 
     AnimatedVisibility(
         visible = !isConnected || showBackOnline,
-        enter = expandVertically(animationSpec = tween(Motion.DurationStandard)) + fadeIn(animationSpec = tween(Motion.DurationStandard)),
-        exit = shrinkVertically(animationSpec = tween(Motion.DurationStandard)) + fadeOut(animationSpec = tween(Motion.DurationStandard)),
+        enter = if (reduceMotion) fadeIn(snap()) else {
+            expandVertically(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)) +
+                fadeIn(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint))
+        },
+        exit = if (reduceMotion) fadeOut(snap()) else {
+            shrinkVertically(tween(Motion.DurationExit, easing = HudExitEasing)) +
+                fadeOut(tween(Motion.DurationExit, easing = HudExitEasing))
+        },
         modifier = modifier.fillMaxWidth()
     ) {
         Box(
@@ -63,52 +80,78 @@ fun OfflineBanner(
                 .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing4),
             contentAlignment = Alignment.Center
         ) {
+            val isLiquidGlass = LocalGlassStyle.current == com.netvio.data.preferences.GlassStyle.LIQUID
+            val pillSurfaceModifier = Modifier
+                .clip(ShapeFull)
+                .then(
+                    if (canBlur) {
+                        Modifier.hazeEffect(state = hazeState!!) {
+                            backgroundColor = EuthopiarGlassTokens.backdropBaseColor(isAmoled)
+                            blurRadius = if (isLiquidGlass) {
+                                EuthopiarLiquidGlassTokens.CrystalBlurRadius
+                            } else {
+                                EuthopiarGlassTokens.BlurRadiusCompact
+                            }
+                            tints = if (isLiquidGlass) {
+                                EuthopiarLiquidGlassTokens.crystalHazeTints(
+                                    isAmoled = isAmoled,
+                                    variant = LiquidGlassVariant.DARK_CRYSTAL
+                                )
+                            } else {
+                                listOf(HazeTint(bannerFill))
+                            }
+                            noiseFactor = if (isLiquidGlass) 0f else EuthopiarGlassTokens.NoiseFactor
+                            fallbackTint = HazeTint(fallbackFill)
+                        }
+                    } else {
+                        Modifier.background(fallbackFill)
+                    }
+                )
+
             if (!isConnected) {
-                // Offline Warning Glass Pill
                 Row(
-                    modifier = Modifier
-                        .clip(ShapeFull)
-                        .background(Color(0xFF14151F).copy(alpha = 0.92f))
-                        .background(Color.White.copy(alpha = 0.07f))
-                        .border(HairlineWidth, Color.White.copy(alpha = 0.16f), ShapeFull)
+                    modifier = pillSurfaceModifier
+                        .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeFull)
                         .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing8),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.WifiOff,
+                        imageVector = LucideIcons.WifiOff,
                         contentDescription = "Offline",
-                        tint = Color.White.copy(alpha = 0.70f),
+                        tint = NetvioColors.TextWhite72,
                         modifier = Modifier.size(Dimens.iconS)
                     )
                     Text(
-                        text = "You're offline · Showing cached & downloaded content",
+                        text = "Offline — showing cached & downloaded titles",
                         style = AppTypography.labelMedium,
-                        color = Color.White.copy(alpha = 0.85f)
+                        color = NetvioColors.TextWhite88,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
             } else if (showBackOnline) {
-                // Reconnected Glass Pill
                 Row(
-                    modifier = Modifier
-                        .clip(ShapeFull)
-                        .background(Color(0xFF14151F).copy(alpha = 0.92f))
-                        .background(Color.White.copy(alpha = 0.07f))
-                        .border(HairlineWidth, Color.White.copy(alpha = 0.24f), ShapeFull)
+                    modifier = pillSurfaceModifier
+                        .border(Dimens.HairlineWidth, NetvioColors.HairlineBorderActive, ShapeFull)
                         .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing8),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Wifi,
+                        imageVector = LucideIcons.Wifi,
                         contentDescription = "Online",
-                        tint = Color.White.copy(alpha = 0.90f),
+                        tint = NetvioColors.TextWhite96,
                         modifier = Modifier.size(Dimens.iconS)
                     )
                     Text(
                         text = "Back online",
                         style = AppTypography.labelMedium,
-                        color = Color.White.copy(alpha = 0.90f)
+                        color = NetvioColors.TextWhite96,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
             }

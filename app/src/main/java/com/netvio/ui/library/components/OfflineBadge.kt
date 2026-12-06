@@ -1,20 +1,18 @@
 package com.netvio.ui.library.components
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.FileDownload
-import com.netvio.ui.icons.LucideIcons
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -24,19 +22,27 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.netvio.data.preferences.GlassStyle
 import com.netvio.download.DownloadItem
 import com.netvio.download.DownloadState
-import com.netvio.ui.library.LibraryColors
+import com.netvio.ui.icons.LucideIcons
 import com.netvio.ui.library.LibraryDimens
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.NetvioLiquidGlassTokens
 import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalGlassStyle
 import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeS
+import com.netvio.ui.theme.appleFrostedEdgeIllumination
+import com.netvio.ui.theme.liquidGlassButtonEdgeOverlay
 
 /**
  * Offline status badge overlaid on posters:
- * Restyled as a small glass chip at the poster corner with outline icons and no off-palette accents.
+ * Calm monochrome glass chip at the poster corner with crisp outline icons.
  */
 @Composable
 fun OfflinePosterBadge(
@@ -47,11 +53,28 @@ fun OfflinePosterBadge(
 
     val reduceMotion = LocalReduceMotion.current
     val isAmoled = LocalAmoledMode.current
-    val badgeFill = if (isAmoled) Color.Black.copy(alpha = 0.92f) else Color(0xFF0F1219).copy(alpha = 0.85f)
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val badgeFill = if (isLiquidGlass) {
+        NetvioLiquidGlassTokens.glazeFill(isAmoled).copy(alpha = 0.62f)
+    } else {
+        NetvioGlassTokens.chromeFill(isAmoled)
+    }
+    val edgeModifier = if (isLiquidGlass) {
+        Modifier.liquidGlassButtonEdgeOverlay(shape = ShapeS, isAmoled = isAmoled)
+    } else {
+        Modifier.appleFrostedEdgeIllumination(
+            shape = ShapeS,
+            isAmoled = isAmoled,
+            borderWidth = NetvioGlassTokens.HairlineWidth,
+            borderColorOverride = NetvioGlassTokens.HairlineBorder,
+            showBodySheen = true,
+            showInnerTopGlow = true
+        )
+    }
     val progressTarget = (downloadItem.progressPercentage / 100f).coerceIn(0f, 1f)
     val animatedProgress by animateFloatAsState(
         targetValue = progressTarget,
-        animationSpec = if (reduceMotion) tween(0) else tween(300),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationEnter, easing = Motion.EaseOutQuint),
         label = "offlineBadgeProgress"
     )
 
@@ -65,46 +88,38 @@ fun OfflinePosterBadge(
 
     Box(
         modifier = modifier
-            .size(24.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .size(LibraryDimens.badgeDiscSize)
+            .clip(ShapeS)
             .background(badgeFill)
-            .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
+            .then(edgeModifier)
             .semantics { contentDescription = a11yDesc },
         contentAlignment = Alignment.Center
     ) {
         when (downloadItem.state) {
             DownloadState.QUEUED -> {
-                // Faint hollow ring
                 Box(
                     modifier = Modifier
-                        .size(14.dp)
+                        .size(Dimens.iconS)
                         .clip(CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                        .border(NetvioGlassTokens.HairlineWidth, Color.White.copy(alpha = 0.45f), CircleShape)
                 )
             }
             DownloadState.DOWNLOADING -> {
                 CircularProgressIndicator(
                     progress = { animatedProgress },
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(Dimens.iconS),
                     color = Color.White,
                     trackColor = Color.White.copy(alpha = 0.14f),
                     strokeWidth = 1.5.dp,
                     strokeCap = StrokeCap.Round
-                )
-                // Inner white indicator dot
-                Box(
-                    modifier = Modifier
-                        .size(4.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
                 )
             }
             DownloadState.PAUSED -> {
                 Icon(
                     imageVector = LucideIcons.Pause,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.70f),
-                    modifier = Modifier.size(13.dp)
+                    tint = NetvioColors.TextWhite72,
+                    modifier = Modifier.size(Dimens.iconXS)
                 )
             }
             DownloadState.COMPLETED -> {
@@ -112,16 +127,15 @@ fun OfflinePosterBadge(
                     imageVector = Icons.Outlined.Check,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(Dimens.iconS)
                 )
             }
             DownloadState.FAILED -> {
-                Text(
-                    text = "!",
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    lineHeight = 13.sp
+                Icon(
+                    imageVector = Icons.Outlined.ErrorOutline,
+                    contentDescription = null,
+                    tint = NetvioColors.DestructiveText,
+                    modifier = Modifier.size(Dimens.iconS)
                 )
             }
         }

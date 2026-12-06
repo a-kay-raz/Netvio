@@ -1,10 +1,9 @@
 package com.netvio.ui.longpress
 
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -23,9 +22,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlaylistAdd
@@ -42,6 +41,7 @@ import com.netvio.ui.library.sanitizeTitle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,13 +49,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.netvio.ui.components.AppAsyncImage
@@ -63,17 +68,17 @@ import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.LocalWindowDimensions
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.runtime.mutableFloatStateOf
-import com.netvio.ui.theme.GlassDefaults
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.NetvioGlassTokens
-import com.netvio.ui.theme.netvioGlassCard
+import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeL
+import com.netvio.ui.theme.ShapeM
+import com.netvio.ui.theme.euthopiarGlassCard
 import kotlinx.coroutines.launch
 
 /**
@@ -97,28 +102,32 @@ fun GlassMenuSheet(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val isAmoled = LocalAmoledMode.current
+    val reduceMotion = LocalReduceMotion.current
     val openAnim = remember { Animatable(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var isDismissing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        openAnim.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioLowBouncy,
-                stiffness = 320f // ~300 ms spring
+        if (reduceMotion) {
+            openAnim.snapTo(1f)
+        } else {
+            openAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = NetvioMotionTokens.SpringSheet
             )
-        )
+        }
     }
 
     val dismissWithAnim: () -> Unit = {
         if (!isDismissing) {
             isDismissing = true
             coroutineScope.launch {
-                openAnim.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-                )
+                if (!reduceMotion) {
+                    openAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = Motion.DurationSheetExit, easing = Motion.DrawerCurve)
+                    )
+                }
                 onDismiss()
             }
         }
@@ -192,9 +201,9 @@ fun GlassMenuSheet(
                 .adaptiveHorizontalSafePadding(includeRailClearance = false)
                 .widthIn(max = Dimens.maxSheetWidth)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberScrollState(), enabled = screenHeight < 420.dp)
                 .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = menuBottomMargin)
+                .padding(start = Dimens.spacing16, end = Dimens.spacing16, bottom = menuBottomMargin)
                 .graphicsLayer {
                     translationY = dragOffsetY
                 },
@@ -202,28 +211,40 @@ fun GlassMenuSheet(
         ) {
             // --- A. Floating Poster directly 24 dp above the menu ---
             val cardBounds = item.cardBounds
-            val posterScale = if (cardBounds != null) {
-                val initialScale = (cardBounds.width / with(density) { posterWidth.toPx() }).coerceIn(0.5f, 1.2f)
+            var posterCenterInRoot by remember { mutableStateOf<Offset?>(null) }
+            val posterScale = if (reduceMotion) {
+                1f
+            } else if (cardBounds != null) {
+                val initialScale = (cardBounds.width / with(density) { posterWidth.toPx() }).coerceIn(0.45f, 1.2f)
                 initialScale + (1f - initialScale) * animProgress
             } else {
-                0.85f + 0.15f * animProgress
+                0.88f + 0.12f * animProgress
             }
 
             val cleanTitle = remember(item.title) { sanitizeTitle(item.title) }
             Box(
                 modifier = Modifier
                     .size(width = posterWidth, height = posterHeight)
+                    .onGloballyPositioned { coords ->
+                        if (posterCenterInRoot == null) {
+                            posterCenterInRoot = coords.boundsInRoot().center
+                        }
+                    }
                     .graphicsLayer {
+                        if (!reduceMotion && cardBounds != null && posterCenterInRoot != null) {
+                            translationX = (cardBounds.center.x - posterCenterInRoot!!.x) * (1f - animProgress)
+                            translationY = (cardBounds.center.y - posterCenterInRoot!!.y) * (1f - animProgress)
+                        }
                         scaleX = posterScale
                         scaleY = posterScale
                         alpha = animProgress.coerceIn(0f, 1f)
                     }
                     .border(
-                        width = 1.dp,
+                        width = Dimens.HairlineWidth,
                         color = Color.White.copy(alpha = 0.35f),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = ShapeM
                     )
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(ShapeM)
                     .background(LongPressPlaceholder)
             ) {
                 AppAsyncImage(
@@ -242,20 +263,21 @@ fun GlassMenuSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
-                        translationY = (1f - animProgress) * 36f
+                        translationY = if (reduceMotion) 0f else (1f - animProgress) * 36f
                         alpha = animProgress.coerceIn(0f, 1f)
                     }
                     .shadow(
                         elevation = 16.dp,
-                        shape = RoundedCornerShape(20.dp),
+                        shape = ShapeL,
                         clip = false,
                         ambientColor = Color.Black.copy(alpha = 0.35f),
                         spotColor = Color.Black.copy(alpha = 0.45f)
                     )
-                    .netvioGlassCard(
-                        shape = RoundedCornerShape(20.dp),
+                    .euthopiarGlassCard(
+                        shape = ShapeL,
                         hazeState = hazeState,
-                        isAmoled = isAmoled
+                        isAmoled = isAmoled,
+                        useSpecularBrush = true
                     )
             ) {
                 val isResume = item.progressPercent > 0
@@ -359,7 +381,7 @@ private fun GlassMenuRow(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = Dimens.spacing20),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -367,8 +389,12 @@ private fun GlassMenuRow(
             text = label,
             fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
-            color = tint
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
         )
+        Spacer(modifier = Modifier.width(Dimens.spacing12))
         Icon(
             imageVector = icon,
             contentDescription = label,

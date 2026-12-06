@@ -776,10 +776,14 @@ object P2pStreamingEngine {
                 }
             }
 
-            val stream = resolvedEngine.prepareStream(
-                torrentId = torrentId,
-                fileIndex = targetFileIndex,
-                filenameHint = request.filename,
+            val stream = withTimeoutOrNull(25_000L) {
+                resolvedEngine.prepareStream(
+                    torrentId = torrentId,
+                    fileIndex = targetFileIndex,
+                    filenameHint = request.filename,
+                )
+            } ?: throw P2pStreamingException(
+                "Timed out waiting for torrent metadata/peers (0 active seeds or ISP blocked)."
             )
             preparedStream = stream
             try {
@@ -1381,5 +1385,9 @@ object P2pStreamingEngine {
         "udp://tracker.moeking.me:6969/announce",
         "http://tracker.opentrackr.org:1337/announce",
         "https://tracker.tamersunion.org:443/announce",
+        "https://tracker.gbitt.info:443/announce",
+        "https://tracker.lilithraws.org:443/announce",
+        "https://tracker.nanoha.org:443/announce",
+        "http://tracker.bt4g.com:2095/announce",
     )
 }

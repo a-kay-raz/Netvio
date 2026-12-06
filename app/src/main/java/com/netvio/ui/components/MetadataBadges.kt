@@ -1,13 +1,6 @@
 package com.netvio.ui.components
 
 import android.os.Build
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.runtime.getValue
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -16,14 +9,7 @@ import java.util.Locale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
 import com.netvio.ui.icons.LucideIcons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,16 +17,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.netvio.core.model.MediaType
@@ -67,7 +51,14 @@ fun FrostedBadge(
         modifier = modifier
             .clip(ShapeS)
             .background(backgroundColor)
-            .padding(horizontal = Dimens.spacing8, vertical = 2.dp),
+            .then(
+                if (borderColor != Color.Transparent) {
+                    Modifier.border(Dimens.HairlineWidth, borderColor, ShapeS)
+                } else {
+                    Modifier
+                }
+            )
+            .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing2),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -79,20 +70,23 @@ fun FrostedBadge(
                     imageVector = icon,
                     contentDescription = null, // decorative - badge text conveys meaning
                     tint = iconTint,
-                    modifier = Modifier.size(Dimens.spacing12)
+                    modifier = Modifier.size(Dimens.iconXS)
                 )
             }
             Text(
                 text = text,
                 style = AppTypography.badge,
-                color = textColor
+                color = textColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
 /**
- * Calm Media Type Badge (e.g. "MOVIE", "SERIES", "ANIME").
+ * Calm Media Type Badge (e.g. "Movie", "Series", "Anime").
  */
 @Composable
 fun MediaTypeBadge(
@@ -101,11 +95,12 @@ fun MediaTypeBadge(
     isTvSerial: Boolean = false
 ) {
     val label = when (type) {
-        MediaType.MOVIE -> "MOVIE"
-        MediaType.TV_SERIES -> "SERIES"
-        MediaType.ANIME -> "ANIME"
-        MediaType.LIVE_TV -> "LIVE"
-        else -> type.name.replace("_", " ")
+        MediaType.MOVIE -> "Movie"
+        MediaType.TV_SERIES -> "Series"
+        MediaType.ANIME -> "Anime"
+        MediaType.LIVE_TV -> "Live"
+        else -> type.name.replace("_", " ").lowercase(Locale.ROOT)
+            .replaceFirstChar { it.titlecase(Locale.ROOT) }
     }
     FrostedBadge(
         text = label,
@@ -124,7 +119,7 @@ fun RatingBadge(
     val cleanRating = rating.take(3)
     FrostedBadge(
         text = cleanRating,
-        icon = Icons.Filled.Star,
+        icon = LucideIcons.StarFilled,
         iconTint = TextSecondary,
         modifier = modifier
     )
@@ -155,11 +150,11 @@ fun StatusBadge(
     modifier: Modifier = Modifier
 ) {
     val (label, icon) = when (state) {
-        DownloadState.COMPLETED -> Pair("Ready", Icons.Filled.Check)
-        DownloadState.DOWNLOADING -> Pair("Downloading", Icons.Filled.Download)
-        DownloadState.QUEUED -> Pair("Queued", Icons.Filled.Schedule)
+        DownloadState.COMPLETED -> Pair("Ready", LucideIcons.Check)
+        DownloadState.DOWNLOADING -> Pair("Downloading", LucideIcons.Download)
+        DownloadState.QUEUED -> Pair("Queued", LucideIcons.Clock)
         DownloadState.PAUSED -> Pair("Paused", LucideIcons.Pause)
-        DownloadState.FAILED -> Pair("Failed", Icons.Filled.Close)
+        DownloadState.FAILED -> Pair("Failed", LucideIcons.Close)
     }
     FrostedBadge(
         text = label,
@@ -238,46 +233,40 @@ fun MediaCardMetadataLine(
         }
 
         if (year != null && rating != null) {
-            Box(
-                modifier = Modifier
-                    .size(3.dp)
-                    .clip(ShapeFull)
-                    .background(TextTertiary)
-            )
+            Dot(style = AppTypography.badge)
         }
 
         rating?.let { r ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing2)
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Star,
+                    imageVector = LucideIcons.StarFilled,
                     contentDescription = "Rating",
                     tint = TextSecondary,
-                    modifier = Modifier.size(11.dp)
+                    modifier = Modifier.size(Dimens.iconXS)
                 )
                 Text(
                     text = r.take(3),
                     style = AppTypography.badge,
-                    color = TextSecondary
+                    color = TextSecondary,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
 
         if (type != null) {
             if (year != null || rating != null) {
-                Box(
-                    modifier = Modifier
-                        .size(3.dp)
-                        .clip(ShapeFull)
-                        .background(TextTertiary)
-                )
+                Dot(style = AppTypography.badge)
             }
             Text(
                 text = if (type == MediaType.TV_SERIES) "Series" else "Movie",
                 style = AppTypography.badge,
-                color = TextTertiary
+                color = TextTertiary,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
@@ -298,12 +287,12 @@ fun ImdbRatingPill(
             .height(Dimens.spacing24)
             .clip(ShapeFull)
             .background(SurfaceLow)
-            .border(HairlineWidth, Outline, ShapeFull)
+            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeFull)
             .padding(horizontal = Dimens.spacing8)
     ) {
         Box(
             modifier = Modifier
-                .clip(ShapeS)
+                .clip(ShapeXS)
                 .background(ImdbGold)
                 .padding(horizontal = Dimens.spacing4),
             contentAlignment = Alignment.Center
@@ -311,15 +300,19 @@ fun ImdbRatingPill(
             Text(
                 text = "IMDb",
                 style = AppTypography.badge,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                color = Background
+                fontWeight = FontWeight.Bold,
+                color = Background,
+                maxLines = 1,
+                softWrap = false
             )
         }
         Text(
             text = rating.take(3),
-            style = AppTypography.labelSmall,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-            color = TextPrimary
+            style = AppTypography.labelSmall.tabularNumbers(),
+            fontWeight = FontWeight.Bold,
+            color = TextPrimary,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -343,11 +336,11 @@ fun RottenTomatoesRatingPill(
             .height(Dimens.spacing24)
             .clip(ShapeFull)
             .background(SurfaceLow)
-            .border(HairlineWidth, Outline, ShapeFull)
+            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeFull)
             .padding(horizontal = Dimens.spacing8)
     ) {
         androidx.compose.foundation.Canvas(
-            modifier = Modifier.size(Dimens.spacing12)
+            modifier = Modifier.size(Dimens.iconXS)
         ) {
             val tomatoColor = if (isFresh) RottenTomatoesFresh else RottenTomatoesRotten
             drawCircle(
@@ -363,23 +356,26 @@ fun RottenTomatoesRatingPill(
         }
         Text(
             text = "$cleanScore%",
-            style = AppTypography.labelSmall,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-            color = TextPrimary
+            style = AppTypography.labelSmall.tabularNumbers(),
+            fontWeight = FontWeight.Bold,
+            color = TextPrimary,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
 
 
 /**
- * Helper to format release dates into short uppercase format (e.g. "OCT 31").
+ * Helper to format release dates into short readable format (e.g. "Oct 31").
  */
 fun formatShortReleaseDate(rawDate: String?): String {
-    if (rawDate.isNullOrBlank()) return "SOON"
+    if (rawDate.isNullOrBlank()) return "Soon"
     val clean = rawDate.trim()
     return try {
         val parsed = java.time.LocalDate.parse(clean)
-        val month = parsed.month.name.take(3)
+        val month = parsed.month.name.take(3).lowercase(Locale.ROOT)
+            .replaceFirstChar { it.titlecase(Locale.ROOT) }
         val day = parsed.dayOfMonth
         "$month $day"
     } catch (_: Exception) {
@@ -387,25 +383,18 @@ fun formatShortReleaseDate(rawDate: String?): String {
         if (parts.size >= 3) {
             val mNum = parts[1].toIntOrNull() ?: 1
             val day = parts[2].toIntOrNull() ?: 1
-            val months = arrayOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
-            val mStr = months.getOrElse(mNum - 1) { "SOON" }
+            val months = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+            val mStr = months.getOrElse(mNum - 1) { "Soon" }
             "$mStr $day"
         } else {
-            clean.uppercase(Locale.ROOT)
+            clean
         }
     }
 }
 
 /**
- * Neutral frosted-glass release status pill ("IN CINEMAS" or "UPCOMING").
- * Quiet, premium chrome with backdrop blur matching the UI design specification:
- * - Refined pill shape with ShapeFull / CircleShape geometry.
- * - Backdrop blur using Haze when available, with fallback to deep translucent obsidian scrim rgba(14,15,20, 0.80).
- * - Specular border: 0.5dp vertical gradient (32% -> 8% white) catching top ambient light.
- * - Padding: 3.5dp vertical, 8dp horizontal.
- * - IN CINEMAS: 6dp vivid red (#FF453A) beacon with physiological breathing aura + "IN CINEMAS" text.
- * - UPCOMING: Sleek schedule icon + formatted release date (e.g. "OCT 31" or "COMING SOON").
- * - Typography: 10.5sp, weight 600, letter spacing 0.03em, pure white.
+ * Calm frosted-glass release status pill ("In Cinemas" or "Coming Soon" / date).
+ * Static high-contrast chrome without continuous idle animation loops.
  */
 @Composable
 fun ReleaseStatusBadge(
@@ -418,76 +407,68 @@ fun ReleaseStatusBadge(
 ) {
     if (status != ReleaseStatus.IN_CINEMAS && status != ReleaseStatus.UPCOMING) return
 
+    val context = LocalContext.current
     val isCinemas = status == ReleaseStatus.IN_CINEMAS
     val pillShape = CircleShape
-    val fallbackScrim = Color(0xCC0E0F14) // Deep 80% obsidian scrim for 100% legibility on any poster
-
-    val specularBorder = remember {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.32f),
-                Color.White.copy(alpha = 0.08f)
-            )
-        )
-    }
-
-    // IN CINEMAS organic physiological breathing loop (2.2s total cycle: 1100ms half-cycle)
-    val dotAlpha: Float
-    val dotScale: Float
-    if (isCinemas) {
-        val infiniteTransition = rememberInfiniteTransition(label = "in_cinemas_dot_pulse")
-        val alpha by infiniteTransition.animateFloat(
-            initialValue = 0.45f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "dot_alpha"
-        )
-        val scale by infiniteTransition.animateFloat(
-            initialValue = 0.88f,
-            targetValue = 1.12f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "dot_scale"
-        )
-        dotAlpha = alpha
-        dotScale = scale
-    } else {
-        dotAlpha = 1.0f
-        dotScale = 1.0f
-    }
+    val isAmoled = LocalAmoledMode.current
+    val uiBlurEnabled = LocalUiBlurEnabled.current
+    val isLowEnd = remember(context) { context.isLowEndHardware() }
+    val isLiquidGlass = com.netvio.ui.theme.LocalGlassStyle.current == com.netvio.data.preferences.GlassStyle.LIQUID
+    val isUsingHaze = uiBlurEnabled && !isLowEnd && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val fallbackScrim = EuthopiarGlassTokens.fallbackFill(isAmoled)
+    val glassFill = EuthopiarGlassTokens.chromeFill(isAmoled)
 
     val formattedDate = remember(releaseDate) {
         formatShortReleaseDate(releaseDate)
     }
 
-    val uiBlurEnabled = com.netvio.ui.theme.LocalUiBlurEnabled.current
-    val isUsingHaze = uiBlurEnabled && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
     val surfaceModifier = modifier
         .clip(pillShape)
         .then(
             if (isUsingHaze) {
                 Modifier.hazeEffect(state = hazeState!!) {
-                    blurRadius = 14.dp
-                    tints = listOf(
-                        HazeTint(fallbackScrim)
-                    )
+                    backgroundColor = EuthopiarGlassTokens.backdropBaseColor(isAmoled)
+                    blurRadius = if (isLiquidGlass) {
+                        com.netvio.ui.theme.EuthopiarLiquidGlassTokens.CrystalBlurRadius
+                    } else {
+                        EuthopiarGlassTokens.AppleFrostBlurRadius
+                    }
+                    tints = if (isLiquidGlass) {
+                        com.netvio.ui.theme.EuthopiarLiquidGlassTokens.crystalHazeTints(
+                            isAmoled = isAmoled,
+                            variant = com.netvio.ui.theme.LiquidGlassVariant.DARK_CRYSTAL
+                        )
+                    } else {
+                        EuthopiarGlassTokens.appleDarkTints(
+                            material = EuthopiarGlassTokens.AppleHazeMaterial.ULTRA_THIN,
+                            isAmoled = isAmoled
+                        )
+                    }
+                    noiseFactor = if (isLiquidGlass) 0f else EuthopiarGlassTokens.NoiseFactor
                     fallbackTint = HazeTint(fallbackScrim)
                 }
             } else {
                 Modifier.background(fallbackScrim)
             }
         )
-        .border(
-            width = 0.5.dp,
-            brush = specularBorder,
-            shape = pillShape
+        .then(
+            if (isLiquidGlass) {
+                Modifier.liquidGlassButtonEdgeOverlay(
+                    shape = pillShape,
+                    isAmoled = isAmoled
+                )
+            } else {
+                Modifier.appleFrostedEdgeIllumination(
+                    shape = pillShape,
+                    isAmoled = isAmoled,
+                    borderWidth = 0.85.dp,
+                    showBodySheen = isUsingHaze,
+                    showInnerTopGlow = isUsingHaze
+                )
+            }
         )
-        .padding(horizontal = 8.dp, vertical = 3.5.dp)
+        .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4)
 
     Box(
         modifier = surfaceModifier,
@@ -495,70 +476,85 @@ fun ReleaseStatusBadge(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.5.dp)
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
         ) {
             if (isCinemas) {
-                // Live cinematic pulse dot with soft breathing aura
                 Box(
-                    modifier = Modifier.size(7.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    // Outer breathing glow aura
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .graphicsLayer {
-                                scaleX = dotScale
-                                scaleY = dotScale
-                                this.alpha = dotAlpha * 0.40f
-                            }
-                            .clip(CircleShape)
-                            .background(Color(0xFFFF453A))
-                    )
-                    // Core solid beacon
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .graphicsLayer {
-                                this.alpha = dotAlpha
-                            }
-                            .clip(CircleShape)
-                            .background(Color(0xFFFF453A))
-                    )
-                }
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(NetvioColors.Error)
+                )
                 Text(
-                    text = "IN CINEMAS",
+                    text = "In Cinemas",
                     style = TextStyle(
                         fontFamily = AppFontFamily,
-                        fontSize = 10.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.03.em,
                         platformStyle = PlatformTextStyle(includeFontPadding = false)
                     ),
                     color = Color.White,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             } else {
-                // UPCOMING: Sleek schedule icon + clear date text
                 Icon(
-                    imageVector = Icons.Filled.Schedule,
+                    imageVector = LucideIcons.Clock,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.90f),
-                    modifier = Modifier.size(10.5.dp)
+                    tint = NetvioColors.TextWhite88,
+                    modifier = Modifier.size(Dimens.iconXS)
                 )
                 Text(
-                    text = if (formattedDate == "SOON") "COMING SOON" else formattedDate,
+                    text = if (formattedDate == "Soon") "Coming Soon" else formattedDate,
                     style = TextStyle(
                         fontFamily = AppFontFamily,
-                        fontSize = 10.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.03.em,
+                        fontFeatureSettings = "tnum",
                         platformStyle = PlatformTextStyle(includeFontPadding = false)
                     ),
                     color = Color.White,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
     }
+}
+
+/**
+ * Formats a concise primary › subserver hierarchy title for source rows and player sheets.
+ */
+fun formatServerHierarchyTitle(
+    primaryServer: String?,
+    subServer: String?,
+    fallbackName: String
+): String {
+    val primary = primaryServer?.trim()?.takeIf { it.isNotBlank() }
+    val sub = subServer?.trim()?.takeIf { it.isNotBlank() && !it.equals(primary, ignoreCase = true) }
+    return when {
+        primary != null && sub != null -> "$primary › $sub"
+        primary != null -> primary
+        else -> fallbackName
+    }
+}
+
+/**
+ * Compact monochrome technical pill for stream metadata (container, codec, HDR, language).
+ */
+@Composable
+fun StreamMetadataPill(
+    text: String,
+    modifier: Modifier = Modifier,
+    emphasized: Boolean = false
+) {
+    FrostedBadge(
+        text = text,
+        textColor = if (emphasized) TextPrimary else TextSecondary,
+        backgroundColor = if (emphasized) NetvioColors.SurfaceSelected else SurfaceHigh,
+        borderColor = if (emphasized) NetvioColors.HairlineBorderActive else NetvioColors.HairlineBorder,
+        modifier = modifier
+    )
 }

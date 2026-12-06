@@ -5,6 +5,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -30,7 +32,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.netvio.core.streams.StreamItem
+import com.netvio.ui.components.StreamMetadataPill
 import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.Motion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -43,6 +48,7 @@ import kotlinx.coroutines.launch
  * - Staggered entrance animation (45ms per row up to 8th row, 320ms FastOutSlowInEasing).
  * - Row press: scale to 0.98 and background to pressedSurface with spring overshoot.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DownloadSourceRow(
     stream: StreamItem,
@@ -66,8 +72,12 @@ fun DownloadSourceRow(
         DownloadTokens.parseStreamSize(stream.size, fallbackEstimate)
     }
 
-    val resolutionText = remember(stream.quality, stream.name, stream.title) {
-        DownloadTokens.extractResolution(stream.quality, stream.name ?: stream.title)
+    val hierarchyTitle = remember(stream.server, stream.subServer, stream.name, stream.sourceName, stream.addonName) {
+        DownloadTokens.formatStreamHierarchyLabel(stream)
+    }
+
+    val metadataPills = remember(stream, showResolution) {
+        DownloadTokens.buildStreamMetadataPills(stream, includeResolution = showResolution)
     }
 
     val sourceLabel = stream.sourceName?.takeIf { it.isNotBlank() } ?: stream.addonName
@@ -90,7 +100,7 @@ fun DownloadSourceRow(
                     targetValue = 1f,
                     animationSpec = tween(
                         durationMillis = DownloadTokens.ENTRANCE_ROW_DURATION_MS,
-                        easing = FastOutSlowInEasing
+                        easing = Motion.EaseOutQuint
                     )
                 )
             }
@@ -99,7 +109,7 @@ fun DownloadSourceRow(
                     targetValue = 0f,
                     animationSpec = tween(
                         durationMillis = DownloadTokens.ENTRANCE_ROW_DURATION_MS,
-                        easing = FastOutSlowInEasing
+                        easing = Motion.EaseOutQuint
                     )
                 )
             }
@@ -157,22 +167,39 @@ fun DownloadSourceRow(
                         color = DownloadTokens.textMuted
                     ),
                     modifier = Modifier
-                        .padding(start = 3.dp)
+                        .padding(start = Dimens.spacing4)
                         .alignByBaseline()
                 )
             }
 
-            if (showResolution && !resolutionText.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(2.dp))
+            if (hierarchyTitle.isNotBlank() && !hierarchyTitle.equals(sourceLabel, ignoreCase = true)) {
+                Spacer(modifier = Modifier.height(Dimens.spacing4))
                 Text(
-                    text = resolutionText,
+                    text = hierarchyTitle,
                     style = TextStyle(
                         fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = 11.sp,
-                        color = DownloadTokens.textMuted
-                    )
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        color = DownloadTokens.textSecondary
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+            }
+
+            if (metadataPills.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(Dimens.spacing4))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing4)
+                ) {
+                    metadataPills.forEachIndexed { pillIdx, pill ->
+                        StreamMetadataPill(
+                            text = pill,
+                            emphasized = pillIdx == 0 && showResolution
+                        )
+                    }
+                }
             }
         }
 

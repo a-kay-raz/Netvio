@@ -11,10 +11,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import com.netvio.ui.theme.Accent
 import com.netvio.ui.theme.Outline
-import com.netvio.ui.theme.ShapeFull
 import com.netvio.ui.theme.SurfaceHigh
 import com.netvio.ui.theme.SurfaceLow
-import com.netvio.ui.theme.TextPrimary
 import com.netvio.ui.theme.TextSecondary
 import com.netvio.ui.theme.TextTertiary
 
@@ -35,7 +33,6 @@ fun AppSwitch(
         onCheckedChange = onCheckedChange,
         enabled = enabled,
         modifier = modifier
-            .tvFocusable(shape = ShapeFull)
             .semantics {
                 role = Role.Switch
             },

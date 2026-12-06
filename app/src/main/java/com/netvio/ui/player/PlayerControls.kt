@@ -8,126 +8,78 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.VolumeDown
-import androidx.compose.material.icons.automirrored.outlined.VolumeMute
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.filled.AspectRatio
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.DownloadDone
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.Forward30
-import androidx.compose.material.icons.filled.Forward5
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.NavigateBefore
-import androidx.compose.material.icons.filled.NavigateNext
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PictureInPictureAlt
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay10
-import androidx.compose.material.icons.filled.Replay30
-import androidx.compose.material.icons.filled.Replay5
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Subtitles
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material.icons.outlined.AspectRatio
-import androidx.compose.material.icons.outlined.Cast
-import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DownloadDone
-import androidx.compose.material.icons.outlined.FastForward
-import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Forward10
+import androidx.compose.material.icons.outlined.Forward30
+import androidx.compose.material.icons.outlined.Forward5
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.LockOpen
-import androidx.compose.material.icons.outlined.NavigateBefore
-import androidx.compose.material.icons.outlined.NavigateNext
-import androidx.compose.material.icons.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PictureInPictureAlt
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Replay10
+import androidx.compose.material.icons.outlined.Replay30
+import androidx.compose.material.icons.outlined.Replay5
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Subtitles
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.VideoLibrary
 import com.netvio.ui.icons.LucideIcons
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -140,48 +92,53 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import coil3.compose.AsyncImage
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.text.TextStyle
 import com.netvio.R
-import com.netvio.ui.components.SecondaryButton
+import com.netvio.ui.components.Dot
 import com.netvio.ui.components.tvFocusable
+import com.netvio.ui.theme.Accent
+import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.AppTypography
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.HairlineWidth
+import com.netvio.ui.theme.ImdbGold
 import com.netvio.ui.theme.LocalReduceMotion
-import com.netvio.ui.theme.pressScale
-import com.netvio.ui.theme.pressable
-import androidx.compose.runtime.DisposableEffect
+import com.netvio.ui.theme.ShapeXS
+import com.netvio.ui.theme.originPopoverReveal
+import com.netvio.ui.theme.tabularNumbers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -292,7 +249,7 @@ fun PlayerTopBar(
     val reduceMotion = LocalReduceMotion.current
     val scrubAlpha by animateFloatAsState(
         targetValue = if (isScrubbing) 0.04f else 1f,
-        animationSpec = tween(150),
+        animationSpec = if (reduceMotion) snap() else tween(150),
         label = "topBarScrubAlpha"
     )
 
@@ -331,15 +288,14 @@ fun PlayerTopBar(
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                .padding(horizontal = 24.dp, vertical = 14.dp)
+                .padding(horizontal = Dimens.spacing24, vertical = Dimens.spacing12)
                 .graphicsLayer { alpha = scrubAlpha },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left: Back button (44 dp circle in Video-Overlay Glass, back arrow outline 22 dp)
+            // Left: Back button (44dp visual glass circle inside 48dp hit target)
             Box(
                 modifier = Modifier
-                    .size(PlayerTokens.SizeHeaderButton)
-                    .videoOverlayGlass(shape = PlayerTokens.RadiusCircle)
+                    .size(Dimens.minTouchTarget)
                     .tvFocusable(shape = PlayerTokens.RadiusCircle)
                     .playerPressable(
                         role = Role.Button,
@@ -348,15 +304,22 @@ fun PlayerTopBar(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = "Back",
-                    tint = Color.White,
-                    modifier = Modifier.size(PlayerTokens.IconBackArrow)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(PlayerTokens.SizeHeaderButton)
+                        .videoOverlayGlass(shape = PlayerTokens.RadiusCircle),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "Back",
+                        tint = Color.White,
+                        modifier = Modifier.size(PlayerTokens.IconBackArrow)
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
 
             // Title block (15 sp medium, 12 sp subtitle)
             Column(
@@ -371,44 +334,46 @@ fun PlayerTopBar(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     if (isLiveStream) {
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(Dimens.spacing8))
                         Box(
                             modifier = Modifier
                                 .clip(PlayerTokens.RadiusPill)
-                                .background(Color(0xFFE50914))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .background(Accent)
+                                .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing2)
                         ) {
                             Text(
                                 text = "LIVE",
                                 color = Color.White,
-                                style = PlayerTokens.TooltipLabel.copy(fontWeight = FontWeight.Bold)
+                                style = AppTypography.badge,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
                 }
 
-                // Subtitle: year / S1 · E4 + server + quality
+                // Subtitle: S1 E4 / episode title / server / quality
                 val metaParts = mutableListOf<String>()
                 if (isTvSeries) {
                     val s = seasonNumber ?: 1
                     val e = episodeNumber ?: 1
-                    metaParts.add("S$s · E$e")
+                    metaParts.add("S$s E$e")
                 }
                 if (!subtitle.isNullOrBlank() && !metaParts.contains(subtitle)) {
                     metaParts.add(subtitle)
                 }
                 selectedServer?.serverName?.let { sName ->
                     if (sName.isNotBlank() && !metaParts.contains(sName)) {
-                        metaParts.add("Via $sName")
+                        metaParts.add(sName)
                     }
                 }
                 selectedServer?.resolutionLabel?.let { res ->
                     if (res.isNotBlank()) metaParts.add(res)
                 }
 
-                val subtitleLine = metaParts.joinToString(" · ")
+                val subtitleLine = metaParts.joinToString(" — ")
                 if (subtitleLine.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing2))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = subtitleLine,
@@ -418,24 +383,26 @@ fun PlayerTopBar(
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         if (isOfflinePlayback) {
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(Dimens.spacing8))
                             Box(
                                 modifier = Modifier
                                     .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing2)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         imageVector = Icons.Outlined.DownloadDone,
                                         contentDescription = "Offline playback",
                                         tint = Color.White,
-                                        modifier = Modifier.size(12.dp)
+                                        modifier = Modifier.size(Dimens.iconXS)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(Dimens.spacing4))
                                     Text(
                                         text = "Offline",
                                         style = PlayerTokens.TooltipLabel,
-                                        color = Color.White
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -444,19 +411,17 @@ fun PlayerTopBar(
                 }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
 
-            // Right: Row of 44 dp circular Video-Overlay Glass buttons (10 dp gaps)
+            // Right: Row of 44dp circular Video-Overlay Glass buttons inside 48dp hit targets
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
             ) {
-                // Picture-in-Picture button
                 if (isPipSupported && onEnterPip != null) {
                     Box(
                         modifier = Modifier
-                            .size(PlayerTokens.SizeHeaderButton)
-                            .videoOverlayGlass(shape = PlayerTokens.RadiusCircle)
+                            .size(Dimens.minTouchTarget)
                             .tvFocusable(shape = PlayerTokens.RadiusCircle)
                             .playerPressable(
                                 role = Role.Button,
@@ -465,20 +430,25 @@ fun PlayerTopBar(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_player_pip),
-                            contentDescription = "Picture in Picture",
-                            tint = Color.White,
-                            modifier = Modifier.size(PlayerTokens.IconHeader)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(PlayerTokens.SizeHeaderButton)
+                                .videoOverlayGlass(shape = PlayerTokens.RadiusCircle),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_player_pip),
+                                contentDescription = "Picture in Picture",
+                                tint = Color.White,
+                                modifier = Modifier.size(PlayerTokens.IconHeader)
+                            )
+                        }
                     }
                 }
 
-                // Cast button
                 Box(
                     modifier = Modifier
-                        .size(PlayerTokens.SizeHeaderButton)
-                        .videoOverlayGlass(shape = PlayerTokens.RadiusCircle)
+                        .size(Dimens.minTouchTarget)
                         .tvFocusable(shape = PlayerTokens.RadiusCircle)
                         .playerPressable(
                             role = Role.Button,
@@ -487,20 +457,25 @@ fun PlayerTopBar(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_player_cast),
-                        contentDescription = "Cast and External Playback",
-                        tint = Color.White,
-                        modifier = Modifier.size(PlayerTokens.IconHeader)
-                    )
-                }
-
-                // Screen Lock button
-                if (onToggleLock != null) {
                     Box(
                         modifier = Modifier
                             .size(PlayerTokens.SizeHeaderButton)
-                            .videoOverlayGlass(shape = PlayerTokens.RadiusCircle)
+                            .videoOverlayGlass(shape = PlayerTokens.RadiusCircle),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_player_cast),
+                            contentDescription = "Cast and External Playback",
+                            tint = Color.White,
+                            modifier = Modifier.size(PlayerTokens.IconHeader)
+                        )
+                    }
+                }
+
+                if (onToggleLock != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(Dimens.minTouchTarget)
                             .tvFocusable(shape = PlayerTokens.RadiusCircle)
                             .playerPressable(
                                 role = Role.Button,
@@ -509,14 +484,21 @@ fun PlayerTopBar(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            painter = painterResource(
-                                id = if (isScreenLocked) R.drawable.ic_player_unlock else R.drawable.ic_player_lock
-                            ),
-                            contentDescription = if (isScreenLocked) "Unlock Player" else "Lock Player",
-                            tint = Color.White,
-                            modifier = Modifier.size(PlayerTokens.IconHeader)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(PlayerTokens.SizeHeaderButton)
+                                .videoOverlayGlass(shape = PlayerTokens.RadiusCircle),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    id = if (isScreenLocked) R.drawable.ic_player_unlock else R.drawable.ic_player_lock
+                                ),
+                                contentDescription = if (isScreenLocked) "Unlock Player" else "Lock Player",
+                                tint = Color.White,
+                                modifier = Modifier.size(PlayerTokens.IconHeader)
+                            )
+                        }
                     }
                 }
             }
@@ -538,8 +520,8 @@ fun PlayerFormatBadges(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeInMs else 300)),
-        exit = fadeOut(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeOutMs else 300)),
+        enter = fadeIn(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeInMs else PlayerTokens.ControlsShowDuration)),
+        exit = fadeOut(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeOutMs else PlayerTokens.ControlsHideDuration)),
         modifier = modifier
     ) {
         val badges = remember(formatInfo) {
@@ -554,23 +536,25 @@ fun PlayerFormatBadges(
             Row(
                 modifier = Modifier
                     .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                    .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing4),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
             ) {
                 badges.forEachIndexed { index, badge ->
                     if (index > 0) {
                         Box(
                             modifier = Modifier
-                                .height(12.dp)
-                                .width(1.dp)
-                                .background(Color.White.copy(alpha = 0.20f))
+                                .height(Dimens.spacing12)
+                                .width(HairlineWidth)
+                                .background(NetvioColors.HairlineBorder)
                         )
                     }
                     Text(
                         text = badge,
                         style = PlayerTokens.PillText,
-                        color = Color.White
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -620,7 +604,7 @@ fun PlayerCenterCluster(
 
     val scrubAlpha by animateFloatAsState(
         targetValue = if (isScrubbing) 0.04f else 1f,
-        animationSpec = tween(150),
+        animationSpec = if (reduceMotion) snap() else tween(150),
         label = "centerScrubAlpha"
     )
 
@@ -810,16 +794,19 @@ private fun SeekIntervalButton(
     val reduceMotion = LocalReduceMotion.current
 
     val icon = when (intervalSeconds) {
-        5 -> if (isForward) Icons.Filled.Forward5 else Icons.Filled.Replay5
-        30 -> if (isForward) Icons.Filled.Forward30 else Icons.Filled.Replay30
+        5 -> if (isForward) Icons.Outlined.Forward5 else Icons.Outlined.Replay5
+        30 -> if (isForward) Icons.Outlined.Forward30 else Icons.Outlined.Replay30
         else -> if (isForward) Icons.Outlined.Forward10 else Icons.Outlined.Replay10
     }
 
     val alpha by animateFloatAsState(
         targetValue = if (dimmed) 0.40f else 1f,
-        animationSpec = tween(PlayerTokens.BufferingFadeMs),
+        animationSpec = if (reduceMotion) snap() else tween(PlayerTokens.BufferingFadeMs),
         label = "seekDimmedAlpha"
     )
+
+    val labelText = if (isForward) "Forward $intervalSeconds seconds" else "Rewind $intervalSeconds seconds"
+    val shortLabel = if (isForward) "Forward ${intervalSeconds}s" else "Rewind ${intervalSeconds}s"
 
     Box(
         modifier = Modifier
@@ -830,13 +817,13 @@ private fun SeekIntervalButton(
             .playerPressable(
                 enabled = !dimmed,
                 role = Role.Button,
-                onClickLabel = if (isForward) "Forward 10 seconds" else "Rewind 10 seconds",
+                onClickLabel = labelText,
                 onClick = {
                     if (!reduceMotion) {
                         scope.launch {
                             val targetDeg = if (isForward) PlayerTokens.SeekRotateDegrees else -PlayerTokens.SeekRotateDegrees
-                            rotation.animateTo(targetDeg, tween(100, easing = LinearEasing))
-                            rotation.animateTo(0f, tween(100, easing = LinearEasing))
+                            rotation.animateTo(targetDeg, tween(100, easing = PlayerTokens.EaseOut))
+                            rotation.animateTo(0f, tween(100, easing = PlayerTokens.EaseIn))
                         }
                     }
                     onClick()
@@ -846,11 +833,11 @@ private fun SeekIntervalButton(
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = if (isForward) "Forward 10s" else "Rewind 10s",
+            contentDescription = shortLabel,
             tint = Color.White,
             modifier = Modifier
                 .size(PlayerTokens.IconSeekButton)
-                .rotate(rotation.value)
+                .graphicsLayer { rotationZ = rotation.value }
         )
     }
 }
@@ -862,16 +849,22 @@ private fun SeekIntervalButton(
 fun BufferingSpinnerArc(
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "bufferingSpinner")
-    val angle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(PlayerTokens.BufferingCycleMs, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "spinnerAngle"
-    )
+    val reduceMotion = LocalReduceMotion.current
+    val angle = if (reduceMotion) {
+        0f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "bufferingSpinner")
+        val anim by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(PlayerTokens.BufferingCycleMs, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "spinnerAngle"
+        )
+        anim
+    }
 
     Canvas(modifier = modifier.size(36.dp)) {
         drawArc(
@@ -898,26 +891,33 @@ fun BufferingSpinner(
     p2pDownloadSpeed: Long = 0L,
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = LocalReduceMotion.current
+
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
-                .size(56.dp)
+                .size(Dimens.spacing56)
                 .videoOverlayGlass(shape = PlayerTokens.RadiusCircle),
             contentAlignment = Alignment.Center
         ) {
-            val infiniteTransition = rememberInfiniteTransition(label = "glassSpinner")
-            val angle by infiniteTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(PlayerTokens.BufferingCycleMs, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "glassSpinnerAngle"
-            )
+            val angle = if (reduceMotion) {
+                0f
+            } else {
+                val infiniteTransition = rememberInfiniteTransition(label = "glassSpinner")
+                val anim by infiniteTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(PlayerTokens.BufferingCycleMs, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "glassSpinnerAngle"
+                )
+                anim
+            }
 
             Canvas(modifier = Modifier.size(36.dp)) {
                 drawArc(
@@ -931,7 +931,7 @@ fun BufferingSpinner(
         }
 
         if (isP2p) {
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing12))
             P2pSwarmTelemetryBadge(
                 phaseLabel = p2pPhaseLabel,
                 peers = p2pPeers,
@@ -952,31 +952,34 @@ fun P2pSwarmTelemetryBadge(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xCC0B0B0F))
-            .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .widthIn(max = 320.dp)
+            .videoOverlayGlass(shape = PlayerTokens.RadiusSmall)
+            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing8),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(Dimens.spacing4)
         ) {
-            val phase = phaseLabel ?: "Searching DHT & trackers for peers..."
+            val phase = phaseLabel ?: "Searching DHT and trackers for peers"
             Text(
                 text = phase,
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center
+                style = PlayerTokens.RowMeta.copy(
+                    color = Color.White,
+                    fontWeight = FontWeight.Medium
+                ),
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             val speedStr = com.netvio.core.p2p.formatP2pSpeed(downloadSpeed)
             Text(
-                text = "$peers Peers · $seeds Seeds · ↓ $speedStr",
-                color = Color.White.copy(alpha = 0.65f),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Normal,
-                textAlign = TextAlign.Center
+                text = "$peers peers, $seeds seeds ($speedStr)",
+                style = PlayerTokens.RowMeta.copy(fontSize = 11.sp).tabularNumbers(),
+                color = NetvioColors.TextWhite72,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -1039,7 +1042,7 @@ fun PlayerScrubber(
 
     val reduceMotion = LocalReduceMotion.current
     val trackHeight by animateDpAsState(
-        targetValue = if (isDragging) 5.dp else 3.dp,
+        targetValue = if (isDragging) 6.dp else 4.dp,
         animationSpec = if (reduceMotion) snap() else spring(
             dampingRatio = 0.72f,
             stiffness = Spring.StiffnessMedium
@@ -1047,7 +1050,7 @@ fun PlayerScrubber(
         label = "timelineTrackHeight"
     )
     val knobSize by animateDpAsState(
-        targetValue = if (isDragging) 18.dp else 12.dp,
+        targetValue = if (isDragging) Dimens.spacing16 else Dimens.spacing12,
         animationSpec = if (reduceMotion) snap() else spring(
             dampingRatio = 0.68f,
             stiffness = Spring.StiffnessMedium
@@ -1067,11 +1070,19 @@ fun PlayerScrubber(
         // Dynamic Floating Seek Bubble: tracks thumb position horizontally
         AnimatedVisibility(
             visible = isDragging && componentWidthPx > 0f,
-            enter = fadeIn(tween(PlayerTokens.ScrubBadgeEnterMs)) + scaleIn(
-                initialScale = 0.85f,
-                animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMedium)
-            ),
-            exit = fadeOut(tween(PlayerTokens.ScrubBadgeExitMs)) + scaleOut(targetScale = 0.85f),
+            enter = if (reduceMotion) {
+                fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
+            } else {
+                fadeIn(tween(PlayerTokens.ScrubBadgeEnterMs)) + scaleIn(
+                    initialScale = 0.85f,
+                    animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMedium)
+                )
+            },
+            exit = if (reduceMotion) {
+                fadeOut(tween(PlayerTokens.ReduceMotionFadeOutMs))
+            } else {
+                fadeOut(tween(PlayerTokens.ScrubBadgeExitMs)) + scaleOut(targetScale = 0.85f)
+            },
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .graphicsLayer {
@@ -1080,7 +1091,7 @@ fun PlayerScrubber(
                     val minX = 0f
                     val maxX = (componentWidthPx - (if (bubbleWidthPx > 0f) bubbleWidthPx else 100.dp.toPx())).coerceAtLeast(minX)
                     translationX = (thumbXPx - halfWidth).coerceIn(minX, maxX)
-                    translationY = (-58).dp.toPx()
+                    translationY = (-56).dp.toPx()
                 }
         ) {
             val deltaMs = displayPositionMs - currentPositionMs
@@ -1092,7 +1103,7 @@ fun PlayerScrubber(
                 modifier = Modifier
                     .onSizeChanged { bubbleWidthPx = it.width.toFloat() }
                     .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing8)
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
@@ -1229,7 +1240,7 @@ fun PlayerActionDock(
     // Chevron rotation 180 degrees via fluid rotational spring
     val chevronRotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.80f, stiffness = 420f),
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.80f, stiffness = 420f),
         label = "dockChevronRotate"
     )
 
@@ -1244,14 +1255,13 @@ fun PlayerActionDock(
             .height(PlayerTokens.TouchTargetMin),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Horizontally scrollable icons area with closer spacing (2 dp gap)
         Row(
             modifier = Modifier
                 .weight(1f)
                 .clipToBounds()
                 .horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing2)
         ) {
             // 1. Audio Button
             DockBareIcon(
@@ -1325,38 +1335,36 @@ fun PlayerActionDock(
                 }
             )
 
-            // Expanded items with ease-in-ease-out animation
+            // Expanded items with crisp asymmetric animation
             AnimatedVisibility(
                 visible = isExpanded,
                 enter = if (reduceMotion) {
                     fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
                 } else {
                     expandHorizontally(
-                        animationSpec = tween(280, easing = FastOutSlowInEasing)
-                    ) + fadeIn(tween(240, easing = FastOutSlowInEasing))
+                        animationSpec = tween(PlayerTokens.DockExpandDurationMs, easing = PlayerTokens.EaseOut)
+                    ) + fadeIn(tween(PlayerTokens.DockExpandDurationMs, easing = PlayerTokens.EaseOut))
                 },
                 exit = if (reduceMotion) {
                     fadeOut(tween(PlayerTokens.ReduceMotionFadeOutMs))
                 } else {
                     shrinkHorizontally(
-                        animationSpec = tween(220, easing = FastOutSlowInEasing)
-                    ) + fadeOut(tween(180, easing = FastOutSlowInEasing))
+                        animationSpec = tween(PlayerTokens.DockCollapseDurationMs, easing = PlayerTokens.EaseIn)
+                    ) + fadeOut(tween(PlayerTokens.DockCollapseDurationMs, easing = PlayerTokens.EaseIn))
                 }
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing2)
                 ) {
-                    // Hairline divider: 1 dp by 20 dp, white 14%, 4 dp margin
                     Box(
                         modifier = Modifier
-                            .padding(horizontal = 4.dp)
-                            .width(1.dp)
-                            .height(20.dp)
-                            .background(Color.White.copy(alpha = 0.14f))
+                            .padding(horizontal = Dimens.spacing4)
+                            .width(HairlineWidth)
+                            .height(Dimens.spacing20)
+                            .background(NetvioColors.HairlineBorder)
                     )
 
-                    // Picture-in-Picture
                     if (onOpenPip != null) {
                         DockBareIcon(
                             iconRes = R.drawable.ic_player_pip,
@@ -1366,7 +1374,6 @@ fun PlayerActionDock(
                         )
                     }
 
-                    // Open in External Player
                     if (onOpenExternalPlayer != null) {
                         DockBareIcon(
                             iconRes = R.drawable.ic_player_external,
@@ -1376,7 +1383,6 @@ fun PlayerActionDock(
                         )
                     }
 
-                    // Cast
                     if (onOpenCast != null) {
                         DockBareIcon(
                             iconRes = R.drawable.ic_player_cast,
@@ -1386,7 +1392,6 @@ fun PlayerActionDock(
                         )
                     }
 
-                    // Info (if available)
                     if (onOpenInfo != null) {
                         DockBareIcon(
                             icon = Icons.Outlined.Info,
@@ -1398,7 +1403,7 @@ fun PlayerActionDock(
                 }
             }
 
-            // Expander Chevron inside 32 dp Video-Overlay Glass circle in 44 dp touch target
+            // Expander Chevron inside 32 dp Video-Overlay Glass circle in 48 dp touch target
             Box(
                 modifier = Modifier
                     .size(PlayerTokens.TouchTargetMin)
@@ -1420,19 +1425,19 @@ fun PlayerActionDock(
                         contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier
-                            .size(18.dp)
-                            .rotate(chevronRotation)
+                            .size(Dimens.iconM)
+                            .graphicsLayer { rotationZ = chevronRotation }
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(Dimens.spacing8))
 
-        // Pinned Timecode at right end of the dock row (13 sp regular tabular, white 80%)
+        // Pinned Timecode at right end of the dock row (13 sp regular tabular, 48dp touch height)
         Box(
             modifier = Modifier
-                .widthIn(min = 110.dp)
+                .heightIn(min = Dimens.minTouchTarget)
                 .playerPressable(
                     role = Role.Button,
                     onClickLabel = "Toggle elapsed / remaining time",
@@ -1467,9 +1472,9 @@ fun PlayerActionDock(
 }
 
 /**
- * Bare Outline Dock Icon (40 dp touch target, 22 dp outline icon, NO box container, NO visible text label).
- * Shows a 4 dp white dot underneath for active states.
- * Long press shows a tiny 11 sp Video-Overlay Glass tooltip pill for 1.5s.
+ * Bare Outline Dock Icon (48dp touch target, 22dp outline icon).
+ * Shows a 4dp white dot underneath for active states.
+ * Long press shows an unclipped Popup tooltip pill for 1.5s.
  */
 @Composable
 private fun DockBareIcon(
@@ -1481,10 +1486,11 @@ private fun DockBareIcon(
 ) {
     var showTooltip by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
 
     Box(
         modifier = Modifier
-            .size(width = 40.dp, height = PlayerTokens.TouchTargetMin)
+            .size(Dimens.minTouchTarget)
             .semantics {
                 this.contentDescription = contentDescription
             }
@@ -1522,9 +1528,8 @@ private fun DockBareIcon(
                 )
             }
 
-            // 4 dp white dot for active state (directly underneath icon)
             if (hasDot) {
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing2))
                 Box(
                     modifier = Modifier
                         .size(PlayerTokens.SizeActiveDot)
@@ -1534,18 +1539,25 @@ private fun DockBareIcon(
             }
         }
 
-        // Tooltip pill on long press
         if (showTooltip) {
-            Box(
-                modifier = Modifier
-                    .offset(y = (-32).dp)
-                    .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            Popup(
+                alignment = Alignment.TopCenter,
+                offset = IntOffset(0, with(density) { (-40).dp.roundToPx() }),
+                onDismissRequest = { showTooltip = false },
+                properties = PopupProperties(focusable = false)
             ) {
-                Text(
-                    text = contentDescription,
-                    style = PlayerTokens.TooltipLabel
-                )
+                Box(
+                    modifier = Modifier
+                        .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
+                        .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4)
+                ) {
+                    Text(
+                        text = contentDescription,
+                        style = PlayerTokens.TooltipLabel,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
     }
@@ -1603,12 +1615,11 @@ fun PlayerBottomControls(
     onLockScreen: (() -> Unit)? = null,
     onOpenSettings: () -> Unit,
     onNextEpisode: () -> Unit,
+    subtitlesActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
     val reduceMotion = LocalReduceMotion.current
-    val configuration = LocalConfiguration.current
-    val isPortrait = configuration.screenHeightDp > configuration.screenWidthDp
 
     var isSpeedExpanded by remember { mutableStateOf(false) }
     var isAspectExpanded by remember { mutableStateOf(false) }
@@ -1648,19 +1659,19 @@ fun PlayerBottomControls(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                .padding(horizontal = 24.dp, vertical = 8.dp)
+                .padding(horizontal = Dimens.spacing24, vertical = Dimens.spacing8)
         ) {
             val bottomScrubAlpha by animateFloatAsState(
                 targetValue = if (isScrubbing) 0.04f else 1f,
-                animationSpec = tween(150),
+                animationSpec = if (reduceMotion) snap() else tween(150),
                 label = "bottomMetadataScrubAlpha"
             )
 
-            // Top Row above Timeline: Content Custom Logo + Rating/Genre on LEFT, Quality/Aspect/Speed on RIGHT
+            // Top Row above Timeline: Content Logo/Title on LEFT, Quality/Aspect/Speed on RIGHT
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                    .padding(horizontal = Dimens.spacing4, vertical = Dimens.spacing4),
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -1668,22 +1679,21 @@ fun PlayerBottomControls(
                 Box(
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .padding(end = 12.dp)
+                        .padding(end = Dimens.spacing12)
                         .graphicsLayer { alpha = bottomScrubAlpha },
                     contentAlignment = Alignment.BottomStart
                 ) {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.spacing4),
                         horizontalAlignment = Alignment.Start
                     ) {
-                        // Title Logo or Typography Fallback (+50% boost)
                         if (!logoUrl.isNullOrBlank()) {
                             AsyncImage(
                                 model = logoUrl,
                                 contentDescription = mediaTitle,
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
-                                    .heightIn(min = 24.dp, max = 52.dp)
+                                    .heightIn(min = Dimens.spacing24, max = 52.dp)
                                     .widthIn(max = 240.dp),
                                 alignment = Alignment.BottomStart
                             )
@@ -1700,7 +1710,6 @@ fun PlayerBottomControls(
                             )
                         }
 
-                        // Metadata subline: [ContentRating] • ★ Rating • Genres (+50% boost)
                         val hasRating = !rating.isNullOrBlank()
                         val hasContentRating = !contentRating.isNullOrBlank()
                         val topGenres = genres.filter { it.isNotBlank() }.take(2)
@@ -1709,73 +1718,72 @@ fun PlayerBottomControls(
                         if (hasContentRating || hasRating || hasGenres) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                             ) {
-                                // Content Rating Badge (e.g. "PG-13", "TV-MA")
                                 if (hasContentRating) {
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .border(0.5.dp, Color.White.copy(alpha = 0.40f), RoundedCornerShape(4.dp))
-                                            .background(Color.White.copy(alpha = 0.12f))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            .clip(ShapeXS)
+                                            .border(HairlineWidth, Color.White.copy(alpha = 0.40f), ShapeXS)
+                                            .background(NetvioColors.SurfacePressed)
+                                            .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing2)
                                     ) {
                                         Text(
                                             text = contentRating!!,
                                             style = TextStyle(
-                                                fontSize = 13.sp,
+                                                fontFamily = AppFontFamily,
+                                                fontSize = 12.sp,
                                                 fontWeight = FontWeight.Medium,
-                                                color = Color.White
-                                            )
+                                                fontFeatureSettings = "tnum",
+                                                color = Color.White,
+                                                shadow = PlayerTokens.VideoTextShadow
+                                            ),
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
 
-                                // Community Rating (e.g. ★ 8.4)
                                 if (hasRating) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                                     ) {
-                                        Text(
-                                            text = "★",
-                                            style = TextStyle(
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color(0xFFF5C518)
-                                            )
+                                        Icon(
+                                            imageVector = Icons.Filled.Star,
+                                            contentDescription = null,
+                                            tint = ImdbGold,
+                                            modifier = Modifier.size(Dimens.iconS)
                                         )
                                         Text(
                                             text = rating!!,
                                             style = TextStyle(
-                                                fontSize = 14.sp,
+                                                fontFamily = AppFontFamily,
+                                                fontSize = 13.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 fontFeatureSettings = "tnum",
-                                                color = Color.White.copy(alpha = 0.90f)
-                                            )
+                                                color = NetvioColors.TextWhite96,
+                                                shadow = PlayerTokens.VideoTextShadow
+                                            ),
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
 
-                                // Mid-dot separator
                                 if ((hasContentRating || hasRating) && hasGenres) {
-                                    Text(
-                                        text = "•",
-                                        style = TextStyle(
-                                            fontSize = 12.sp,
-                                            color = Color.White.copy(alpha = 0.45f)
-                                        )
-                                    )
+                                    Dot()
                                 }
 
-                                // Top Genres (e.g. "Action • Sci-Fi")
                                 if (hasGenres) {
                                     Text(
-                                        text = topGenres.joinToString(" • "),
+                                        text = topGenres.joinToString(", "),
                                         style = TextStyle(
-                                            fontSize = 14.sp,
+                                            fontFamily = AppFontFamily,
+                                            fontSize = 13.sp,
                                             fontWeight = FontWeight.Normal,
-                                            color = Color.White.copy(alpha = 0.75f)
+                                            color = NetvioColors.TextWhite82,
+                                            shadow = PlayerTokens.VideoTextShadow
                                         ),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -1786,241 +1794,286 @@ fun PlayerBottomControls(
                     }
                 }
 
-                // RIGHT: Quick Accordion row (Quality, Aspect Ratio & Speed)
+                // RIGHT: Quick Accordion row (Quality, Aspect Ratio & Speed) with 48dp touch wrappers
                 Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
-                // Quick Video Quality Pill
-                if (onOpenQuality != null) {
-                    val (qIcon, qBadge) = resolveQualityIconAndLabel(selectedQuality)
-                    Box(
-                        modifier = Modifier
-                            .height(32.dp)
-                            .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                            .animateContentSize(tween(durationMillis = 200, easing = PlayerTokens.EaseOut))
-                            .playerPressable(
-                                role = Role.Button,
-                                onClickLabel = "Video Quality: $qBadge",
-                                onClick = onOpenQuality
-                            )
-                            .padding(horizontal = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                painter = painterResource(id = qIcon),
-                                contentDescription = "Video Quality",
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = qBadge,
-                                color = Color.White,
-                                style = PlayerTokens.PillText
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-
-                // Quick Aspect Ratio Expandable Accordion
-                val aspectLabel = when (aspectRatioMode) {
-                    AspectRatioMode.FIT -> "Fit"
-                    AspectRatioMode.ZOOM -> "Fill"
-                    AspectRatioMode.FIXED_16_9 -> "16:9"
-                    AspectRatioMode.STRETCH -> "Stretch"
-                }
-                Box(
-                    modifier = Modifier
-                        .height(32.dp)
-                        .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                        .animateContentSize(tween(durationMillis = 200, easing = PlayerTokens.EaseOut)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isAspectExpanded) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    if (onOpenQuality != null) {
+                        val (qIcon, qBadge) = resolveQualityIconAndLabel(selectedQuality)
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = Dimens.minTouchTarget)
+                                .playerPressable(
+                                    role = Role.Button,
+                                    onClickLabel = "Video Quality: $qBadge",
+                                    onClick = onOpenQuality
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .playerPressable(role = Role.Button, onClickLabel = "Collapse Aspect Ratio") {
-                                        isAspectExpanded = false
-                                    },
+                                    .height(Dimens.spacing32)
+                                    .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
+                                    .then(
+                                        if (reduceMotion) Modifier
+                                        else Modifier.animateContentSize(tween(durationMillis = 200, easing = PlayerTokens.EaseOut))
+                                    )
+                                    .padding(horizontal = Dimens.spacing12),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = LucideIcons.AspectRatio,
-                                    contentDescription = "Aspect Ratio",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                            val modes = listOf(
-                                AspectRatioMode.FIT to "Fit",
-                                AspectRatioMode.ZOOM to "Fill",
-                                AspectRatioMode.FIXED_16_9 to "16:9",
-                                AspectRatioMode.STRETCH to "Stretch"
-                            )
-                            modes.forEach { (mode, label) ->
-                                val isSelected = aspectRatioMode == mode
-                                Box(
-                                    modifier = Modifier
-                                        .height(26.dp)
-                                        .clip(PlayerTokens.RadiusPill)
-                                        .background(if (isSelected) Color.White else Color.Transparent)
-                                        .playerPressable(
-                                            isWhiteElement = isSelected,
-                                            role = Role.Button,
-                                            onClickLabel = label
-                                        ) {
-                                            onSelectAspectRatio?.invoke(mode) ?: onCycleAspectRatio?.invoke()
-                                            isAspectExpanded = false
-                                        }
-                                        .padding(horizontal = 10.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        painter = painterResource(id = qIcon),
+                                        contentDescription = "Video Quality",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(Dimens.iconS)
+                                    )
+                                    Spacer(modifier = Modifier.width(Dimens.spacing8))
                                     Text(
-                                        text = label,
-                                        color = if (isSelected) PlayerTokens.LabelDark else Color.White.copy(alpha = 0.8f),
-                                        style = PlayerTokens.PillText.copy(
-                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                        )
+                                        text = qBadge,
+                                        color = Color.White,
+                                        style = PlayerTokens.PillText,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
                         }
-                    } else {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .playerPressable(
+                    }
+
+                    // Quick Aspect Ratio Expandable Accordion
+                    val aspectLabel = when (aspectRatioMode) {
+                        AspectRatioMode.FIT -> "Fit"
+                        AspectRatioMode.ZOOM -> "Fill"
+                        AspectRatioMode.FIXED_16_9 -> "16:9"
+                        AspectRatioMode.STRETCH -> "Stretch"
+                    }
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = Dimens.minTouchTarget)
+                            .then(
+                                if (isAspectExpanded) Modifier
+                                else Modifier.playerPressable(
                                     role = Role.Button,
                                     onClickLabel = "Aspect Ratio: $aspectLabel",
                                     onClick = {
                                         if (onSelectAspectRatio != null) {
+                                            isSpeedExpanded = false
                                             isAspectExpanded = true
                                         } else {
                                             onCycleAspectRatio?.invoke()
                                         }
                                     }
                                 )
-                                .padding(horizontal = 10.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .height(Dimens.spacing32)
+                                .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
+                                .then(
+                                    if (reduceMotion) Modifier
+                                    else Modifier.animateContentSize(tween(durationMillis = 200, easing = PlayerTokens.EaseOut))
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_player_aspect),
-                                contentDescription = "Aspect Ratio",
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = aspectLabel,
-                                color = Color.White,
-                                style = PlayerTokens.PillText
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-
-                // Quick Speed Expandable Accordion
-                val speedLabel = if (playbackSpeed == 1.0f) "Speed" else "${playbackSpeed}x"
-                Box(
-                    modifier = Modifier
-                        .height(32.dp)
-                        .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                        .animateContentSize(tween(durationMillis = 200, easing = PlayerTokens.EaseOut)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isSpeedExpanded) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .playerPressable(role = Role.Button, onClickLabel = "Collapse Speed") {
-                                        isSpeedExpanded = false
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_player_speed),
-                                    contentDescription = "Speed",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                            val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-                            speeds.forEach { spd ->
-                                val isSelected = playbackSpeed == spd
-                                val label = if (spd == 1.0f) "1x" else "${spd}x"
-                                Box(
-                                    modifier = Modifier
-                                        .height(26.dp)
-                                        .clip(PlayerTokens.RadiusPill)
-                                        .background(if (isSelected) Color.White.copy(alpha = 0.20f) else Color.Transparent)
-                                        .playerPressable(role = Role.Button, onClickLabel = label) {
-                                            onSelectSpeed?.invoke(spd) ?: onOpenSpeed()
-                                            isSpeedExpanded = false
-                                        }
-                                        .padding(horizontal = 8.dp),
-                                    contentAlignment = Alignment.Center
+                            if (isAspectExpanded) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = Dimens.spacing4),
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                                 ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(Dimens.spacing24)
+                                            .clip(CircleShape)
+                                            .playerPressable(role = Role.Button, onClickLabel = "Collapse Aspect Ratio") {
+                                                isAspectExpanded = false
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = LucideIcons.AspectRatio,
+                                            contentDescription = "Aspect Ratio",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(Dimens.iconS)
+                                        )
+                                    }
+                                    val modes = listOf(
+                                        AspectRatioMode.FIT to "Fit",
+                                        AspectRatioMode.ZOOM to "Fill",
+                                        AspectRatioMode.FIXED_16_9 to "16:9",
+                                        AspectRatioMode.STRETCH to "Stretch"
+                                    )
+                                    modes.forEach { (mode, label) ->
+                                        val isSelected = aspectRatioMode == mode
+                                        Box(
+                                            modifier = Modifier
+                                                .height(Dimens.spacing24)
+                                                .clip(PlayerTokens.RadiusPill)
+                                                .background(if (isSelected) Color.White else Color.Transparent)
+                                                .playerPressable(
+                                                    isWhiteElement = isSelected,
+                                                    role = Role.Button,
+                                                    onClickLabel = label
+                                                ) {
+                                                    onSelectAspectRatio?.invoke(mode) ?: onCycleAspectRatio?.invoke()
+                                                    isAspectExpanded = false
+                                                }
+                                                .padding(horizontal = Dimens.spacing8),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                color = if (isSelected) PlayerTokens.LabelDark else NetvioColors.TextWhite82,
+                                                style = PlayerTokens.PillText.copy(
+                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                                ),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = Dimens.spacing12)
+                                ) {
+                                    Icon(
+                                        imageVector = LucideIcons.AspectRatio,
+                                        contentDescription = "Aspect Ratio",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(Dimens.iconS)
+                                    )
+                                    Spacer(modifier = Modifier.width(Dimens.spacing8))
                                     Text(
-                                        text = label,
+                                        text = aspectLabel,
                                         color = Color.White,
-                                        style = PlayerTokens.PillText
+                                        style = PlayerTokens.PillText,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
                         }
-                    } else {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .playerPressable(
+                    }
+
+                    // Quick Speed Expandable Accordion
+                    val speedLabel = if (playbackSpeed == 1.0f) "Speed" else "${playbackSpeed}x"
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = Dimens.minTouchTarget)
+                            .then(
+                                if (isSpeedExpanded) Modifier
+                                else Modifier.playerPressable(
                                     role = Role.Button,
                                     onClickLabel = "Speed",
                                     onClick = {
                                         if (onSelectSpeed != null) {
+                                            isAspectExpanded = false
                                             isSpeedExpanded = true
                                         } else {
                                             onOpenSpeed()
                                         }
                                     }
                                 )
-                                .padding(horizontal = 10.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .height(Dimens.spacing32)
+                                .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
+                                .then(
+                                    if (reduceMotion) Modifier
+                                    else Modifier.animateContentSize(tween(durationMillis = 200, easing = PlayerTokens.EaseOut))
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_player_speed),
-                                contentDescription = "Speed",
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = speedLabel,
-                                color = Color.White,
-                                style = PlayerTokens.PillText
-                            )
+                            if (isSpeedExpanded) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = Dimens.spacing4),
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(Dimens.spacing24)
+                                            .clip(CircleShape)
+                                            .playerPressable(role = Role.Button, onClickLabel = "Collapse Speed") {
+                                                isSpeedExpanded = false
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = LucideIcons.Speed,
+                                            contentDescription = "Speed",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(Dimens.iconS)
+                                        )
+                                    }
+                                    val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+                                    speeds.forEach { spd ->
+                                        val isSelected = playbackSpeed == spd
+                                        val label = if (spd == 1.0f) "1x" else "${spd}x"
+                                        Box(
+                                            modifier = Modifier
+                                                .height(Dimens.spacing24)
+                                                .clip(PlayerTokens.RadiusPill)
+                                                .background(if (isSelected) Color.White else Color.Transparent)
+                                                .playerPressable(
+                                                    isWhiteElement = isSelected,
+                                                    role = Role.Button,
+                                                    onClickLabel = label
+                                                ) {
+                                                    onSelectSpeed?.invoke(spd) ?: onOpenSpeed()
+                                                    isSpeedExpanded = false
+                                                }
+                                                .padding(horizontal = Dimens.spacing8),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                color = if (isSelected) PlayerTokens.LabelDark else NetvioColors.TextWhite82,
+                                                style = PlayerTokens.PillText,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = Dimens.spacing12)
+                                ) {
+                                    Icon(
+                                        imageVector = LucideIcons.Speed,
+                                        contentDescription = "Speed",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(Dimens.iconS)
+                                    )
+                                    Spacer(modifier = Modifier.width(Dimens.spacing4))
+                                    Text(
+                                        text = speedLabel,
+                                        color = Color.White,
+                                        style = PlayerTokens.PillText,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
-            }
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing4))
 
-            // Timeline / Live Indicator (Section 3.4)
+            // Timeline / Live Indicator
             if (isLiveStream) {
                 Box(
                     modifier = Modifier
@@ -2031,23 +2084,24 @@ fun PlayerBottomControls(
                     Box(
                         modifier = Modifier
                             .clip(PlayerTokens.RadiusPill)
-                            .background(Color(0xFFE50914).copy(alpha = 0.20f))
-                            .border(1.dp, Color(0xFFE50914).copy(alpha = 0.60f), PlayerTokens.RadiusPill)
-                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                            .background(Accent.copy(alpha = 0.20f))
+                            .border(Dimens.StrokeWidth, Accent.copy(alpha = 0.60f), PlayerTokens.RadiusPill)
+                            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing4)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(8.dp)
+                                    .size(Dimens.spacing8)
                                     .clip(CircleShape)
-                                    .background(Color(0xFFE50914))
+                                    .background(Accent)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(Dimens.spacing8))
                             Text(
                                 text = "LIVE",
                                 color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                style = PlayerTokens.PillText
+                                style = AppTypography.badge,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -2068,9 +2122,9 @@ fun PlayerBottomControls(
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing8))
 
-            // Action Dock (Section 3.5 & 3.6)
+            // Action Dock
             PlayerActionDock(
                 isTvSeries = isTvSeries,
                 activeSidePanel = activeSidePanel,
@@ -2087,7 +2141,7 @@ fun PlayerBottomControls(
                 sleepTimerRemainingSeconds = sleepTimerRemainingSeconds,
                 currentPositionMs = currentPositionMs,
                 durationMs = durationMs,
-                subtitlesActive = false,
+                subtitlesActive = subtitlesActive,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -2095,9 +2149,7 @@ fun PlayerBottomControls(
 }
 
 /**
- * Screen Unlock Circle (Section 3.7f):
- * 48 dp Video-Overlay Glass circle with outline lock icon at left edge (24 dp from edge).
- * Tapping it unlocks (switches to open lock outline for 150 ms then controls appear).
+ * Screen Unlock Circle (48dp Video-Overlay Glass circle).
  */
 @Composable
 fun PlayerUnlockCircle(
@@ -2107,12 +2159,13 @@ fun PlayerUnlockCircle(
 ) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val reduceMotion = LocalReduceMotion.current
     var isUnlockedState by remember { mutableStateOf(false) }
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(PlayerTokens.ControlsShowDuration)),
-        exit = fadeOut(tween(PlayerTokens.ControlsHideDuration)),
+        enter = fadeIn(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeInMs else PlayerTokens.ControlsShowDuration)),
+        exit = fadeOut(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeOutMs else PlayerTokens.ControlsHideDuration)),
         modifier = modifier
     ) {
         Box(
@@ -2127,7 +2180,7 @@ fun PlayerUnlockCircle(
                         isUnlockedState = true
                         try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
                         scope.launch {
-                            delay(150L) // 150 ms open-lock feedback before showing controls
+                            delay(150L)
                             onUnlocked()
                             isUnlockedState = false
                         }
@@ -2136,9 +2189,7 @@ fun PlayerUnlockCircle(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                painter = painterResource(
-                    id = if (isUnlockedState) R.drawable.ic_player_unlock else R.drawable.ic_player_lock
-                ),
+                imageVector = if (isUnlockedState) LucideIcons.Unlock else LucideIcons.Lock,
                 contentDescription = "Unlock",
                 tint = Color.White,
                 modifier = Modifier.size(PlayerTokens.IconHeader)
@@ -2148,18 +2199,9 @@ fun PlayerUnlockCircle(
 }
 
 /**
- * Aspect Ratio Pill Badge (Section 3.7e).
- * Centered 36 dp tall Video-Overlay Glass pill, 13 sp medium uppercase.
- * Crossfades labels over 120 ms.
- */
-/**
- * Aspect Ratio Pill Badge (Section 2.1, 3.3, 4.2).
- * Centered 36 dp tall Video-Overlay Glass pill.
- * Safe margin: max(I_cutout, top, I_status, top, 16dp) + 16dp.
- * Enter: Slightly underdamped spring k = 900 N/m, zeta = 0.72 (scale 0.85 -> 1.0, Y: -12dp -> 0dp, alpha -> 1.0).
- * Mode pulse on label flip: scale 1.08 -> 1.0.
- * Debounce hold: 1100ms.
- * Exit: Cubic-Bezier(0.40, 0.0, 1.0, 1.0), T = 180ms (alpha -> 0.0, scale -> 0.90).
+ * Aspect Ratio & Quality HUD Pill Badge.
+ * GPU-only positioning (`graphicsLayer { translationY; scaleX; scaleY; alpha }`),
+ * zero layout-thrashing Dp animations, and full `LocalReduceMotion` support.
  */
 @Composable
 fun PinchAspectBadge(
@@ -2169,19 +2211,24 @@ fun PinchAspectBadge(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
+    val reduceMotion = LocalReduceMotion.current
     var currentDisplayLabel by remember { mutableStateOf<String?>(null) }
     val badgeAlpha = remember { Animatable(0.0f) }
     val badgeScale = remember { Animatable(0.92f) }
     val badgeOffsetY = remember { Animatable(-12f) }
     var dismissJob by remember { mutableStateOf<Job?>(null) }
 
-    LaunchedEffect(label) {
+    LaunchedEffect(label, reduceMotion) {
         if (!label.isNullOrBlank()) {
             dismissJob?.cancel()
             val isFirstEnter = currentDisplayLabel == null
             currentDisplayLabel = label
 
-            if (isFirstEnter) {
+            if (reduceMotion) {
+                badgeScale.snapTo(1.0f)
+                badgeOffsetY.snapTo(0.0f)
+                badgeAlpha.animateTo(1.0f, tween(PlayerTokens.ReduceMotionFadeInMs))
+            } else if (isFirstEnter) {
                 badgeAlpha.snapTo(0.0f)
                 badgeScale.snapTo(0.92f)
                 badgeOffsetY.snapTo(-12f)
@@ -2201,7 +2248,6 @@ fun PinchAspectBadge(
                     )
                 }
             } else {
-                // Tactile smooth spring pulse on mode flip (Emil Kowalski physics - no hard snapping!)
                 launch {
                     badgeScale.animateTo(
                         targetValue = 1.04f,
@@ -2224,35 +2270,38 @@ fun PinchAspectBadge(
                 else -> PlayerMotionMath.BADGE_DEBOUNCE_HOLD_MS
             }
 
-            // Hold timer before graceful exit
             dismissJob = launch {
                 delay(holdDuration)
                 try {
-                    launch {
-                        badgeScale.animateTo(
-                            targetValue = 0.92f,
+                    if (reduceMotion) {
+                        badgeAlpha.animateTo(0.0f, tween(PlayerTokens.ReduceMotionFadeOutMs))
+                    } else {
+                        launch {
+                            badgeScale.animateTo(
+                                targetValue = 0.92f,
+                                animationSpec = tween(
+                                    durationMillis = 180,
+                                    easing = PlayerTokens.EaseIn
+                                )
+                            )
+                        }
+                        launch {
+                            badgeOffsetY.animateTo(
+                                targetValue = -6f,
+                                animationSpec = tween(
+                                    durationMillis = 180,
+                                    easing = PlayerTokens.EaseIn
+                                )
+                            )
+                        }
+                        badgeAlpha.animateTo(
+                            targetValue = 0.0f,
                             animationSpec = tween(
-                                durationMillis = 200,
-                                easing = CubicBezierEasing(0.40f, 0.0f, 1.0f, 1.0f)
+                                durationMillis = 180,
+                                easing = PlayerTokens.EaseIn
                             )
                         )
                     }
-                    launch {
-                        badgeOffsetY.animateTo(
-                            targetValue = -6f,
-                            animationSpec = tween(
-                                durationMillis = 200,
-                                easing = CubicBezierEasing(0.40f, 0.0f, 1.0f, 1.0f)
-                            )
-                        )
-                    }
-                    badgeAlpha.animateTo(
-                        targetValue = 0.0f,
-                        animationSpec = tween(
-                            durationMillis = 200,
-                            easing = CubicBezierEasing(0.40f, 0.0f, 1.0f, 1.0f)
-                        )
-                    )
                 } finally {
                     withContext(NonCancellable) {
                         badgeAlpha.snapTo(0.0f)
@@ -2262,15 +2311,14 @@ fun PinchAspectBadge(
                 }
             }
         } else {
-            // Label cleared externally
             dismissJob?.cancel()
             if (badgeAlpha.value > 0.01f) {
                 try {
                     badgeAlpha.animateTo(
                         targetValue = 0.0f,
                         animationSpec = tween(
-                            durationMillis = 160,
-                            easing = CubicBezierEasing(0.40f, 0.0f, 1.0f, 1.0f)
+                            durationMillis = if (reduceMotion) PlayerTokens.ReduceMotionFadeOutMs else 160,
+                            easing = PlayerTokens.EaseIn
                         )
                     )
                 } finally {
@@ -2296,33 +2344,24 @@ fun PinchAspectBadge(
     if (badgeAlpha.value > 0.01f && !currentDisplayLabel.isNullOrBlank()) {
         val windowInsets = WindowInsets.displayCutout
         val statusInsets = WindowInsets.statusBars
-        val baseTopPx = with(density) {
-            maxOf(windowInsets.getTop(density), statusInsets.getTop(density), (16.dp).roundToPx())
+        val baseTopDp = with(density) {
+            maxOf(windowInsets.getTop(density), statusInsets.getTop(density), Dimens.spacing16.roundToPx()).toDp()
         }
-        val targetTopDp = with(density) {
-            if (controlsVisible) {
-                baseTopPx.toDp() + 74.dp
-            } else {
-                baseTopPx.toDp() + 16.dp
-            }
-        }
-        val animatedTopInsetDp by animateDpAsState(
-            targetValue = targetTopDp,
-            animationSpec = spring(stiffness = 650f, dampingRatio = 0.76f),
-            label = "badgeTopOffset"
+        val targetShiftPx = with(density) { (if (controlsVisible) Dimens.spacing56 else 0.dp).toPx() }
+        val animatedShiftPx by animateFloatAsState(
+            targetValue = targetShiftPx,
+            animationSpec = if (reduceMotion) snap() else spring(stiffness = 650f, dampingRatio = 0.76f),
+            label = "badgeTopShiftPx"
         )
-        val horizontalShiftDp = with(density) {
-            PlayerMotionMath.calculateBadgeCenterHorizontalShift(
-                windowInsets.getLeft(density, androidx.compose.ui.unit.LayoutDirection.Ltr).toFloat(),
-                windowInsets.getRight(density, androidx.compose.ui.unit.LayoutDirection.Ltr).toFloat()
-            ).toDp()
-        }
+        val horizontalShiftPx = PlayerMotionMath.calculateBadgeCenterHorizontalShift(
+            windowInsets.getLeft(density, androidx.compose.ui.unit.LayoutDirection.Ltr).toFloat(),
+            windowInsets.getRight(density, androidx.compose.ui.unit.LayoutDirection.Ltr).toFloat()
+        )
 
         val raw = currentDisplayLabel?.trim() ?: ""
         val rawUpper = raw.uppercase()
 
         val (badgeIconRes, formattedLabel) = when {
-            // Aspect Ratio options (Checked first to avoid any partial keyword collisions)
             rawUpper.contains("FIT") -> {
                 R.drawable.ic_player_aspect to "Fit to Screen"
             }
@@ -2335,7 +2374,6 @@ fun PinchAspectBadge(
             rawUpper.contains("STRETCH") -> {
                 R.drawable.ic_player_aspect to "Stretch to Fill"
             }
-            // Quality options
             rawUpper.contains("4K") || rawUpper.contains("2160") -> {
                 R.drawable.ic_quality_4k to raw
             }
@@ -2362,51 +2400,57 @@ fun PinchAspectBadge(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .padding(top = animatedTopInsetDp),
+                .padding(top = baseTopDp + Dimens.spacing16),
             contentAlignment = Alignment.TopCenter
         ) {
             Box(
                 modifier = Modifier
-                    .offset(x = horizontalShiftDp)
                     .graphicsLayer {
                         scaleX = badgeScale.value
                         scaleY = badgeScale.value
-                        translationY = with(density) { badgeOffsetY.value.dp.toPx() }
+                        translationX = horizontalShiftPx
+                        translationY = badgeOffsetY.value.dp.toPx() + animatedShiftPx
                         alpha = badgeAlpha.value
                     }
-                    .height(36.dp)
+                    .height(Dimens.chipHeight)
+                    .widthIn(max = 320.dp)
                     .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = Dimens.spacing16),
                 contentAlignment = Alignment.Center
             ) {
                 AnimatedContent(
                     targetState = formattedLabel,
                     transitionSpec = {
-                        (fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing)) +
-                         scaleIn(initialScale = 0.94f, animationSpec = tween(140, easing = FastOutSlowInEasing)))
-                            .togetherWith(
-                                fadeOut(animationSpec = tween(100, easing = LinearEasing)) +
-                                scaleOut(targetScale = 0.94f, animationSpec = tween(100, easing = LinearEasing))
-                            )
+                        if (reduceMotion) {
+                            fadeIn(snap()) togetherWith fadeOut(snap())
+                        } else {
+                            (fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing)) +
+                                scaleIn(initialScale = 0.94f, animationSpec = tween(140, easing = FastOutSlowInEasing)))
+                                .togetherWith(
+                                    fadeOut(animationSpec = tween(100, easing = LinearEasing)) +
+                                        scaleOut(targetScale = 0.94f, animationSpec = tween(100, easing = LinearEasing))
+                                )
+                        }
                     },
                     label = "UnifiedHudBadgeContent"
                 ) { textLabel ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                     ) {
                         Icon(
                             painter = painterResource(id = badgeIconRes),
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(Dimens.iconS)
                         )
                         Text(
                             text = textLabel,
                             style = PlayerTokens.AspectPillText.copy(
-                                letterSpacing = 0.25.sp,
                                 fontWeight = FontWeight.Medium
-                            )
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -2416,7 +2460,7 @@ fun PinchAspectBadge(
 }
 
 /**
- * Resume Notice Snackbar restyled with Video-Overlay Glass and white pill action (no red).
+ * Resume Notice Snackbar restyled with Video-Overlay Glass and white pill action.
  */
 @Composable
 fun ResumeNoticeSnackbar(
@@ -2424,41 +2468,66 @@ fun ResumeNoticeSnackbar(
     onStartOver: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = LocalReduceMotion.current
+
     AnimatedVisibility(
         visible = resumeNotice != null,
-        enter = fadeIn(tween(PlayerTokens.ControlsShowDuration)) + slideInVertically(tween(PlayerTokens.ControlsShowDuration)) { it / 2 },
-        exit = fadeOut(tween(PlayerTokens.ControlsHideDuration)) + slideOutVertically(tween(PlayerTokens.ControlsHideDuration)) { it / 2 },
+        enter = if (reduceMotion) {
+            fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
+        } else {
+            fadeIn(tween(PlayerTokens.ControlsShowDuration, easing = PlayerTokens.EaseOut)) +
+                slideInVertically(tween(PlayerTokens.ControlsShowDuration, easing = PlayerTokens.EaseOut)) { it / 2 }
+        },
+        exit = if (reduceMotion) {
+            fadeOut(tween(PlayerTokens.ReduceMotionFadeOutMs))
+        } else {
+            fadeOut(tween(PlayerTokens.ControlsHideDuration, easing = PlayerTokens.EaseIn)) +
+                slideOutVertically(tween(PlayerTokens.ControlsHideDuration, easing = PlayerTokens.EaseIn)) { it / 2 }
+        },
         modifier = modifier
     ) {
         Row(
             modifier = Modifier
+                .widthIn(max = 360.dp)
                 .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(start = Dimens.spacing16, end = Dimens.spacing8, top = Dimens.spacing4, bottom = Dimens.spacing4),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = resumeNotice ?: "",
-                style = PlayerTokens.RowTitle.copy(fontSize = 13.sp),
-                color = Color.White
+                style = PlayerTokens.RowTitle.copy(fontSize = 13.sp).tabularNumbers(),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(Dimens.spacing12))
             Box(
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color.White)
+                    .heightIn(min = Dimens.minTouchTarget)
                     .playerPressable(
                         isWhiteElement = true,
                         role = Role.Button,
                         onClickLabel = "Start Over",
                         onClick = onStartOver
-                    )
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "Start Over",
-                    style = PlayerTokens.PillText,
-                    color = PlayerTokens.LabelDark
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing4),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Start Over",
+                        style = PlayerTokens.PillText,
+                        color = PlayerTokens.LabelDark,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
     }
@@ -2477,6 +2546,7 @@ fun QuickSourceSwitchPopover(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = LocalReduceMotion.current
     var selectedFilter by remember { mutableStateOf("All") }
     val filteredServers = remember(servers, selectedFilter) {
         when (selectedFilter) {
@@ -2489,15 +2559,25 @@ fun QuickSourceSwitchPopover(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.95f),
-        exit = fadeOut(tween(150)),
+        enter = if (reduceMotion) {
+            fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
+        } else {
+            fadeIn(tween(180, easing = PlayerTokens.EaseOut)) +
+                scaleIn(tween(180, easing = PlayerTokens.EaseOut), initialScale = 0.94f)
+        },
+        exit = if (reduceMotion) {
+            fadeOut(tween(PlayerTokens.ReduceMotionFadeOutMs))
+        } else {
+            fadeOut(tween(130, easing = PlayerTokens.EaseIn)) +
+                scaleOut(tween(130, easing = PlayerTokens.EaseIn), targetScale = 0.94f)
+        },
         modifier = modifier
     ) {
         Box(
             modifier = Modifier
                 .widthIn(max = 380.dp)
                 .sheetGlass(shape = PlayerTokens.RadiusSheet)
-                .padding(16.dp)
+                .padding(Dimens.spacing16)
         ) {
             Column {
                 Row(
@@ -2507,77 +2587,107 @@ fun QuickSourceSwitchPopover(
                 ) {
                     Text(
                         text = "Sources",
-                        style = PlayerTokens.RowTitle
+                        style = PlayerTokens.RowTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
-                            .videoOverlayGlass(shape = PlayerTokens.RadiusCircle)
-                            .playerPressable(onClick = onDismiss),
+                            .size(Dimens.minTouchTarget)
+                            .playerPressable(
+                                role = Role.Button,
+                                onClickLabel = "Close",
+                                onClick = onDismiss
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Quality Filter Chips
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf("All", "4K", "1080p", "720p").forEach { chip ->
-                        val isSelected = selectedFilter == chip
                         Box(
                             modifier = Modifier
-                                .clip(PlayerTokens.RadiusPill)
-                                .background(if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBase)
-                                .border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, PlayerTokens.RadiusPill)
-                                .playerPressable(
-                                    isWhiteElement = isSelected,
-                                    role = Role.Button,
-                                    onClickLabel = chip,
-                                    onClick = { selectedFilter = chip }
-                                )
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .size(Dimens.spacing32)
+                                .videoOverlayGlass(shape = PlayerTokens.RadiusCircle),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = chip,
-                                style = PlayerTokens.PillText,
-                                color = if (isSelected) PlayerTokens.LabelDark else Color.White
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Close",
+                                tint = Color.White,
+                                modifier = Modifier.size(Dimens.iconS)
                             )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing8))
+
+                // Quality Filter Chips
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+                ) {
+                    listOf("All", "4K", "1080p", "720p").forEach { chip ->
+                        val isSelected = selectedFilter == chip
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = Dimens.minTouchTarget)
+                                .playerPressable(
+                                    isWhiteElement = isSelected,
+                                    role = Role.Button,
+                                    onClickLabel = chip,
+                                    onClick = { selectedFilter = chip }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .height(Dimens.spacing32)
+                                    .clip(PlayerTokens.RadiusPill)
+                                    .background(if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBase)
+                                    .border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, PlayerTokens.RadiusPill)
+                                    .padding(horizontal = Dimens.spacing12),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = chip,
+                                    style = PlayerTokens.PillText,
+                                    color = if (isSelected) PlayerTokens.LabelDark else Color.White,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(Dimens.spacing12))
 
                 // Server list
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacing8)) {
                     filteredServers.take(4).forEach { srv ->
                         val isSelected = srv.id == selectedServer?.id
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(44.dp)
+                                .heightIn(min = Dimens.minTouchTarget)
                                 .videoOverlayGlass(shape = PlayerTokens.RadiusSmall)
                                 .playerPressable(
                                     role = Role.Button,
                                     onClickLabel = srv.serverName,
                                     onClick = { onSelectServer(srv) }
                                 )
-                                .padding(horizontal = 12.dp),
+                                .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing8),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(text = srv.serverName, style = PlayerTokens.RowTitle)
+                            Text(
+                                text = srv.serverName,
+                                style = PlayerTokens.RowTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                             if (isSelected) {
+                                Spacer(modifier = Modifier.width(Dimens.spacing8))
                                 Box(
                                     modifier = Modifier
                                         .size(PlayerTokens.SizeCheckCircle)
@@ -2586,10 +2696,10 @@ fun QuickSourceSwitchPopover(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Close,
+                                        imageVector = Icons.Outlined.Check,
                                         contentDescription = "Selected",
                                         tint = PlayerTokens.LabelDark,
-                                        modifier = Modifier.size(12.dp)
+                                        modifier = Modifier.size(PlayerTokens.IconCheck)
                                     )
                                 }
                             }

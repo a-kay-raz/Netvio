@@ -101,7 +101,8 @@ class HomeViewModel(
     val universalTopTen: StateFlow<List<MediaItem>> =
         _selectedTab.flatMapLatest { tab ->
             val mediaType = when (tab) {
-                HomeFilterTab.TV_SHOWS, HomeFilterTab.ANIME -> com.netvio.core.model.MediaType.TV_SERIES
+                HomeFilterTab.ANIME -> com.netvio.core.model.MediaType.ANIME
+                HomeFilterTab.TV_SHOWS -> com.netvio.core.model.MediaType.TV_SERIES
                 else -> com.netvio.core.model.MediaType.MOVIE
             }
             topTenRepository.observeTopTen(mediaType)
@@ -223,6 +224,10 @@ class HomeViewModel(
     private var rawCatalogRows: List<CatalogRow> = emptyList()
     private var rawHeroItems: List<MediaItem> = emptyList()
     private var computedTabs: List<HomeFilterTab> = listOf(HomeFilterTab.ALL)
+    private var animeCatalogRows: List<CatalogRow> = emptyList()
+    private var animeLoadJob: kotlinx.coroutines.Job? = null
+    private val _isAnimeLoading = MutableStateFlow(false)
+    val isAnimeLoading: StateFlow<Boolean> = _isAnimeLoading.asStateFlow()
 
     private fun deduplicateCatalogRows(rows: List<CatalogRow>): List<CatalogRow> {
         val seen = mutableSetOf<String>()
@@ -267,6 +272,29 @@ class HomeViewModel(
     fun selectTab(tab: HomeFilterTab) {
         _selectedTab.value = tab
         updateSuccessState()
+        if (tab == HomeFilterTab.ANIME && animeCatalogRows.isEmpty()) {
+            loadAnimeCatalogIfNeeded()
+        }
+    }
+
+    private fun loadAnimeCatalogIfNeeded() {
+        if (_isAnimeLoading.value) return
+        animeLoadJob?.cancel()
+        animeLoadJob = viewModelScope.launch {
+            _isAnimeLoading.value = true
+            try {
+                val fetched = repository.getAnimeCatalog()
+                if (fetched.isNotEmpty()) {
+                    animeCatalogRows = deduplicateCatalogRows(fetched)
+                    updateSuccessState()
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                android.util.Log.w("HomeViewModel", "Failed to load anime catalog: ${e.message}")
+            } finally {
+                _isAnimeLoading.value = false
+            }
+        }
     }
 
     private fun updateSuccessState() {
@@ -307,30 +335,17 @@ class HomeViewModel(
                 if (filtered.isNotEmpty()) filtered else rows
             }
             HomeFilterTab.ANIME -> {
-                val filtered = rows.mapNotNull { row ->
+                val existingAnimeRows = rows.mapNotNull { row ->
                     val matching = row.items.filter { classifyItem(it, row.title) == HomeFilterTab.ANIME }
                     if (matching.isNotEmpty()) row.copy(items = matching) else null
                 }
-                if (filtered.isNotEmpty()) filtered else rows
+                deduplicateCatalogRows(animeCatalogRows + existingAnimeRows)
             }
         }
     }
 
-    private fun classifyItem(item: MediaItem, rowTitle: String): HomeFilterTab {
-        val rLower = rowTitle.lowercase()
-        val tLower = item.title.lowercase()
-
-        if (item.type == com.netvio.core.model.MediaType.ANIME || rLower.contains("anime") || (tLower.contains("season") && rLower.contains("anime"))) {
-            return HomeFilterTab.ANIME
-        }
-        if (item.type == com.netvio.core.model.MediaType.TV_SERIES ||
-            rLower.contains("series") || rLower.contains("show") || rLower.contains("season") ||
-            tLower.contains("season") || tLower.contains("episode") || tLower.contains("s0") || tLower.contains("s1")
-        ) {
-            return HomeFilterTab.TV_SHOWS
-        }
-        return HomeFilterTab.MOVIES
-    }
+    private fun classifyItem(item: MediaItem, rowTitle: String): HomeFilterTab =
+        classifyCatalogItem(item, rowTitle)
 
     init {
         var lastPluginName: String? = null
@@ -419,8 +434,13 @@ class HomeViewModel(
         viewModelScope.launch {
             _isRefreshing.value = true
             try {
+                animeCatalogRows = emptyList()
+                com.netvio.core.util.TmdbBridge.clearHomeCatalogCache()
                 AppSessionManager.increment()
                 fetchCatalog(isPullToRefresh = true)
+                if (_selectedTab.value == HomeFilterTab.ANIME) {
+                    loadAnimeCatalogIfNeeded()
+                }
             } finally {
                 _isRefreshing.value = false
             }
@@ -611,24 +631,10 @@ class HomeViewModel(
         rawCatalogRows = deduplicateProminentCatalogItems(distinctRowHeaders, maxRows = 3)
         rawHeroItems = heroItems
 
-        // Compute bulletproof self-pruning tabs
-        val allItems = enrichedRows.flatMap { it.items }
-        val hasMovies = allItems.any { classifyItem(it, "") == HomeFilterTab.MOVIES }
-        val hasTv = allItems.any { classifyItem(it, "") == HomeFilterTab.TV_SHOWS }
-        val hasAnime = allItems.any { classifyItem(it, "") == HomeFilterTab.ANIME }
-        val hasTrending = enrichedRows.any {
-            val t = it.title.lowercase()
-            t.contains("trend") || t.contains("popular") || t.contains("featured") || t.contains("top")
-        }
+        // Compute bulletproof self-pruning tabs (with first-class Anime tab always accessible)
+        computedTabs = computeHomeTabs(enrichedRows)
 
-        val tabs = mutableListOf(HomeFilterTab.ALL)
-        if (hasMovies) tabs.add(HomeFilterTab.MOVIES)
-        if (hasTv) tabs.add(HomeFilterTab.TV_SHOWS)
-        if (hasAnime) tabs.add(HomeFilterTab.ANIME)
-        if (hasTrending) tabs.add(HomeFilterTab.TRENDING)
-        computedTabs = tabs
-
-        if (_selectedTab.value !in tabs) {
+        if (_selectedTab.value !in computedTabs) {
             _selectedTab.value = HomeFilterTab.ALL
         }
 
@@ -726,4 +732,39 @@ class HomeViewModel(
             }
         }
     }
+}
+
+internal fun classifyCatalogItem(item: MediaItem, rowTitle: String): HomeFilterTab {
+    val rLower = rowTitle.lowercase()
+    val tLower = item.title.lowercase()
+
+    if (item.type == com.netvio.core.model.MediaType.ANIME ||
+        rLower.contains("anime") ||
+        (tLower.contains("season") && rLower.contains("anime"))
+    ) {
+        return HomeFilterTab.ANIME
+    }
+    if (item.type == com.netvio.core.model.MediaType.TV_SERIES ||
+        rLower.contains("series") || rLower.contains("show") || rLower.contains("season") ||
+        tLower.contains("season") || tLower.contains("episode") || tLower.contains("s0") || tLower.contains("s1")
+    ) {
+        return HomeFilterTab.TV_SHOWS
+    }
+    return HomeFilterTab.MOVIES
+}
+
+internal fun computeHomeTabs(rows: List<CatalogRow>): List<HomeFilterTab> {
+    val hasMovies = rows.any { row -> row.items.any { classifyCatalogItem(it, row.title) == HomeFilterTab.MOVIES } }
+    val hasTv = rows.any { row -> row.items.any { classifyCatalogItem(it, row.title) == HomeFilterTab.TV_SHOWS } }
+    val hasTrending = rows.any {
+        val t = it.title.lowercase()
+        t.contains("trend") || t.contains("popular") || t.contains("featured") || t.contains("top")
+    }
+
+    val tabs = mutableListOf(HomeFilterTab.ALL)
+    if (hasMovies) tabs.add(HomeFilterTab.MOVIES)
+    if (hasTv) tabs.add(HomeFilterTab.TV_SHOWS)
+    tabs.add(HomeFilterTab.ANIME)
+    if (hasTrending) tabs.add(HomeFilterTab.TRENDING)
+    return tabs
 }

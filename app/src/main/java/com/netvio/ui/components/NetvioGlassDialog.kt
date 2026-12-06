@@ -1,16 +1,13 @@
 package com.netvio.ui.components
 
 import android.os.Build
-import android.view.WindowManager
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,22 +17,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,29 +43,39 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import com.netvio.ui.settings.plugins.pluginsPressable
+import com.netvio.ui.icons.LucideIcons
+import com.netvio.ui.theme.AppGlassTypography
+import com.netvio.ui.theme.AppTypography
+import com.netvio.ui.theme.ApplyWindowBlurEffect
 import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.EuthopiarMotionTokens
+import com.netvio.ui.theme.HudExitEasing
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalReduceMotion
-import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.LocalUiBlurEnabled
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeDialog
+import com.netvio.ui.theme.ShapeFull
+import com.netvio.ui.theme.ShapeM
+import com.netvio.ui.theme.ShapeS
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.euthopiarGlassCard
+import com.netvio.ui.theme.isLowEndHardware
+import com.netvio.ui.theme.pressable
 import com.netvio.ui.theme.rememberWindowDimensions
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
+import kotlinx.coroutines.launch
 
 /**
  * Universal Frosted-Glass Alert & Confirmation Dialog for Netvio.
@@ -103,51 +109,60 @@ fun NetvioGlassDialog(
     onDismiss: () -> Unit = {},
     onDismissRequest: () -> Unit = onDismiss,
 ) {
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
     val cancelFocusRequester = remember { FocusRequester() }
     val isAmoled = LocalAmoledMode.current
-    val uiBlurEnabled = com.netvio.ui.theme.LocalUiBlurEnabled.current
+    val uiBlurEnabled = LocalUiBlurEnabled.current
     val reduceMotion = LocalReduceMotion.current
-    var isVisible by remember { mutableStateOf(reduceMotion) }
+    val isLowEnd = remember(context) { context.isLowEndHardware() }
+
+    val dialogProgress = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    var isDismissing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        isVisible = true
+        if (reduceMotion) {
+            dialogProgress.snapTo(1f)
+        } else {
+            dialogProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = EuthopiarMotionTokens.SpringDialogScale
+            )
+        }
         try {
             cancelFocusRequester.requestFocus()
         } catch (_: Exception) {}
     }
 
-    val cardScale by animateFloatAsState(
-        targetValue = if (isVisible) 1f else 0.94f,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 550f),
-        label = "dialogCardScale"
-    )
-    val cardAlpha by animateFloatAsState(
-        targetValue = if (isVisible) 1f else 0f,
-        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 160, easing = LinearOutSlowInEasing),
-        label = "dialogCardAlpha"
-    )
-    val scrimAlpha by animateFloatAsState(
-        targetValue = if (isVisible) NetvioGlassTokens.ScrimAlpha else 0f,
-        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 180, easing = LinearOutSlowInEasing),
-        label = "dialogScrimAlpha"
-    )
+    val dismissWithAnim: (() -> Unit) -> Unit = { action ->
+        if (!isDismissing) {
+            isDismissing = true
+            if (reduceMotion) {
+                action()
+            } else {
+                coroutineScope.launch {
+                    dialogProgress.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = Motion.DurationExit, easing = HudExitEasing)
+                    )
+                    action()
+                }
+            }
+        }
+    }
 
-    Dialog(
-        onDismissRequest = onDismissRequest,
-        properties = DialogProperties(
-            dismissOnBackPress = true,
-            dismissOnClickOutside = true,
-            usePlatformDefaultWidth = false
-        )
-    ) {
-        com.netvio.ui.theme.ApplyWindowBlurEffect(enabled = uiBlurEnabled, blurRadiusPx = 48)
+    val animValue = dialogProgress.value.coerceIn(0f, 1.05f)
+    val cardScale = if (reduceMotion) 1f else {
+        EuthopiarMotionTokens.DialogInitialScale + (1f - EuthopiarMotionTokens.DialogInitialScale) * animValue
+    }
+    val cardAlpha = if (reduceMotion) 1f else animValue.coerceIn(0f, 1f)
+    val scrimAlpha = if (reduceMotion) EuthopiarGlassTokens.ScrimAlpha else {
+        (EuthopiarGlassTokens.ScrimAlpha * animValue).coerceIn(0f, EuthopiarGlassTokens.ScrimAlpha)
+    }
 
-        val cardShape = RoundedCornerShape(NetvioGlassTokens.RadiusDialog)
-        val cardFill = NetvioGlassTokens.cardFill(isAmoled)
-        val fallbackFill = NetvioGlassTokens.fallbackFill(isAmoled)
-
-        // Scrim: Animated black overlay
+    val renderModalBody: @Composable (HazeState?) -> Unit = { activeHazeState ->
+        val cardShape = ShapeDialog
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -155,15 +170,14 @@ fun NetvioGlassDialog(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismissRequest
+                    onClick = { dismissWithAnim(onDismissRequest) }
                 ),
             contentAlignment = Alignment.Center
         ) {
-            // Dialog card: max 380dp, 16dp horizontal margin, 28dp radius, 24dp inner padding
             val windowDims = rememberWindowDimensions()
             Box(
                 modifier = modifier
-                    .adaptiveHorizontalSafePadding(baseStart = 16.dp, baseEnd = 16.dp, includeRailClearance = false)
+                    .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing16, baseEnd = Dimens.spacing16, includeRailClearance = false)
                     .widthIn(max = Dimens.maxDialogWidth)
                     .fillMaxWidth()
                     .heightIn(max = windowDims.dialogMaxHeight())
@@ -177,82 +191,65 @@ fun NetvioGlassDialog(
                         indication = null,
                         onClick = {} // Intercept clicks inside card
                     )
-                    .clip(cardShape)
-                    .then(
-                        if (uiBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            if (hazeState != null) {
-                                Modifier.hazeEffect(state = hazeState) {
-                                    blurRadius = NetvioGlassTokens.BlurRadius
-                                    tints = listOf(HazeTint(cardFill))
-                                    fallbackTint = HazeTint(fallbackFill)
-                                }
-                            } else {
-                                Modifier.background(cardFill)
-                            }
-                        } else {
-                            Modifier.background(fallbackFill)
-                        }
+                    .euthopiarGlassCard(
+                        shape = cardShape,
+                        hazeState = activeHazeState ?: hazeState,
+                        isAmoled = isAmoled,
+                        blurRadius = EuthopiarGlassTokens.AppleFrostBlurRadius,
+                        useSpecularBrush = true
                     )
-                    .border(
-                        width = NetvioGlassTokens.HairlineWidth,
-                        color = NetvioGlassTokens.HairlineBorder,
-                        shape = cardShape
-                    )
-                    .padding(24.dp)
+                    .padding(Dimens.spacing24)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                 ) {
-                    // Optional Icon Tile: 44x44dp, 13dp radius, 22dp icon
+                    // Optional Icon Tile: 44x44dp, ShapeM, 20dp icon
                     if (icon != null) {
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(Color.White.copy(alpha = 0.07f))
+                                .clip(ShapeM)
+                                .background(NetvioColors.SurfaceSubtle)
                                 .border(
-                                    NetvioGlassTokens.HairlineWidth,
-                                    NetvioGlassTokens.HairlineBorder,
-                                    RoundedCornerShape(13.dp)
+                                    Dimens.HairlineWidth,
+                                    NetvioColors.HairlineBorder,
+                                    ShapeM
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
+                                tint = NetvioColors.TextWhite96,
+                                modifier = Modifier.size(Dimens.iconM)
                             )
                         }
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing16))
                     }
 
-                    // Headline: 20sp Bold, 96% white, line height 24sp
                     Text(
                         text = title,
-                        style = NetvioGlassTokens.HeaderTitle,
+                        style = AppGlassTypography.sheetTitle,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    // Optional Body: 13.5sp Normal, 72% white, line height 19sp
                     if (message.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing8))
                         Text(
                             text = message,
-                            style = NetvioGlassTokens.BodyText
+                            style = AppGlassTypography.body
                         )
                     }
 
-                    // Optional Item Row
                     if (itemPreview != null) {
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing16))
                         itemPreview()
-                        Spacer(modifier = Modifier.height(20.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing20))
                     } else {
-                        Spacer(modifier = Modifier.height(20.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing20))
                     }
 
                     // Action Buttons: 48dp height pills, 12dp gap
@@ -260,31 +257,36 @@ fun NetvioGlassDialog(
                     if (hasDismiss) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
                         ) {
                             // Safe Solid White Cancel Pill on the LEFT (initial D-pad focus)
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .height(Dimens.buttonHeight)
                                     .focusRequester(cancelFocusRequester)
-                                    .focusable()
-                                    .clip(CircleShape)
+                                    .clip(ShapeFull)
                                     .background(Color.White)
-                                    .pluginsPressable(
+                                    .pressable(
                                         scaleDown = 0.98f,
+                                        onClickLabel = dismissText,
                                         onClick = {
                                             try {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             } catch (_: Exception) {}
-                                            onDismiss()
+                                            dismissWithAnim(onDismiss)
                                         }
-                                    ),
+                                    )
+                                    .tvFocusable(shape = ShapeFull, focusedScale = 1.02f)
+                                    .padding(horizontal = Dimens.spacing12),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = dismissText!!,
-                                    style = NetvioGlassTokens.PrimaryButtonText
+                                    style = AppGlassTypography.primaryButton,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
@@ -292,31 +294,36 @@ fun NetvioGlassDialog(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
-                                    .focusable()
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .height(Dimens.buttonHeight)
+                                    .clip(ShapeFull)
+                                    .background(NetvioColors.SurfaceSubtle)
                                     .border(
-                                        NetvioGlassTokens.HairlineWidth,
-                                        NetvioGlassTokens.HairlineBorder,
-                                        CircleShape
+                                        Dimens.HairlineWidth,
+                                        NetvioColors.HairlineBorder,
+                                        ShapeFull
                                     )
-                                    .pluginsPressable(
+                                    .pressable(
                                         scaleDown = 0.98f,
+                                        onClickLabel = confirmText,
                                         onClick = {
                                             try {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             } catch (_: Exception) {}
-                                            onConfirm()
+                                            dismissWithAnim(onConfirm)
                                         }
-                                    ),
+                                    )
+                                    .tvFocusable(shape = ShapeFull, focusedScale = 1.02f)
+                                    .padding(horizontal = Dimens.spacing12),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = confirmText,
-                                    color = Color.White,
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    style = AppGlassTypography.secondaryButton,
+                                    color = NetvioColors.TextWhite96,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -325,25 +332,30 @@ fun NetvioGlassDialog(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .height(Dimens.buttonHeight)
                                 .focusRequester(cancelFocusRequester)
-                                .focusable()
-                                .clip(CircleShape)
+                                .clip(ShapeFull)
                                 .background(Color.White)
-                                .pluginsPressable(
+                                .pressable(
                                     scaleDown = 0.98f,
+                                    onClickLabel = confirmText,
                                     onClick = {
                                         try {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         } catch (_: Exception) {}
-                                        onConfirm()
+                                        dismissWithAnim(onConfirm)
                                     }
-                                ),
+                                )
+                                .tvFocusable(shape = ShapeFull, focusedScale = 1.02f)
+                                .padding(horizontal = Dimens.spacing16),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = confirmText,
-                                style = NetvioGlassTokens.PrimaryButtonText
+                                style = AppGlassTypography.primaryButton,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -351,11 +363,37 @@ fun NetvioGlassDialog(
             }
         }
     }
+
+    val overlayHost = LocalGlassOverlayHost.current
+    val overlayKey = remember { Any() }
+
+    if (overlayHost != null) {
+        BackHandler { dismissWithAnim(onDismissRequest) }
+        RegisterInWindowGlassOverlay(
+            host = overlayHost,
+            key = overlayKey,
+            visible = true
+        ) { hostHaze ->
+            renderModalBody(hostHaze)
+        }
+    } else {
+        Dialog(
+            onDismissRequest = { dismissWithAnim(onDismissRequest) },
+            properties = DialogProperties(
+                dismissOnBackPress = true,
+                dismissOnClickOutside = true,
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            ApplyWindowBlurEffect(enabled = uiBlurEnabled && !isLowEnd, blurRadiusPx = 76)
+            renderModalBody(hazeState)
+        }
+    }
 }
 
 /**
  * Item row bounded by two 0.5dp hairlines (white 10%) with 12dp vertical padding.
- * Displays a single poster preview (36x52dp, 6dp radius), title, and metadata.
+ * Displays a single poster preview (36x52dp, 8dp radius), title, and metadata.
  */
 @Composable
 fun NetvioDialogSingleItemRow(
@@ -368,13 +406,13 @@ fun NetvioDialogSingleItemRow(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(NetvioGlassTokens.HairlineWidth)
-                .background(NetvioGlassTokens.HairlineDivider)
+                .height(Dimens.HairlineWidth)
+                .background(NetvioColors.HairlineDivider)
         )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 12.dp),
+                .padding(vertical = Dimens.spacing12),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (!posterUrl.isNullOrBlank()) {
@@ -384,48 +422,42 @@ fun NetvioDialogSingleItemRow(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(width = 36.dp, height = 52.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(ShapeS)
                 )
             } else {
                 Box(
                     modifier = Modifier
                         .size(width = 36.dp, height = 52.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, RoundedCornerShape(6.dp)),
+                        .clip(ShapeS)
+                        .background(NetvioColors.SurfaceSubtle)
+                        .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeS),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Movie,
+                        imageVector = LucideIcons.Film,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.6f),
-                        modifier = Modifier.size(20.dp)
+                        tint = NetvioColors.TextWhite54,
+                        modifier = Modifier.size(Dimens.iconM)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = TextStyle(
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
+                    style = AppTypography.labelLarge,
+                    color = NetvioColors.TextWhite96,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!metadata.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing2))
                     Text(
                         text = metadata,
-                        style = TextStyle(
-                            color = Color.White.copy(alpha = 0.54f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Normal
-                        ),
+                        style = AppGlassTypography.caption,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -435,15 +467,15 @@ fun NetvioDialogSingleItemRow(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(NetvioGlassTokens.HairlineWidth)
-                .background(NetvioGlassTokens.HairlineDivider)
+                .height(Dimens.HairlineWidth)
+                .background(NetvioColors.HairlineDivider)
         )
     }
 }
 
 /**
  * Item row bounded by two 0.5dp hairlines (white 10%) with 12dp vertical padding.
- * Displays up to 3 overlapping posters (26x38dp, 6dp radius, 8dp overlap) and a summary label.
+ * Displays up to 3 overlapping posters (28x40dp, 8dp radius) and a summary label.
  */
 @Composable
 fun NetvioDialogMultiItemRow(
@@ -455,31 +487,31 @@ fun NetvioDialogMultiItemRow(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(NetvioGlassTokens.HairlineWidth)
-                .background(NetvioGlassTokens.HairlineDivider)
+                .height(Dimens.HairlineWidth)
+                .background(NetvioColors.HairlineDivider)
         )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 12.dp),
+                .padding(vertical = Dimens.spacing12),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val displayPosters = posterUrls.take(3)
             val stackWidth = if (displayPosters.isNotEmpty()) {
-                (26 + (displayPosters.size - 1) * 18).dp
+                (28 + (displayPosters.size - 1) * 16).dp
             } else {
-                26.dp
+                28.dp
             }
             Box(
-                modifier = Modifier.size(width = stackWidth, height = 38.dp)
+                modifier = Modifier.size(width = stackWidth, height = 40.dp)
             ) {
                 displayPosters.forEachIndexed { index, url ->
                     Box(
                         modifier = Modifier
-                            .padding(start = (index * 18).dp)
-                            .size(width = 26.dp, height = 38.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, RoundedCornerShape(6.dp))
+                            .padding(start = (index * 16).dp)
+                            .size(width = 28.dp, height = 40.dp)
+                            .clip(ShapeS)
+                            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeS)
                     ) {
                         AppAsyncImage(
                             model = url,
@@ -491,15 +523,13 @@ fun NetvioDialogMultiItemRow(
                 }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
 
             Text(
                 text = label,
-                style = TextStyle(
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
-                ),
+                style = AppTypography.labelLarge,
+                color = NetvioColors.TextWhite96,
+                fontWeight = FontWeight.Medium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -508,8 +538,8 @@ fun NetvioDialogMultiItemRow(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(NetvioGlassTokens.HairlineWidth)
-                .background(NetvioGlassTokens.HairlineDivider)
+                .height(Dimens.HairlineWidth)
+                .background(NetvioColors.HairlineDivider)
         )
     }
 }

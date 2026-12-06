@@ -16,6 +16,43 @@ import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
+private const val GLOBAL_TMDB_SEARCH_TIMEOUT_MS = 6_000L
+private const val GLOBAL_PLUGIN_SEARCH_TIMEOUT_MS = 3_500L
+private const val GLOBAL_SECONDARY_SEARCH_CAP_MS = 4_500L
+private val NORMALIZE_TITLE_PUNCT_REGEX = Regex("""[:'\u2019\-.,!?/]+""")
+private val MULTI_SPACE_REGEX = Regex("""\s+""")
+
+data class GlobalSearchSnapshot(
+    val items: List<MediaItem>,
+    val isRefining: Boolean
+)
+
+internal fun normalizeSearchTitle(title: String): String = title
+    .lowercase(java.util.Locale.US)
+    .replace(NORMALIZE_TITLE_PUNCT_REGEX, " ")
+    .replace(MULTI_SPACE_REGEX, " ")
+    .trim()
+
+internal fun deduplicateSearchResults(items: List<MediaItem>): List<MediaItem> {
+    val seenIds = HashSet<String>(items.size * 2)
+    val seenTitleYears = HashSet<String>(items.size * 2)
+    return items.filter { item ->
+        val normalizedId = item.id
+            .lowercase(java.util.Locale.US)
+            .trim()
+            .removePrefix("tmdb:")
+            .removePrefix("tmdb/")
+        if (!seenIds.add("${item.type.name}|$normalizedId")) return@filter false
+
+        val year = item.year
+        val normTitle = normalizeSearchTitle(item.title)
+        if (year != null && year > 1900 && normTitle.isNotEmpty()) {
+            if (!seenTitleYears.add("${item.type.name}|$normTitle|$year")) return@filter false
+        }
+        true
+    }
+}
+
 /**
  * High-level unified data broker connecting ViewModels and UI layers to active or global streaming providers.
  */
@@ -39,6 +76,63 @@ open class ProviderRepository(
             provider.snapshot()
         } catch (_: Exception) {
             emptyMap()
+        }
+    }
+
+    /**
+     * Fetches dedicated Anime catalog rows from TMDB Discover plus any enabled Stremio anime catalogs.
+     */
+    open suspend fun getAnimeCatalog(): List<CatalogRow> = withContext(Dispatchers.IO) {
+        coroutineScope {
+            val tmdbDeferred = async {
+                try {
+                    TmdbBridge.fetchAnimeCatalog(DohDns.metadataClient)
+                } catch (_: Exception) {
+                    emptyList<CatalogRow>()
+                }
+            }
+            val stremioAnimeDeferred = async {
+                withTimeoutOrNull(5_000L) {
+                    val addonRepo = com.netvio.core.addons.AddonRepository.getInstanceOrNull()
+                        ?: return@withTimeoutOrNull emptyList()
+                    val readyAddons = addonRepo.uiState.value.addons.filter { it.enabled && it.manifest != null }
+                    if (readyAddons.isEmpty()) return@withTimeoutOrNull emptyList()
+                    val animeDefs = com.netvio.core.addons.buildHomeCatalogDefinitions(readyAddons)
+                        .filter { def ->
+                            def.type.equals("anime", ignoreCase = true) ||
+                                def.defaultTitle.contains("anime", ignoreCase = true) ||
+                                def.catalogName.contains("anime", ignoreCase = true)
+                        }
+                        .take(4)
+                    animeDefs.map { def ->
+                        async(Dispatchers.IO) {
+                            try {
+                                withTimeoutOrNull(4_500L) {
+                                    val resp = com.netvio.core.js.network.httpRequestRaw(
+                                        "GET", def.buildCatalogUrl(), emptyMap(), "", followRedirects = true
+                                    )
+                                    if (resp.status in 200..299 && resp.body.isNotBlank()) {
+                                        val parsed = com.netvio.core.addons.HomeCatalogParser.parseCatalog(
+                                            payload = resp.body, addonName = def.addonName, maxItems = 20
+                                        )
+                                        if (parsed.isNotEmpty()) {
+                                            CatalogRow(
+                                                title = def.defaultTitle,
+                                                items = parsed,
+                                                subtitle = def.addonName,
+                                                eyebrow = "ANIME"
+                                            )
+                                        } else null
+                                    } else null
+                                }
+                            } catch (_: Exception) { null }
+                        }
+                    }.awaitAll().filterNotNull()
+                } ?: emptyList()
+            }
+            val tmdbRows = tmdbDeferred.await()
+            val stremioRows = stremioAnimeDeferred.await()
+            (tmdbRows + stremioRows).distinctBy { it.title.trim().lowercase() }
         }
     }
 
@@ -290,7 +384,8 @@ open class ProviderRepository(
     /**
      * Executes a search for [query].
      * First queries TMDB multi-search to guarantee rich canonical posters, release years,
-     * ratings, and media types. Also queries registered plugins as secondary fallback.
+     * ratings, and media types. Concurrently queries registered plugins and Stremio addons
+     * under bounded timeouts, placing TMDB first and deduplicating matching titles.
      */
     suspend fun search(query: String, isGlobal: Boolean = false): List<MediaItem> = withContext(Dispatchers.IO) {
         if (!isGlobal) {
@@ -300,19 +395,73 @@ open class ProviderRepository(
             }
         }
 
-        // Global search: query all three sources concurrently inside coroutineScope without blocking each other
         coroutineScope {
+            val tmdbDeferred = launchTmdbGlobalSearch(query)
+            val secondaryDeferred = launchSecondaryGlobalSearches(query)
+            val tmdbItems = tmdbDeferred.await()
+            val secondaryItems = withTimeoutOrNull(GLOBAL_SECONDARY_SEARCH_CAP_MS) {
+                secondaryDeferred.await()
+            } ?: emptyList()
+            deduplicateSearchResults(tmdbItems + secondaryItems)
+        }
+    }
+
+    /**
+     * Progressive global search flow: emits canonical TMDB results immediately as soon as
+     * TMDB responds while plugins and Stremio addons finish in parallel under a bounded cap.
+     */
+    open fun searchGlobalProgressive(query: String): Flow<GlobalSearchSnapshot> = channelFlow {
+        val tmdbDeferred = launchTmdbGlobalSearch(query)
+        val secondaryDeferred = launchSecondaryGlobalSearches(query)
+
+        val tmdbItems = tmdbDeferred.await()
+        if (tmdbItems.isNotEmpty() && !secondaryDeferred.isCompleted) {
+            send(
+                GlobalSearchSnapshot(
+                    items = deduplicateSearchResults(tmdbItems),
+                    isRefining = true
+                )
+            )
+        }
+
+        val secondaryItems = withTimeoutOrNull(GLOBAL_SECONDARY_SEARCH_CAP_MS) {
+            secondaryDeferred.await()
+        } ?: emptyList()
+
+        send(
+            GlobalSearchSnapshot(
+                items = deduplicateSearchResults(tmdbItems + secondaryItems),
+                isRefining = false
+            )
+        )
+    }
+
+    private fun CoroutineScope.launchTmdbGlobalSearch(query: String): Deferred<List<MediaItem>> =
+        async(Dispatchers.IO) {
+            try {
+                withTimeoutOrNull(GLOBAL_TMDB_SEARCH_TIMEOUT_MS) {
+                    TmdbBridge.searchMulti(DohDns.metadataClient, query)
+                } ?: emptyList()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                emptyList()
+            }
+        }
+
+    private fun CoroutineScope.launchSecondaryGlobalSearches(query: String): Deferred<List<MediaItem>> =
+        async(Dispatchers.IO) {
             val registered = registry.plugins.value
             val pluginDeferreds = registered.map { plugin ->
                 async(Dispatchers.IO) {
                     searchGate.withPermit {
                         try {
-                            withTimeoutOrNull(12_000L) {
+                            withTimeoutOrNull(GLOBAL_PLUGIN_SEARCH_TIMEOUT_MS) {
                                 plugin.search(query).map { item ->
                                     if (item.provider == null) item.copy(provider = plugin.name) else item
                                 }
                             } ?: emptyList()
-                        } catch (_: Exception) {
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
                             emptyList()
                         }
                     }
@@ -326,7 +475,7 @@ open class ProviderRepository(
             val stremioDeferreds = searchDefs.map { def ->
                 async(Dispatchers.IO) {
                     try {
-                        withTimeoutOrNull(15_000L) {
+                        withTimeoutOrNull(15_000L) { // Netvio keep (102b6b0 build fix): search() has no perCatalogTimeoutMs
                             val url = def.buildCatalogUrl(search = query)
                             val response = com.netvio.core.js.network.httpRequestRaw("GET", url, emptyMap(), "", followRedirects = true)
                             if (response.status in 200..299 && response.body.isNotBlank()) {
@@ -336,35 +485,15 @@ open class ProviderRepository(
                                 )
                             } else emptyList()
                         } ?: emptyList()
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
                         emptyList()
                     }
                 }
             }
 
-            val tmdbDeferred = async(Dispatchers.IO) {
-                try {
-                    withTimeoutOrNull(8000L) {
-                        TmdbBridge.searchMulti(DohDns.metadataClient, query)
-                    } ?: emptyList()
-                } catch (_: Exception) {
-                    emptyList()
-                }
-            }
-
-            val allResults = buildList {
-                addAll(pluginDeferreds.awaitAll().flatten())
-                addAll(stremioDeferreds.awaitAll().flatten())
-                addAll(tmdbDeferred.await())
-            }
-
-            val seen = mutableSetOf<String>()
-            allResults.filter { item ->
-                val key = "${item.type}:${item.id.lowercase().trim()}"
-                seen.add(key)
-            }
+            stremioDeferreds.awaitAll().flatten() + pluginDeferreds.awaitAll().flatten()
         }
-    }
 
     private fun resolveMetaTypeForAddon(manifest: AddonManifest, mediaType: MediaType, rawTypeFromUrl: String?): String? {
         val metaRes = manifest.resources.firstOrNull { it.name.equals("meta", ignoreCase = true) }
@@ -984,10 +1113,14 @@ open class ProviderRepository(
                         val url = rawUrl ?: continue
                         if (seenUrls.add(url)) {
                             val rLabel = stream.quality ?: "Auto"
-                            val cleanServerName = if (stream.addonName.isNotBlank()) {
-                                "${stream.addonName} • ${stream.streamLabel}"
-                            } else {
-                                stream.streamLabel
+                            val hierarchyLabel = listOfNotNull(
+                                stream.server?.trim()?.takeIf { it.isNotBlank() },
+                                stream.subServer?.trim()?.takeIf { it.isNotBlank() && !it.equals(stream.server?.trim(), ignoreCase = true) }
+                            ).joinToString(" › ")
+                            val cleanServerName = when {
+                                hierarchyLabel.isNotBlank() -> hierarchyLabel
+                                stream.addonName.isNotBlank() -> "${stream.addonName} • ${stream.streamLabel}"
+                                else -> stream.streamLabel
                             }
                             val serverLabel = if (stream.isTorrentStream) {
                                 val tag = when {
@@ -998,7 +1131,7 @@ open class ProviderRepository(
                                 "$cleanServerName ($tag)"
                             } else cleanServerName
                             val rawText = "${stream.name.orEmpty()} ${stream.title.orEmpty()} ${stream.quality.orEmpty()} ${stream.description.orEmpty()}"
-                            val parsedHdr = when {
+                            val parsedHdr = stream.hdrType?.takeIf { it.isNotBlank() } ?: when {
                                 rawText.contains("Dolby Vision", ignoreCase = true) || rawText.contains("DoVi", ignoreCase = true) || Regex("""\bDV\b""").containsMatchIn(rawText) -> "DV"
                                 rawText.contains("HDR10+", ignoreCase = true) || rawText.contains("HDR10Plus", ignoreCase = true) -> "HDR10+"
                                 rawText.contains("HDR10", ignoreCase = true) -> "HDR10"
@@ -1006,7 +1139,7 @@ open class ProviderRepository(
                                 rawText.contains("HLG", ignoreCase = true) -> "HLG"
                                 else -> null
                             }
-                            val parsedCodec = when {
+                            val parsedCodec = stream.codec?.takeIf { it.isNotBlank() } ?: when {
                                 rawText.contains("AV1", ignoreCase = true) -> "AV1"
                                 rawText.contains("HEVC", ignoreCase = true) || rawText.contains("H.265", ignoreCase = true) || rawText.contains("x265", ignoreCase = true) || rawText.contains("H265", ignoreCase = true) -> "HEVC"
                                 rawText.contains("AVC", ignoreCase = true) || rawText.contains("H.264", ignoreCase = true) || rawText.contains("x264", ignoreCase = true) || rawText.contains("H264", ignoreCase = true) -> "AVC"
@@ -1014,7 +1147,10 @@ open class ProviderRepository(
                                 else -> null
                             }
                             val effectiveAddon = stream.addonName.ifBlank { stream.sourceName.orEmpty() }
-                            val isM3u8Stream = stream.container == StreamContainer.HLS || url.contains(".m3u8", ignoreCase = true)
+                            val isM3u8Stream = stream.container == StreamContainer.HLS ||
+                                stream.streamType?.equals("hls", ignoreCase = true) == true ||
+                                stream.streamType?.equals("m3u8", ignoreCase = true) == true ||
+                                url.contains(".m3u8", ignoreCase = true)
                             val resolvedContainer = if (stream.container != StreamContainer.AUTO) {
                                 stream.container
                             } else if (isM3u8Stream) {
@@ -1054,7 +1190,17 @@ open class ProviderRepository(
                                 addonName = effectiveAddon,
                                 container = resolvedContainer,
                                 trackers = stream.trackers,
-                                isLive = stream.isLive || (mediaType != null && (mediaType.equals("live", ignoreCase = true) || mediaType.equals("channel", ignoreCase = true) || mediaType.equals("live_tv", ignoreCase = true)))
+                                isLive = stream.isLive || (mediaType != null && (mediaType.equals("live", ignoreCase = true) || mediaType.equals("channel", ignoreCase = true) || mediaType.equals("live_tv", ignoreCase = true))),
+                                description = stream.description,
+                                primaryServer = stream.server,
+                                subServer = stream.subServer,
+                                streamType = stream.streamType,
+                                isAdaptive = stream.isAdaptive,
+                                audioFormat = stream.audioFormat,
+                                sourceType = stream.sourceType,
+                                tags = stream.tags,
+                                language = stream.audioLanguages.firstOrNull(),
+                                isOfficialProvider = stream.isOfficialProvider
                             )
                             send(StreamEmission.SourceFound(src))
                             for (sub in subTracks) {

@@ -6,33 +6,41 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.netvio.ui.theme.Accent
 import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.NetvioRadii
+import com.netvio.ui.theme.GoldAccent
+import com.netvio.ui.theme.TextPrimary
+import com.netvio.ui.theme.tabularNumbers
 
 object LibraryColors {
-    val Background = Color(0xFF0B0B0F)
-    val Surface = Color(0xFF14151F)
-    val SurfaceAlt = Color(0xFF1B1C28)
-    val Crimson = Color(0xFFE50914)
-    val Gold = Color(0xFFD4AF37)
-    val TextWhite = Color(0xFFFFFFFF)
+    val Background = NetvioColors.Background
+    val Surface = NetvioColors.SurfaceLow
+    val SurfaceAlt = NetvioColors.SurfaceMid
+    val Crimson = Accent
+    val Gold = GoldAccent
+    val TextWhite = TextPrimary
     val TextMutedReadable = Color(0xFF9A9BA8)
     val TextMutedDecorative = Color(0xFF6B6C78)
-    val Hairline = Color.White.copy(alpha = 0.14f)
-    val ImageOverlay = Color(0xFF0B0B0F).copy(alpha = 0.55f)
+    val Hairline = NetvioColors.HairlineDivider
+    val ImageOverlay = NetvioColors.Background.copy(alpha = 0.55f)
 
-    val GlassFill = Color.White.copy(alpha = 0.07f)
-    val GlassFallback = Color(0xFF14151F).copy(alpha = 0.94f)
-    val GlassBorder = Color.White.copy(alpha = 0.16f)
-    val GlassBorderActive = Color.White.copy(alpha = 0.32f)
-    val TextMuted55 = Color.White.copy(alpha = 0.55f)
-    val TextMuted45 = Color.White.copy(alpha = 0.45f)
+    val GlassFill = NetvioColors.SurfaceSubtle
+    val GlassFallback = NetvioColors.GlassFallbackDark
+    val GlassBorder = NetvioGlassTokens.HairlineBorder
+    val GlassBorderActive = NetvioColors.HairlineBorderActive
+    val TextMuted55 = NetvioColors.TextWhite54
+    val TextMuted45 = NetvioColors.TextWhite45
     val ProgressTrack = Color.White.copy(alpha = 0.14f)
     val ProgressFill = Color.White.copy(alpha = 0.85f)
 
-    val HazeIndigo = Color(0xFF2A2859)
-    val HazeRose = Color(0xFF5A2542)
-    val HazeViolet = Color(0xFF3B2358)
-    val HazeTeal = Color(0xFF1A454D)
+    val HazeIndigo = NetvioColors.AmbientIndigo
+    val HazeRose = NetvioColors.AmbientRose
+    val HazeViolet = NetvioColors.AmbientViolet
+    val HazeTeal = NetvioColors.AmbientTeal
 }
 
 object LibraryTypography {
@@ -46,7 +54,7 @@ object LibraryTypography {
         color = LibraryColors.TextWhite
     )
 
-    // Storage hero numeral: about 54sp, Medium, very tight tracking
+    // Storage hero numeral: 54sp, Medium, very tight tracking, tabular figures
     val storageHeroNumeral = TextStyle(
         fontFamily = AppFontFamily,
         fontWeight = FontWeight.Medium,
@@ -54,7 +62,7 @@ object LibraryTypography {
         lineHeight = 58.sp,
         letterSpacing = (-0.05).em,
         color = LibraryColors.TextWhite
-    )
+    ).tabularNumbers()
 
     val storageHeroUnit = TextStyle(
         fontFamily = AppFontFamily,
@@ -64,7 +72,7 @@ object LibraryTypography {
         color = LibraryColors.TextMutedReadable
     )
 
-    // Row file size numeral: 22sp, Medium, tight tracking
+    // Row file size numeral: 22sp, Medium, tight tracking, tabular figures
     val rowSizeNumeral = TextStyle(
         fontFamily = AppFontFamily,
         fontWeight = FontWeight.Medium,
@@ -72,7 +80,7 @@ object LibraryTypography {
         lineHeight = 26.sp,
         letterSpacing = (-0.04).em,
         color = LibraryColors.TextWhite
-    )
+    ).tabularNumbers()
 
     val rowSizeUnit = TextStyle(
         fontFamily = AppFontFamily,
@@ -99,7 +107,7 @@ object LibraryTypography {
         fontSize = 12.sp,
         lineHeight = 16.sp,
         color = LibraryColors.TextMutedReadable
-    )
+    ).tabularNumbers()
 
     // Poster grid title: 13sp Medium
     val gridTitle = TextStyle(
@@ -118,15 +126,14 @@ object LibraryTypography {
         fontSize = 11.sp,
         lineHeight = 15.sp,
         color = LibraryColors.TextMutedReadable
-    )
+    ).tabularNumbers()
 
-    // Section labels: 11sp muted, small positive tracking
+    // Section labels: 11sp muted
     val sectionLabel = TextStyle(
         fontFamily = AppFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 14.sp,
-        letterSpacing = 0.05.em,
         color = LibraryColors.TextMutedReadable
     )
 
@@ -169,42 +176,41 @@ object LibraryTypography {
         color = LibraryColors.TextWhite
     )
 
-    // Redesigned Page headline ("Library"): 34 sp, medium, tight line height
+    // Page headline ("Library"): 34sp, medium, tight line height
     val pageHeadline = TextStyle(
         fontFamily = AppFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 34.sp,
-        lineHeight = 34.sp,
+        lineHeight = 36.sp,
         letterSpacing = (-0.03).em,
-        color = Color.White
+        color = TextPrimary
     )
 
-    // Storage hero numeral 64sp medium
+    // Storage hero numeral 64sp medium, tabular figures
     val storageHeroNumeral64 = TextStyle(
         fontFamily = AppFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 64.sp,
         lineHeight = 64.sp,
         letterSpacing = (-0.03).em,
-        color = Color.White
-    )
+        color = TextPrimary
+    ).tabularNumbers()
 
     val storageHeroUnit18 = TextStyle(
         fontFamily = AppFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 18.sp,
         lineHeight = 22.sp,
-        color = Color.White.copy(alpha = 0.50f)
+        color = NetvioColors.TextWhite54
     )
 
-    // Section labels 11sp uppercase, wide tracking
+    // Calm sentence-case section label (11sp, readable 54% contrast, no excessive uppercase tracking)
     val sectionLabel11 = TextStyle(
         fontFamily = AppFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 14.sp,
-        letterSpacing = 0.08.em,
-        color = Color.White.copy(alpha = 0.45f)
+        color = NetvioColors.TextWhite54
     )
 
     // Title 15sp Medium
@@ -213,7 +219,7 @@ object LibraryTypography {
         fontWeight = FontWeight.Medium,
         fontSize = 15.sp,
         lineHeight = 20.sp,
-        color = Color.White
+        color = TextPrimary
     )
 
     // Title 14sp
@@ -222,17 +228,17 @@ object LibraryTypography {
         fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
         lineHeight = 18.sp,
-        color = Color.White
+        color = TextPrimary
     )
 
-    // Metadata 11-12sp, 55% white
+    // Metadata 11.5sp, 54% white, tabular figures
     val metadata11 = TextStyle(
         fontFamily = AppFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 11.5.sp,
         lineHeight = 15.sp,
-        color = Color.White.copy(alpha = 0.55f)
-    )
+        color = NetvioColors.TextWhite54
+    ).tabularNumbers()
 
     // Tab labels 14sp
     val tab14Active = TextStyle(
@@ -240,7 +246,7 @@ object LibraryTypography {
         fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
         lineHeight = 18.sp,
-        color = Color.White
+        color = TextPrimary
     )
 
     val tab14Inactive = TextStyle(
@@ -248,7 +254,7 @@ object LibraryTypography {
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 18.sp,
-        color = Color.White.copy(alpha = 0.50f)
+        color = NetvioColors.TextWhite54
     )
 
     // Continue card title 26sp
@@ -258,40 +264,40 @@ object LibraryTypography {
         fontSize = 26.sp,
         lineHeight = 28.sp,
         letterSpacing = (-0.03).em,
-        color = Color.White
+        color = TextPrimary
     )
 }
 
 object LibraryDimens {
-    val hairline = 0.5.dp
-    val underlineHeight = 2.dp
-    val minTouchTarget = 48.dp
-    val progressBarHeight = 2.dp
+    val hairline = Dimens.HairlineWidth
+    val underlineHeight = Dimens.spacing2
+    val minTouchTarget = Dimens.minTouchTarget
+    val progressBarHeight = Dimens.spacing2
     val toggleWidth = 34.dp
     val toggleHeight = 20.dp
     val toggleKnobSize = 16.dp
     val dropdownHeight = 32.dp
-    val dropdownRadius = 12.dp
-    val chipRadius = 10.dp
-    val controlRadius = 14.dp
+    val dropdownRadius = NetvioRadii.m
+    val chipRadius = NetvioRadii.s
+    val controlRadius = NetvioRadii.card
     val iconTileRadius = 14.dp
-    val storageMeterHeight = 4.dp
-    val progressRingSize = 30.dp
-    val progressRingStroke = 2.dp
-    val badgeDiscSize = 22.dp
-    val selectCircleSize = 22.dp
-    val rowThumbWidth = 44.dp
-    val rowThumbHeight = 64.dp
-    val rowThumbRadius = 6.dp
-    val posterCornerRadius = 10.dp
+    val storageMeterHeight = Dimens.spacing4
+    val progressRingSize = 32.dp
+    val progressRingStroke = Dimens.spacing2
+    val badgeDiscSize = 24.dp
+    val selectCircleSize = 24.dp
+    val rowThumbWidth = 40.dp
+    val rowThumbHeight = 60.dp
+    val rowThumbRadius = NetvioRadii.s
+    val posterCornerRadius = NetvioRadii.s
     val continueCardHeight = 148.dp
-    val continueCardRadius = 18.dp
+    val continueCardRadius = NetvioRadii.card
     val bannerHeight = 210.dp
-    val bannerRadius = 14.dp
+    val bannerRadius = NetvioRadii.m
     val detailMosaicHeight = 220.dp
     val detailThumbWidth = 36.dp
     val detailThumbHeight = 52.dp
-    val detailThumbRadius = 5.dp
+    val detailThumbRadius = NetvioRadii.xs
 }
 
 /**

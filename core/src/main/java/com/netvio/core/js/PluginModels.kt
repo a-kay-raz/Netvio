@@ -40,6 +40,21 @@ fun computeCanonicalRepoId(repoUrl: String): String {
     return "repo_" + digest.take(16).joinToString("") { "%02x".format(it) }
 }
 
+const val OFFICIAL_EUTHOPIAR_REPO_URL =
+    "https://raw.githubusercontent.com/TheARCreactorGUY/Plugins/main/manifest.json"
+
+fun isOfficialEuthopiarRepo(repoUrl: String): Boolean {
+    val norm = repoUrl.trim().lowercase()
+    return norm.contains("thearcreactorguy/plugins")
+}
+
+private val ANIME_OR_CARTOON_SPECIALIST_IDS = setOf(
+    "allanime", "allwish", "animekai", "anizone", "anikototv", "anidb",
+    "animepahe", "animesalt", "animedekho", "animetsu", "animeworld",
+    "anime-sama", "animezey", "hianime", "reanime", "gogoanime", "aniwave",
+    "topcartoons", "onlykdrama"
+)
+
 @Serializable
 data class PluginScraper(
     val id: String,
@@ -58,6 +73,23 @@ data class PluginScraper(
 ) {
     val canonicalRepoId: String
         get() = if (repoId.isNotBlank()) repoId else computeCanonicalRepoId(repositoryUrl)
+
+    val isOfficialEuthopiar: Boolean
+        get() = isOfficialEuthopiarRepo(repositoryUrl)
+
+    val isAnimeSpecialized: Boolean
+        get() {
+            if (isOfficialEuthopiar) return false
+            val normTypes = supportedTypes.map { normalizePluginType(it) }.distinct()
+            if (normTypes.isNotEmpty() && normTypes.all { it == "anime" }) return true
+            val cleanId = id.substringAfter(":").lowercase().trim()
+            val cleanName = name.lowercase().trim()
+            return cleanId in ANIME_OR_CARTOON_SPECIALIST_IDS ||
+                cleanId.contains("anime") ||
+                cleanId.contains("cartoon") ||
+                cleanName.contains("anime") ||
+                cleanName.contains("cartoon")
+        }
 
     fun supportsType(type: String): Boolean {
         if (supportedTypes.isNullOrEmpty()) return true
@@ -175,10 +207,20 @@ data class PluginRuntimeResult(
     val trackers: List<String>? = null,
     val drm: DrmConfig? = null,
     val manifestContent: String? = null,
-    val rawTitle: String? = null
+    val rawTitle: String? = null,
+    val description: String? = null,
+    val server: String? = null,
+    val subServer: String? = null,
+    val streamType: String? = null,
+    val isAdaptive: Boolean? = null,
+    val hdrType: String? = null,
+    val codec: String? = null,
+    val audioFormat: String? = null,
+    val sourceType: String? = null,
+    val tags: List<String>? = null
 ) {
     fun inferContainer(scraperFormats: List<String>? = null): StreamContainer {
-        val explicit = (format ?: type)?.lowercase()?.trim()
+        val explicit = (format ?: streamType ?: type)?.lowercase()?.trim()
         if (explicit != null) {
             when {
                 explicit == "mpd" || explicit == "dash" || explicit.contains("dash") -> return StreamContainer.DASH
@@ -225,10 +267,15 @@ data class PluginRuntimeResult(
     fun toStreamSource(scraperFormats: List<String>? = null): StreamSource {
         val detectedContainer = inferContainer(scraperFormats)
         val isM3u8 = detectedContainer == StreamContainer.HLS ||
+                streamType?.equals("hls", ignoreCase = true) == true ||
+                streamType?.equals("m3u8", ignoreCase = true) == true ||
                 type?.equals("m3u8", ignoreCase = true) == true ||
                 url.contains(".m3u8", ignoreCase = true) ||
                 url.contains("hls", ignoreCase = true)
-        val cleanServerName = name ?: provider ?: "Server"
+        val cleanServerName = listOfNotNull(
+            server?.trim()?.takeIf { it.isNotBlank() },
+            subServer?.trim()?.takeIf { it.isNotBlank() && !it.equals(server?.trim(), ignoreCase = true) }
+        ).joinToString(" › ").ifBlank { name ?: provider ?: "Server" }
         val qualityLabel = quality ?: "Auto"
         return StreamSource(
             url = url,
@@ -242,10 +289,21 @@ data class PluginRuntimeResult(
             seeders = seeders,
             subtitles = toSubtitles(),
             size = size,
+            hdrType = hdrType,
+            codec = codec,
             container = detectedContainer,
             drm = drm,
             trackers = trackers ?: emptyList(),
-            manifestContent = manifestContent
+            manifestContent = manifestContent,
+            description = description,
+            primaryServer = server,
+            subServer = subServer,
+            streamType = streamType ?: type,
+            isAdaptive = isAdaptive,
+            audioFormat = audioFormat,
+            sourceType = sourceType,
+            tags = tags.orEmpty(),
+            language = language
         )
     }
 

@@ -3,7 +3,6 @@ package com.netvio.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
@@ -12,19 +11,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.Background
 import com.netvio.ui.theme.Dimens
-import com.netvio.ui.theme.Outline
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.ShapeFull
-import com.netvio.ui.theme.SurfaceHigh
 import com.netvio.ui.theme.SurfaceMid
 import com.netvio.ui.theme.TextPrimary
 import com.netvio.ui.theme.TextSecondary
@@ -57,7 +54,7 @@ fun AppFilterChip(
                 .clip(ShapeFull)
                 .background(if (selected) TextPrimary else SurfaceMid)
                 .then(
-                    if (!selected) Modifier.border(1.dp, Outline, ShapeFull) else Modifier
+                    if (!selected) Modifier.border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeFull) else Modifier
                 )
                 .padding(horizontal = Dimens.spacing16),
             contentAlignment = Alignment.Center
@@ -66,7 +63,9 @@ fun AppFilterChip(
                 text = text,
                 style = AppTypography.labelLarge,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) Background else TextSecondary
+                color = if (selected) Background else TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

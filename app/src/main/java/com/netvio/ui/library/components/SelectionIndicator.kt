@@ -1,9 +1,8 @@
 package com.netvio.ui.library.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,26 +10,27 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.dp
-import com.netvio.ui.library.LibraryColors
 import com.netvio.ui.library.LibraryDimens
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.Motion
 
 /**
- * 22dp circle selection indicator:
- * - Fluid state morphing: background color and check alpha blend seamlessly.
- * - Unselected: hairline circle (35% white border over obsidian depth).
- * - Selected: solid white disc with high-contrast dark check (#0B0B0F).
+ * Circular multi-select indicator rendered strictly via GPU compositor layers.
+ * - Unselected: 0.5dp hairline circle over obsidian depth.
+ * - Selected: solid white disc with high-contrast dark check.
  */
 @Composable
 fun SelectionIndicator(
@@ -40,43 +40,45 @@ fun SelectionIndicator(
     val reduceMotion = LocalReduceMotion.current
     val scale by animateFloatAsState(
         targetValue = if (isSelected) 1f else 0.92f,
-        animationSpec = if (reduceMotion) spring(stiffness = Spring.StiffnessHigh)
-        else spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringMicro,
         label = "selectSpring"
     )
 
     val animatedBg by animateColorAsState(
-        targetValue = if (isSelected) Color.White else Color(0xFF0B0B0F).copy(alpha = 0.65f),
-        animationSpec = if (reduceMotion) tween(0) else tween(160),
+        targetValue = if (isSelected) Color.White else NetvioColors.Background.copy(alpha = 0.65f),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationExit, easing = Motion.EaseOutQuint),
         label = "selectBg"
     )
     val animatedBorderColor by animateColorAsState(
         targetValue = if (isSelected) Color.Transparent else Color.White.copy(alpha = 0.35f),
-        animationSpec = if (reduceMotion) tween(0) else tween(160),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationExit, easing = Motion.EaseOutQuint),
         label = "selectBorder"
     )
     val checkAlpha by animateFloatAsState(
         targetValue = if (isSelected) 1f else 0f,
-        animationSpec = if (reduceMotion) tween(0) else tween(120),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationSnap, easing = Motion.EaseOutQuint),
         label = "checkAlpha"
     )
 
     Box(
         modifier = modifier
             .size(LibraryDimens.selectCircleSize)
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(CircleShape)
             .background(animatedBg)
-            .border(1.dp, animatedBorderColor, CircleShape),
+            .border(NetvioGlassTokens.HairlineWidth, animatedBorderColor, CircleShape),
         contentAlignment = Alignment.Center
     ) {
         if (checkAlpha > 0f) {
             Icon(
-                imageVector = Icons.Default.Check,
+                imageVector = Icons.Outlined.Check,
                 contentDescription = "Selected",
-                tint = Color(0xFF0B0B0F),
+                tint = NetvioColors.TextDark,
                 modifier = Modifier
-                    .size(14.dp)
+                    .size(Dimens.iconS)
                     .graphicsLayer { alpha = checkAlpha }
             )
         }

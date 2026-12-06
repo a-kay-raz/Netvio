@@ -1,18 +1,33 @@
 package com.netvio.ui.player
 
-import androidx.compose.animation.*
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import com.netvio.ui.icons.LucideIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,15 +44,19 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.HairlineWidth
 import com.netvio.ui.theme.LocalReduceMotion
 import kotlin.math.roundToInt
 
 /**
- * Modern floating Skip Intro / Skip Outro pill with a 6-second perimeter countdown line.
- * Refined, compact 34dp pill with mathematically aligned perimeter progressive stroke,
- * outline icons, medium typography, 98% press scale, and clean touch separation.
+ * Floating Skip Intro / Skip Outro capsule with a 6-second perimeter countdown line.
+ * Compact 36dp visual pill centered inside a 48dp accessible hit box, outline icons,
+ * tabular countdown numerals, and Reduce Motion support.
  */
 @Composable
 fun SkipIntroOverlay(
@@ -66,133 +85,142 @@ fun SkipIntroOverlay(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeInMs else 250)) +
-                slideInHorizontally(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeInMs else 250)) { -it },
-        exit = fadeOut(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeOutMs else 200)) +
-                slideOutHorizontally(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeOutMs else 200)) { -it },
+        enter = if (reduceMotion) {
+            fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
+        } else {
+            fadeIn(tween(PlayerTokens.ControlsShowDuration, easing = PlayerTokens.EaseOut)) +
+                slideInHorizontally(tween(PlayerTokens.ControlsShowDuration, easing = PlayerTokens.EaseOut)) { -it / 2 }
+        },
+        exit = if (reduceMotion) {
+            fadeOut(tween(PlayerTokens.ReduceMotionFadeOutMs))
+        } else {
+            fadeOut(tween(PlayerTokens.ControlsHideDuration, easing = PlayerTokens.EaseIn)) +
+                slideOutHorizontally(tween(PlayerTokens.ControlsHideDuration, easing = PlayerTokens.EaseIn)) { -it / 2 }
+        },
         modifier = modifier
     ) {
-        val pillShape = CircleShape
-
         Box(
-            modifier = Modifier
-                .height(34.dp)
-                .clip(pillShape)
-                .background(PlayerTokens.VideoOverlayGlassFill)
-                .drawWithContent {
-                    drawContent()
-
-                    // Exact perimeter track & animated countdown stroke
-                    val strokeWidth = 1.5.dp.toPx()
-                    if (size.width > strokeWidth && size.height > strokeWidth) {
-                        val halfStroke = strokeWidth / 2f
-                        val arcW = size.width - strokeWidth
-                        val arcH = size.height - strokeWidth
-                        val cornerRadius = CornerRadius(arcH / 2f, arcH / 2f)
-
-                        val perimeterPath = Path().apply {
-                            addRoundRect(
-                                RoundRect(
-                                    rect = Rect(Offset(halfStroke, halfStroke), Size(arcW, arcH)),
-                                    cornerRadius = cornerRadius
-                                )
-                            )
-                        }
-
-                        // Base perimeter track (subtle 16% white)
-                        drawPath(
-                            path = perimeterPath,
-                            color = Color.White.copy(alpha = 0.16f),
-                            style = Stroke(width = strokeWidth)
-                        )
-
-                        // Active animated progressive line
-                        if (animProgress.value > 0.005f) {
-                            val pathMeasure = PathMeasure().apply {
-                                setPath(perimeterPath, forceClosed = true)
-                            }
-                            val activeLength = pathMeasure.length * animProgress.value
-                            val activePath = Path()
-                            pathMeasure.getSegment(0f, activeLength, activePath, startWithMoveTo = true)
-                            drawPath(
-                                path = activePath,
-                                color = Color.White.copy(alpha = 0.90f),
-                                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                            )
-                        }
-                    }
-                }
-                .playerPressable(role = Role.Button, onClickLabel = skipLabel) { onSkip() }
-                .padding(start = 12.dp, end = 5.dp),
+            modifier = Modifier.heightIn(min = Dimens.minTouchTarget),
             contentAlignment = Alignment.Center
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            Box(
+                modifier = Modifier
+                    .height(36.dp)
+                    .widthIn(max = 260.dp)
+                    .videoOverlayGlass(shape = CircleShape)
+                    .drawWithContent {
+                        drawContent()
+
+                        val strokeWidth = Dimens.StrokeWidthEmphasized.toPx()
+                        if (size.width > strokeWidth && size.height > strokeWidth) {
+                            val halfStroke = strokeWidth / 2f
+                            val arcW = size.width - strokeWidth
+                            val arcH = size.height - strokeWidth
+                            val cornerRadius = CornerRadius(arcH / 2f, arcH / 2f)
+
+                            val perimeterPath = Path().apply {
+                                addRoundRect(
+                                    RoundRect(
+                                        rect = Rect(Offset(halfStroke, halfStroke), Size(arcW, arcH)),
+                                        cornerRadius = cornerRadius
+                                    )
+                                )
+                            }
+
+                            drawPath(
+                                path = perimeterPath,
+                                color = NetvioColors.HairlineBorder,
+                                style = Stroke(width = strokeWidth)
+                            )
+
+                            if (animProgress.value > 0.005f) {
+                                val pathMeasure = PathMeasure().apply {
+                                    setPath(perimeterPath, forceClosed = true)
+                                }
+                                val activeLength = pathMeasure.length * animProgress.value
+                                val activePath = Path()
+                                pathMeasure.getSegment(0f, activeLength, activePath, startWithMoveTo = true)
+                                drawPath(
+                                    path = activePath,
+                                    color = Color.White.copy(alpha = 0.90f),
+                                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                                )
+                            }
+                        }
+                    }
+                    .playerPressable(role = Role.Button, onClickLabel = skipLabel) { onSkip() }
+                    .padding(start = Dimens.spacing12, end = Dimens.spacing4),
+                contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = LucideIcons.FastForward,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(14.dp)
-                )
-
-                Text(
-                    text = skipLabel,
-                    style = PlayerTokens.RowTitle.copy(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = Color.White
-                )
-
-                // 6s countdown counter badge
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.16f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
-                    Text(
-                        text = "${remainingSeconds.coerceAtLeast(1)}s",
-                        style = PlayerTokens.PillText.copy(fontSize = 10.sp),
-                        color = Color.White
+                    Icon(
+                        imageVector = LucideIcons.FastForward,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(Dimens.iconS)
                     )
-                }
 
-                // Vertical hairline separator before close button
-                Spacer(
-                    modifier = Modifier
-                        .width(0.5.dp)
-                        .height(14.dp)
-                        .background(Color.White.copy(alpha = 0.20f))
-                )
-
-                // Fast dismiss (X) button with 26dp hit box
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .playerPressable(
-                            role = Role.Button,
-                            onClickLabel = "Dismiss",
-                            onClick = onDismiss
+                    Text(
+                        text = skipLabel,
+                        style = PlayerTokens.RowTitle.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
                         ),
-                    contentAlignment = Alignment.Center
-                ) {
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+
                     Box(
                         modifier = Modifier
-                            .size(18.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.12f)),
+                            .background(NetvioColors.HairlineBorder)
+                            .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing2)
+                    ) {
+                        Text(
+                            text = "${remainingSeconds.coerceAtLeast(1)}s",
+                            style = PlayerTokens.PillText.copy(fontSize = 11.sp),
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    Spacer(
+                        modifier = Modifier
+                            .width(HairlineWidth)
+                            .height(Dimens.spacing16)
+                            .background(NetvioColors.HairlineBorder)
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .size(Dimens.minTouchTarget)
+                            .playerPressable(
+                                role = Role.Button,
+                                onClickLabel = "Dismiss",
+                                onClick = onDismiss
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "Dismiss",
-                            tint = Color.White.copy(alpha = 0.75f),
-                            modifier = Modifier.size(11.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(Dimens.iconM)
+                                .clip(CircleShape)
+                                .background(NetvioColors.SurfacePressed),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Dismiss",
+                                tint = NetvioColors.TextWhite82,
+                                modifier = Modifier.size(Dimens.iconXS)
+                            )
+                        }
                     }
                 }
             }

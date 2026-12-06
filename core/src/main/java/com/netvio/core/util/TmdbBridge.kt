@@ -55,6 +55,8 @@ object TmdbBridge {
     private val enrichedCache = ConcurrentHashMap<String, EnrichedMetadata>()
     private val seasonCache = ConcurrentHashMap<String, Map<Int, EpisodeDetail>>()
     private val cachedHomeCatalog = ConcurrentHashMap<String, Pair<Long, List<CatalogRow>>>()
+    @Volatile
+    private var cachedAnimeCatalog: Pair<Long, List<CatalogRow>>? = null
     private val nowPlayingMovieIds = ConcurrentHashMap.newKeySet<String>()
 
     fun resolveReleaseStatus(
@@ -289,6 +291,7 @@ object TmdbBridge {
 
     fun clearHomeCatalogCache() {
         cachedHomeCatalog.clear()
+        cachedAnimeCatalog = null
     }
 
     internal fun clearCachesForTesting() {
@@ -296,6 +299,7 @@ object TmdbBridge {
         enrichedCache.clear()
         seasonCache.clear()
         cachedHomeCatalog.clear()
+        cachedAnimeCatalog = null
         imdbIdCache.clear()
         rawDetailsJsonCache.clear()
         rawExternalIdsJsonCache.clear()
@@ -482,6 +486,26 @@ object TmdbBridge {
     /**
      * Centralized method to fetch the top 10 trending items for a media type from TMDB.
      */
+    /**
+     * Fetches dedicated Top 10 trending Anime today using Japanese animation discover filtering.
+     */
+    suspend fun fetchAnimeTopTen(
+        language: String = "en-US",
+        client: OkHttpClient = DohDns.metadataClient,
+        apiKey: String = DEFAULT_API_KEY,
+        dispatcher: CoroutineDispatcher = Dispatchers.IO
+    ): List<MediaItem> = withContext(dispatcher) {
+        val todayStr = java.time.LocalDate.now().toString()
+        val url = appendApiKey(
+            "$BASE_URL/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc&first_air_date.lte=$todayStr&language=$language",
+            apiKey
+        )
+        fetchTopTenFromUrl(url = url, type = MediaType.ANIME, client = client)
+    }
+
+    /**
+     * Fetches the top 10 daily trending movies or TV series from TMDB for the Home "Top 10 today" showcase.
+     */
     suspend fun fetchTrendingTopTen(
         type: MediaType,
         language: String = "en-US",
@@ -587,6 +611,70 @@ object TmdbBridge {
                 val body = response.body?.string() ?: return@withContext emptyList()
                 val parsed = json.parseToJsonElement(body).jsonObject
                 val results = parsed["results"]?.jsonArray ?: return@withContext emptyList()
+
+                val items = mutableListOf<MediaItem>()
+                for (elem in results) {
+                    if (items.size >= 10) break
+                    val obj = elem.jsonObject
+                    val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: continue
+                    val posterPath = obj["poster_path"]?.jsonPrimitive?.contentOrNull
+                    if (posterPath.isNullOrBlank()) continue
+
+                    val title = obj["title"]?.jsonPrimitive?.contentOrNull
+                        ?: obj["name"]?.jsonPrimitive?.contentOrNull
+                        ?: "Untitled"
+                    val backdropPath = obj["backdrop_path"]?.jsonPrimitive?.contentOrNull
+                    val voteAverage = obj["vote_average"]?.jsonPrimitive?.doubleOrNull
+                    val releaseDate = obj["release_date"]?.jsonPrimitive?.contentOrNull
+                        ?: obj["first_air_date"]?.jsonPrimitive?.contentOrNull
+                    val year = releaseDate?.take(4)?.toIntOrNull()
+
+                    val posterUrl = "https://image.tmdb.org/t/p/w780$posterPath"
+                    val backdropUrl = backdropPath?.let { "https://image.tmdb.org/t/p/w1280$it" }
+                    val ratingStr = voteAverage?.let { String.format(Locale.US, "%.1f", it) }
+
+                    val relStatus = resolveReleaseStatus(id, type == MediaType.TV_SERIES || type == MediaType.ANIME, releaseDate, null)
+                    items.add(
+                        MediaItem(
+                            id = id,
+                            title = title,
+                            url = "",
+                            posterUrl = posterUrl,
+                            backdropUrl = backdropUrl,
+                            type = type,
+                            year = year,
+                            rating = ratingStr,
+                            quality = "1080p",
+                            provider = "tmdb",
+                            releaseDate = releaseDate,
+                            releaseStatus = relStatus
+                        )
+                    )
+                }
+                items
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun fetchTopTenFromUrl(
+        url: String,
+        type: MediaType,
+        client: OkHttpClient
+    ): List<MediaItem> {
+        return try {
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", DEFAULT_USER_AGENT)
+                .get()
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return emptyList()
+                val body = response.body?.string() ?: return emptyList()
+                val parsed = json.parseToJsonElement(body).jsonObject
+                val results = parsed["results"]?.jsonArray ?: return emptyList()
 
                 val items = mutableListOf<MediaItem>()
                 for (elem in results) {
@@ -1925,7 +2013,8 @@ object TmdbBridge {
         apiKey: String = DEFAULT_API_KEY,
         eyebrow: String? = null,
         subtitle: String? = null,
-        catalogKey: String? = null
+        catalogKey: String? = null,
+        forceItemType: MediaType? = null
     ): CatalogRow? = withContext(Dispatchers.IO) {
         val feedForcedStatus = when {
             url.contains("/movie/now_playing") || url.contains("with_release_type=2|3") || title.contains("In Cinemas", ignoreCase = true) -> ReleaseStatus.IN_CINEMAS
@@ -1945,7 +2034,8 @@ object TmdbBridge {
                     val obj = elem.jsonObject
                     val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: continue
                     val mediaTypeStr = obj["media_type"]?.jsonPrimitive?.contentOrNull
-                    val isTv = mediaTypeStr == "tv" || obj.containsKey("first_air_date") || obj.containsKey("name")
+                    val isTv = forceItemType?.let { it == MediaType.TV_SERIES || it == MediaType.ANIME }
+                        ?: (mediaTypeStr == "tv" || obj.containsKey("first_air_date") || obj.containsKey("name"))
                     val itemTitle = obj["title"]?.jsonPrimitive?.contentOrNull
                         ?: obj["name"]?.jsonPrimitive?.contentOrNull
                         ?: "Unknown"
@@ -1968,7 +2058,7 @@ object TmdbBridge {
                             url = "tmdb://$id",
                             posterUrl = posterUrl,
                             backdropUrl = backdropUrl,
-                            type = if (isTv) MediaType.TV_SERIES else MediaType.MOVIE,
+                            type = forceItemType ?: if (isTv) MediaType.TV_SERIES else MediaType.MOVIE,
                             year = year,
                             rating = vote?.let { String.format(Locale.US, "%.1f", it) },
                             quality = "1080p",
@@ -2000,7 +2090,7 @@ object TmdbBridge {
                             if (item.id in topIdsToResolve) {
                                 async {
                                     val logo = kotlinx.coroutines.withTimeoutOrNull(2200L) {
-                                        resolveLogo(client, item.id, item.type == MediaType.TV_SERIES, apiKey = apiKey)
+                                        resolveLogo(client, item.id, item.type == MediaType.TV_SERIES || item.type == MediaType.ANIME, apiKey = apiKey)
                                     }
                                     item.copy(logoUrl = logo)
                                 }
@@ -2186,6 +2276,98 @@ object TmdbBridge {
 
         if (result.isNotEmpty()) {
             cachedHomeCatalog["india"] = Pair(now, result)
+        }
+        result
+    }
+
+    internal fun buildAnimeCatalogFeeds(apiKey: String = DEFAULT_API_KEY): List<Pair<FeedDef, MediaType>> = listOf(
+        FeedDef(
+            title = "Trending Anime Series",
+            url = appendApiKey("$BASE_URL/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc", apiKey),
+            resolveLogos = false,
+            eyebrow = "ANIME",
+            subtitle = "Most popular anime series right now"
+        ) to MediaType.ANIME,
+        FeedDef(
+            title = "Top Rated Anime Series",
+            url = appendApiKey("$BASE_URL/discover/tv?with_genres=16&with_original_language=ja&sort_by=vote_average.desc&vote_count.gte=250", apiKey),
+            resolveLogos = false,
+            eyebrow = "TOP RATED",
+            subtitle = "Highest rated anime by viewers"
+        ) to MediaType.ANIME,
+        FeedDef(
+            title = "Popular Anime Movies",
+            url = appendApiKey("$BASE_URL/discover/movie?with_genres=16&with_original_language=ja&sort_by=popularity.desc", apiKey),
+            resolveLogos = false,
+            eyebrow = "ANIME FILMS",
+            subtitle = "Trending Japanese animated feature films"
+        ) to MediaType.MOVIE,
+        FeedDef(
+            title = "Action & Shonen Anime",
+            url = appendApiKey("$BASE_URL/discover/tv?with_genres=16,10759&with_original_language=ja&sort_by=popularity.desc", apiKey),
+            resolveLogos = false,
+            eyebrow = "ACTION",
+            subtitle = "High-energy battles & adventure"
+        ) to MediaType.ANIME,
+        FeedDef(
+            title = "Fantasy & Sci-Fi Anime",
+            url = appendApiKey("$BASE_URL/discover/tv?with_genres=16,10765&with_original_language=ja&sort_by=popularity.desc", apiKey),
+            resolveLogos = false,
+            eyebrow = "FANTASY",
+            subtitle = "Isekai, magic & futuristic worlds"
+        ) to MediaType.ANIME,
+        FeedDef(
+            title = "Comedy & Slice of Life Anime",
+            url = appendApiKey("$BASE_URL/discover/tv?with_genres=16,35&with_original_language=ja&sort_by=popularity.desc", apiKey),
+            resolveLogos = false,
+            eyebrow = "COMEDY",
+            subtitle = "Lighthearted laughs & everyday stories"
+        ) to MediaType.ANIME,
+        FeedDef(
+            title = "Critically Acclaimed Anime Films",
+            url = appendApiKey("$BASE_URL/discover/movie?with_genres=16&with_original_language=ja&sort_by=vote_average.desc&vote_count.gte=300", apiKey),
+            resolveLogos = false,
+            eyebrow = "CLASSICS",
+            subtitle = "Masterpieces of Japanese animation"
+        ) to MediaType.MOVIE
+    )
+
+    suspend fun fetchAnimeCatalog(
+        client: OkHttpClient,
+        apiKey: String = DEFAULT_API_KEY
+    ): List<CatalogRow> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        cachedAnimeCatalog?.let { (cachedTime, list) ->
+            if (now - cachedTime < 15 * 60 * 1000L && list.isNotEmpty()) {
+                return@withContext list
+            }
+        }
+        val feeds = buildAnimeCatalogFeeds(apiKey)
+        val result = try {
+            coroutineScope {
+                feeds.map { (feed, itemType) ->
+                    async {
+                        kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                            fetchCatalogRow(
+                                client = client,
+                                title = feed.title,
+                                url = feed.url,
+                                providerName = "tmdb",
+                                resolveLogos = feed.resolveLogos,
+                                apiKey = apiKey,
+                                eyebrow = feed.eyebrow,
+                                subtitle = feed.subtitle,
+                                forceItemType = itemType
+                            )
+                        }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (result.isNotEmpty()) {
+            cachedAnimeCatalog = Pair(now, result)
         }
         result
     }

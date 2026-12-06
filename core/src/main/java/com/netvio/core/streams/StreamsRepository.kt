@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -386,8 +387,24 @@ object StreamsRepository {
                 absoluteEpisode = absoluteEpisode
             )
 
-            // Concurrently query each enabled JS scraper
-            scrapers.forEach { scraper ->
+            // Concurrently query each enabled JS scraper using 3-tier priority scheduling
+            // Tier 0: Euthopiar Official Plugins (0ms)
+            // Tier 1: Healthy non-anime-specialist 3rd-party scrapers (150ms yield when official present)
+            // Tier 2: Degraded scrapers or anime-specialist 3rd-party scrapers on non-anime lookups (400ms yield)
+            val isAnimeLookup = normType.equals("anime", ignoreCase = true)
+            val hasOfficial = scrapers.any { it.isOfficialEuthopiar }
+            val prioritizedScrapers = scrapers.map { scraper ->
+                val tier = when {
+                    scraper.isOfficialEuthopiar -> 0
+                    !isAnimeLookup && scraper.isAnimeSpecialized -> 2
+                    PluginRuntime.isScraperDegraded(scraper.id) -> 2
+                    else -> 1
+                }
+                scraper to tier
+            }.sortedBy { it.second }
+            val hasTier0Or1 = prioritizedScrapers.any { it.second <= 1 }
+
+            prioritizedScrapers.forEach { (scraper, tier) ->
                 val addonId = "plugin:${scraper.id}"
                 val jsMediaType = when {
                     normType.equals("movie", ignoreCase = true) && (season == null || season <= 0) -> "movie"
@@ -397,7 +414,12 @@ object StreamsRepository {
                 }
                 launch(Dispatchers.IO) {
                     try {
-                        val results = withTimeoutOrNull(60_000L) {
+                        if (tier == 1 && hasOfficial) {
+                            delay(150L)
+                        } else if (tier == 2 && hasTier0Or1) {
+                            delay(400L)
+                        }
+                        val results = withTimeoutOrNull(120_000L) {
                             PluginRuntime.executePlugin(
                                 code = scraper.code,
                                 tmdbId = canonicalTmdbId,
@@ -419,7 +441,8 @@ object StreamsRepository {
                                 anilistId = cachedEnriched?.anilistId,
                                 romajiTitle = cachedEnriched?.romajiTitle,
                                 englishTitle = cachedEnriched?.englishTitle,
-                                seasonSpecificTitle = season?.let { cachedEnriched?.seasonSpecificTitles?.get(it)?.firstOrNull() }
+                                seasonSpecificTitle = season?.let { cachedEnriched?.seasonSpecificTitles?.get(it)?.firstOrNull() },
+                                isOfficial = scraper.isOfficialEuthopiar
                             )
                         } ?: emptyList()
 
@@ -545,8 +568,10 @@ object StreamsRepository {
                             id = perAddonStreamId,
                             extraPathSegment = null
                         )
-                        val response = com.netvio.core.js.network.httpRequestRaw("GET", url, emptyMap(), "", followRedirects = true)
-                        val streamItems = if (response.status in 200..299 && response.body.isNotBlank()) {
+                        val response = withTimeoutOrNull(20_000L) {
+                            com.netvio.core.js.network.httpRequestRaw("GET", url, emptyMap(), "", followRedirects = true)
+                        }
+                        val streamItems = if (response != null && response.status in 200..299 && response.body.isNotBlank()) {
                             StreamParser.parse(
                                 payload = response.body,
                                 addonName = addon.displayTitle,

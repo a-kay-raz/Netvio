@@ -4,8 +4,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,9 +17,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -32,11 +35,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Subtitles
 import com.netvio.ui.theme.Dimens
@@ -46,15 +47,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
-import androidx.compose.animation.core.animateFloatAsState
 import com.netvio.R
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,10 +58,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.netvio.ui.components.tvFocusable
@@ -75,12 +79,26 @@ import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.HairlineWidth
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalUiBlurEnabled
-import kotlinx.coroutines.delay
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.SolidColor
 import com.netvio.ui.details.downloads.DownloadTokens
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import com.netvio.data.preferences.GlassStyle
+import com.netvio.ui.components.LocalActiveHazeState
+import com.netvio.ui.theme.AppGlassTypography
+import com.netvio.ui.theme.AppTypography
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.EuthopiarLiquidGlassTokens
+import com.netvio.ui.theme.GoldAccent
+import com.netvio.ui.theme.LocalGlassStyle
+import com.netvio.ui.theme.ShapeS
+import com.netvio.ui.theme.ShapeXS
+import com.netvio.ui.theme.SignalFair
+import com.netvio.ui.theme.SignalGood
+import com.netvio.ui.theme.SignalPoor
+import com.netvio.ui.theme.isLowEndHardware
+import com.netvio.ui.theme.originPopoverReveal
+import com.netvio.ui.theme.tabularNumbers
 import java.util.Locale
 
 /**
@@ -137,83 +155,85 @@ fun SourcesQualityDropdown(
     val reduceMotion = LocalReduceMotion.current
     val chevronAngle by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(180, easing = PlayerTokens.EaseOut),
+        animationSpec = if (reduceMotion) snap() else tween(180, easing = PlayerTokens.EaseOut),
         label = "qualityChevronAngle"
     )
 
     Box(modifier = modifier.wrapContentSize()) {
-        // Dropdown Trigger Pill (Compact)
         Box(
             modifier = Modifier
                 .wrapContentWidth()
-                .height(30.dp)
-                .sheetGlass(shape = PlayerTokens.RadiusSmall)
+                .heightIn(min = Dimens.minTouchTarget)
                 .tvFocusable(shape = PlayerTokens.RadiusSmall)
                 .playerPressable(
                     role = Role.DropdownList,
                     onClickLabel = "Filter quality: ${selectedFilter.label}",
                     onClick = { isExpanded = !isExpanded }
-                )
-                .padding(horizontal = 10.dp),
+                ),
             contentAlignment = Alignment.CenterStart
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.wrapContentWidth()
+            Box(
+                modifier = Modifier
+                    .wrapContentWidth()
+                    .height(Dimens.chipHeight)
+                    .sheetGlass(shape = PlayerTokens.RadiusSmall)
+                    .padding(horizontal = Dimens.spacing12),
+                contentAlignment = Alignment.CenterStart
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
+                    modifier = Modifier.wrapContentWidth()
                 ) {
                     Icon(
                         painter = painterResource(id = selectedFilter.iconRes),
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(Dimens.iconS)
                     )
                     Text(
                         text = selectedFilter.label,
                         color = Color.White,
-                        style = PlayerTokens.PillText.copy(fontSize = 12.sp)
+                        style = PlayerTokens.PillText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Icon(
+                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = NetvioColors.TextWhite72,
+                        modifier = Modifier
+                            .size(Dimens.iconS)
+                            .graphicsLayer { rotationZ = chevronAngle }
                     )
                 }
-
-                Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.70f),
-                    modifier = Modifier
-                        .size(15.dp)
-                        .rotate(chevronAngle)
-                )
             }
         }
 
-        // Dropdown Menu Popover
         if (isExpanded) {
             val density = LocalDensity.current
             Popup(
                 alignment = Alignment.TopEnd,
-                offset = IntOffset(0, with(density) { 34.dp.roundToPx() }),
+                offset = IntOffset(0, with(density) { Dimens.spacing48.roundToPx() }),
                 onDismissRequest = { isExpanded = false },
                 properties = PopupProperties(focusable = true)
             ) {
                 Box(
                     modifier = Modifier
-                        .widthIn(min = 160.dp, max = 220.dp)
+                        .originPopoverReveal(visible = true, pivotFractionX = 1f, pivotFractionY = 0f)
+                        .widthIn(min = 176.dp, max = 232.dp)
                         .sheetGlass(PlayerTokens.RadiusMedium)
-                        .padding(4.dp)
+                        .padding(Dimens.spacing4)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)) {
                         SourceQualityFilter.values().forEach { filter ->
                             val isSelected = filter == selectedFilter
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(36.dp)
+                                    .heightIn(min = Dimens.minTouchTarget)
                                     .clip(PlayerTokens.RadiusSmall)
-                                    .background(if (isSelected) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+                                    .background(if (isSelected) NetvioColors.SurfacePressed else Color.Transparent)
                                     .tvFocusable(shape = PlayerTokens.RadiusSmall)
                                     .playerPressable(
                                         role = Role.Button,
@@ -222,31 +242,35 @@ fun SourcesQualityDropdown(
                                         onSelectFilter(filter)
                                         isExpanded = false
                                     }
-                                    .padding(horizontal = 10.dp),
+                                    .padding(horizontal = Dimens.spacing12),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
+                                    modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(
                                         painter = painterResource(id = filter.iconRes),
                                         contentDescription = null,
                                         tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(Dimens.iconS)
                                     )
                                     Text(
                                         text = filter.label,
                                         color = Color.White,
-                                        style = PlayerTokens.RowTitle.copy(fontSize = 12.sp)
+                                        style = PlayerTokens.RowTitle.copy(fontSize = 13.sp).tabularNumbers(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
 
                                 if (isSelected) {
+                                    Spacer(modifier = Modifier.width(Dimens.spacing8))
                                     Box(
                                         modifier = Modifier
-                                            .size(16.dp)
+                                            .size(Dimens.iconS)
                                             .clip(PlayerTokens.RadiusCircle)
                                             .background(Color.White),
                                         contentAlignment = Alignment.Center
@@ -255,7 +279,7 @@ fun SourcesQualityDropdown(
                                             imageVector = Icons.Outlined.Check,
                                             contentDescription = "Selected",
                                             tint = PlayerTokens.LabelDark,
-                                            modifier = Modifier.size(11.dp)
+                                            modifier = Modifier.size(Dimens.iconXS)
                                         )
                                     }
                                 }
@@ -278,8 +302,8 @@ enum class SourceSortOption(val label: String) {
 
 enum class StreamCategoryFilter(val label: String) {
     ALL("All"),
-    DEBRID("⚡ Debrid"),
-    P2P("👥 P2P"),
+    DEBRID("Debrid"),
+    P2P("P2P"),
     Q_4K("4K"),
     Q_1080P("1080p"),
     Q_720P("720p")
@@ -353,10 +377,10 @@ fun getDebridStatusLabel(server: ServerSourceOption): String {
     val text = "${server.serverName} ${server.streamSource.serverName} ${server.streamSource.url} ${server.addonNames.joinToString(" ")}"
     val upper = text.uppercase(Locale.US)
     return when {
-        upper.contains("TORBOX") || upper.contains("TB+") -> "⚡ TB+"
-        upper.contains("ALLDEBRID") || upper.contains("AD+") -> "⚡ AD+"
-        upper.contains("PREMIUMIZE") || upper.contains("PM+") -> "⚡ PM+"
-        else -> "⚡ RD+"
+        upper.contains("TORBOX") || upper.contains("TB+") -> "TB+"
+        upper.contains("ALLDEBRID") || upper.contains("AD+") -> "AD+"
+        upper.contains("PREMIUMIZE") || upper.contains("PM+") -> "PM+"
+        else -> "RD+"
     }
 }
 
@@ -424,24 +448,42 @@ fun matchesCategory(
 fun StreamBadgePill(
     text: String,
     modifier: Modifier = Modifier,
-    textColor: Color = Color.White.copy(alpha = 0.85f),
+    textColor: Color = NetvioColors.TextWhite88,
     backgroundColor: Color = PlayerTokens.VideoOverlayGlassBase,
-    borderColor: Color = PlayerTokens.VideoOverlayGlassBorder
+    borderColor: Color = PlayerTokens.VideoOverlayGlassBorder,
+    leadingDotColor: Color? = null
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(ShapeS)
             .background(backgroundColor)
-            .border(HairlineWidth, borderColor, RoundedCornerShape(6.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .border(HairlineWidth, borderColor, ShapeS)
+            .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing2),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = text,
-            style = PlayerTokens.TooltipLabel.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
-            color = textColor,
-            maxLines = 1
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
+        ) {
+            if (leadingDotColor != null) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(leadingDotColor)
+                )
+            }
+            Text(
+                text = text,
+                style = PlayerTokens.TooltipLabel.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                ).tabularNumbers(),
+                color = textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -455,7 +497,7 @@ fun SourceSortDropdown(
     val reduceMotion = LocalReduceMotion.current
     val chevronAngle by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(180, easing = PlayerTokens.EaseOut),
+        animationSpec = if (reduceMotion) snap() else tween(180, easing = PlayerTokens.EaseOut),
         label = "sortChevronAngle"
     )
 
@@ -463,35 +505,44 @@ fun SourceSortDropdown(
         Box(
             modifier = Modifier
                 .wrapContentWidth()
-                .height(30.dp)
-                .sheetGlass(shape = PlayerTokens.RadiusSmall)
+                .heightIn(min = Dimens.minTouchTarget)
                 .tvFocusable(shape = PlayerTokens.RadiusSmall)
                 .playerPressable(
                     role = Role.DropdownList,
                     onClickLabel = "Sort sources: ${selectedSort.label}",
                     onClick = { isExpanded = !isExpanded }
-                )
-                .padding(horizontal = 10.dp),
+                ),
             contentAlignment = Alignment.CenterStart
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.wrapContentWidth()
+            Box(
+                modifier = Modifier
+                    .wrapContentWidth()
+                    .height(Dimens.chipHeight)
+                    .sheetGlass(shape = PlayerTokens.RadiusSmall)
+                    .padding(horizontal = Dimens.spacing12),
+                contentAlignment = Alignment.CenterStart
             ) {
-                Text(
-                    text = "Sort: ${selectedSort.label}",
-                    color = Color.White,
-                    style = PlayerTokens.PillText.copy(fontSize = 12.sp)
-                )
-                Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.70f),
-                    modifier = Modifier
-                        .size(15.dp)
-                        .rotate(chevronAngle)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
+                    modifier = Modifier.wrapContentWidth()
+                ) {
+                    Text(
+                        text = "Sort: ${selectedSort.label}",
+                        color = Color.White,
+                        style = PlayerTokens.PillText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Icon(
+                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = NetvioColors.TextWhite72,
+                        modifier = Modifier
+                            .size(Dimens.iconS)
+                            .graphicsLayer { rotationZ = chevronAngle }
+                    )
+                }
             }
         }
 
@@ -499,25 +550,26 @@ fun SourceSortDropdown(
             val density = LocalDensity.current
             Popup(
                 alignment = Alignment.TopEnd,
-                offset = IntOffset(0, with(density) { 34.dp.roundToPx() }),
+                offset = IntOffset(0, with(density) { Dimens.spacing48.roundToPx() }),
                 onDismissRequest = { isExpanded = false },
                 properties = PopupProperties(focusable = true)
             ) {
                 Box(
                     modifier = Modifier
-                        .widthIn(min = 160.dp, max = 220.dp)
+                        .originPopoverReveal(visible = true, pivotFractionX = 1f, pivotFractionY = 0f)
+                        .widthIn(min = 176.dp, max = 232.dp)
                         .sheetGlass(PlayerTokens.RadiusMedium)
-                        .padding(4.dp)
+                        .padding(Dimens.spacing4)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)) {
                         SourceSortOption.values().forEach { sortOpt ->
                             val isSelected = sortOpt == selectedSort
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(36.dp)
+                                    .heightIn(min = Dimens.minTouchTarget)
                                     .clip(PlayerTokens.RadiusSmall)
-                                    .background(if (isSelected) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+                                    .background(if (isSelected) NetvioColors.SurfacePressed else Color.Transparent)
                                     .tvFocusable(shape = PlayerTokens.RadiusSmall)
                                     .playerPressable(
                                         role = Role.Button,
@@ -526,19 +578,23 @@ fun SourceSortDropdown(
                                         onSelectSort(sortOpt)
                                         isExpanded = false
                                     }
-                                    .padding(horizontal = 10.dp),
+                                    .padding(horizontal = Dimens.spacing12),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
                                     text = sortOpt.label,
                                     color = Color.White,
-                                    style = PlayerTokens.RowTitle.copy(fontSize = 12.sp)
+                                    style = PlayerTokens.RowTitle.copy(fontSize = 13.sp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 if (isSelected) {
+                                    Spacer(modifier = Modifier.width(Dimens.spacing8))
                                     Box(
                                         modifier = Modifier
-                                            .size(16.dp)
+                                            .size(Dimens.iconS)
                                             .clip(PlayerTokens.RadiusCircle)
                                             .background(Color.White),
                                         contentAlignment = Alignment.Center
@@ -547,7 +603,7 @@ fun SourceSortDropdown(
                                             imageVector = Icons.Outlined.Check,
                                             contentDescription = "Selected",
                                             tint = PlayerTokens.LabelDark,
-                                            modifier = Modifier.size(11.dp)
+                                            modifier = Modifier.size(Dimens.iconXS)
                                         )
                                     }
                                 }
@@ -567,12 +623,19 @@ fun SourceSortDropdown(
 fun StreamHeroCard(
     server: ServerSourceOption,
     isSelected: Boolean,
-    badgeLabel: String = "RECOMMENDED",
+    badgeLabel: String = "Recommended",
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val containerBg = if (isSelected) Color.White.copy(alpha = 0.10f) else PlayerTokens.SheetGlassFill
-    val containerBorder = if (isSelected) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.16f)
+    val isAmoled = LocalAmoledMode.current
+    val uiBlurEnabled = LocalUiBlurEnabled.current
+    val isLowEnd = LocalContext.current.isLowEndHardware()
+    val containerBg = when {
+        isSelected -> Color.White.copy(alpha = 0.10f)
+        !uiBlurEnabled || isLowEnd -> NetvioGlassTokens.fallbackFill(isAmoled)
+        else -> NetvioGlassTokens.cardFill(isAmoled)
+    }
+    val containerBorder = if (isSelected) Color.White.copy(alpha = 0.45f) else NetvioColors.HairlineBorder
 
     Column(
         modifier = modifier
@@ -586,7 +649,7 @@ fun StreamHeroCard(
                 onClickLabel = "Select recommended source: ${server.serverName}",
                 onClick = onClick
             )
-            .padding(14.dp)
+            .padding(Dimens.spacing16)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -595,58 +658,55 @@ fun StreamHeroCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
+                modifier = Modifier.weight(1f)
             ) {
                 val badgeBrush = if (isSelected) {
                     SolidColor(Color.White)
                 } else {
-                    SolidColor(Color.White.copy(alpha = 0.10f))
+                    SolidColor(NetvioColors.SurfaceElevated)
                 }
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(ShapeS)
                         .background(badgeBrush)
                         .border(
                             HairlineWidth,
-                            if (isSelected) Color.White
-                            else Color.White.copy(alpha = 0.22f),
-                            RoundedCornerShape(6.dp)
+                            if (isSelected) Color.White else NetvioColors.HairlineBorder,
+                            ShapeS
                         )
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4)
                 ) {
                     Text(
                         text = badgeLabel,
-                        style = PlayerTokens.TooltipLabel.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 0.8.sp
-                        ),
-                        color = if (isSelected) PlayerTokens.LabelDark else Color.White.copy(alpha = 0.90f)
+                        style = AppTypography.badge,
+                        color = if (isSelected) PlayerTokens.LabelDark else NetvioColors.TextWhite88,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 if (isSelected) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color.White.copy(alpha = 0.18f))
-                            .border(HairlineWidth, Color.White.copy(alpha = 0.30f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                            .clip(ShapeS)
+                            .background(NetvioColors.SurfaceSelected)
+                            .border(HairlineWidth, NetvioColors.HairlineBorderActive, ShapeS)
+                            .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4)
                     ) {
                         Text(
-                            text = "NOW PLAYING",
-                            style = PlayerTokens.TooltipLabel.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
-                                letterSpacing = 0.6.sp
-                            ),
-                            color = Color.White
+                            text = "Now playing",
+                            style = AppTypography.badge,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
 
             if (isSelected) {
+                Spacer(modifier = Modifier.width(Dimens.spacing8))
                 Box(
                     modifier = Modifier
                         .size(PlayerTokens.SizeCheckCircle)
@@ -664,84 +724,123 @@ fun StreamHeroCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(Dimens.spacing12))
 
         Text(
-            text = cleanReleaseTitle(server.serverName),
+            text = formatServerPrimaryTitle(server),
             style = PlayerTokens.RowTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(Dimens.spacing8))
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            formatResolutionBadge(server)?.let { res ->
-                StreamBadgePill(
-                    text = res,
-                    textColor = Color.White,
-                    backgroundColor = Color.White.copy(alpha = 0.16f),
-                    borderColor = Color.White.copy(alpha = 0.30f)
-                )
-            }
-            if (!server.hdrType.isNullOrBlank()) {
-                StreamBadgePill(
-                    text = server.hdrType,
-                    textColor = Color(0xFFFFD54F),
-                    borderColor = Color(0xFFFFD54F).copy(alpha = 0.35f)
-                )
-            }
-            if (!server.codec.isNullOrBlank()) {
-                StreamBadgePill(text = server.codec)
-            }
-            if (!server.audioBadge.isNullOrBlank()) {
-                StreamBadgePill(text = server.audioBadge)
-            }
-            if (!server.size.isNullOrBlank()) {
-                StreamBadgePill(text = server.size)
-            }
-            if (isDebridStream(server)) {
-                StreamBadgePill(
-                    text = getDebridStatusLabel(server),
-                    textColor = Color(0xFF00E5FF),
-                    backgroundColor = Color(0xFF00E5FF).copy(alpha = 0.12f),
-                    borderColor = Color(0xFF00E5FF).copy(alpha = 0.35f)
-                )
-            } else if (server.isTorrent || server.streamSource.infoHash != null || server.streamSource.url.startsWith("magnet:", ignoreCase = true) || server.streamSource.url.startsWith("torrent:", ignoreCase = true) || server.streamSource.url.startsWith("torrent://", ignoreCase = true) || (server.seeders ?: 0) > 0 || (server.streamSource.seeders ?: 0) > 0 || com.netvio.core.p2p.extractP2pStreamRequest(server.streamSource.url, server.streamSource.infoHash) != null) {
-                val seeds = server.seeders ?: server.streamSource.seeders ?: 0
-                val seedColor = DownloadTokens.getHealthTierColor(seeds, isDirect = false)
-                StreamBadgePill(
-                    text = "👤 $seeds",
-                    textColor = seedColor,
-                    borderColor = seedColor.copy(alpha = 0.30f)
-                )
-            }
-            server.addonNames.forEach { addon ->
-                StreamBadgePill(
-                    text = addon,
-                    textColor = Color(0xFFA78BFA),
-                    backgroundColor = Color(0xFF8B5CF6).copy(alpha = 0.10f),
-                    borderColor = Color(0xFF8B5CF6).copy(alpha = 0.30f)
-                )
-            }
-            server.latencyMs?.let { latency ->
-                if (latency > 0) {
-                    val dot = when {
-                        latency < 100L -> "🟢"
-                        latency < 300L -> "🟡"
-                        else -> "🔴"
-                    }
-                    StreamBadgePill(
-                        text = "$dot ${latency}ms",
-                        textColor = Color.White.copy(alpha = 0.90f),
-                        backgroundColor = PlayerTokens.VideoOverlayGlassBase,
-                        borderColor = PlayerTokens.VideoOverlayGlassBorder
-                    )
+        StreamSourceBadgeGroup(
+            server = server,
+            resolutionAlpha = 0.16f,
+            resolutionBorderAlpha = 0.30f,
+            maxAddons = Int.MAX_VALUE
+        )
+    }
+}
+
+private fun formatServerPrimaryTitle(server: ServerSourceOption): String {
+    val fallback = cleanReleaseTitle(server.serverName).ifBlank { server.serverName }
+    return com.netvio.ui.components.formatServerHierarchyTitle(
+        primaryServer = server.primaryServer,
+        subServer = server.subServer,
+        fallbackName = fallback
+    )
+}
+
+@Composable
+private fun StreamSourceBadgeGroup(
+    server: ServerSourceOption,
+    resolutionAlpha: Float,
+    resolutionBorderAlpha: Float,
+    maxAddons: Int
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4),
+        verticalArrangement = Arrangement.spacedBy(Dimens.spacing4),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        formatResolutionBadge(server)?.let { res ->
+            StreamBadgePill(
+                text = res,
+                textColor = Color.White,
+                backgroundColor = Color.White.copy(alpha = resolutionAlpha),
+                borderColor = Color.White.copy(alpha = resolutionBorderAlpha)
+            )
+        }
+        server.streamTypeBadge?.takeIf { it.isNotBlank() }?.let { st ->
+            StreamBadgePill(text = st)
+        }
+        server.languageBadge?.takeIf { it.isNotBlank() }?.let { lang ->
+            StreamBadgePill(text = lang)
+        }
+        server.sourceType?.takeIf { it.isNotBlank() }?.let { srcType ->
+            StreamBadgePill(text = srcType)
+        }
+        if (!server.hdrType.isNullOrBlank()) {
+            StreamBadgePill(
+                text = server.hdrType,
+                textColor = GoldAccent,
+                borderColor = GoldAccent.copy(alpha = 0.35f)
+            )
+        }
+        if (!server.codec.isNullOrBlank()) {
+            StreamBadgePill(text = server.codec)
+        }
+        val audioText = server.audioFormat?.takeIf { it.isNotBlank() }
+            ?: if (server.languageBadge.isNullOrBlank()) server.audioBadge else null
+        if (!audioText.isNullOrBlank()) {
+            StreamBadgePill(text = audioText)
+        }
+        server.technicalTags.take(2).forEach { tag ->
+            StreamBadgePill(text = tag)
+        }
+        if (!server.size.isNullOrBlank()) {
+            StreamBadgePill(text = server.size)
+        }
+        if (isDebridStream(server)) {
+            StreamBadgePill(
+                text = getDebridStatusLabel(server),
+                textColor = Color.White,
+                backgroundColor = NetvioColors.SurfaceElevated,
+                borderColor = NetvioColors.HairlineBorderActive
+            )
+        } else if (server.isTorrent || server.streamSource.infoHash != null || server.streamSource.url.startsWith("magnet:", ignoreCase = true) || server.streamSource.url.startsWith("torrent:", ignoreCase = true) || server.streamSource.url.startsWith("torrent://", ignoreCase = true) || (server.seeders ?: 0) > 0 || (server.streamSource.seeders ?: 0) > 0 || com.netvio.core.p2p.extractP2pStreamRequest(server.streamSource.url, server.streamSource.infoHash) != null) {
+            val seeds = server.seeders ?: server.streamSource.seeders ?: 0
+            val seedColor = DownloadTokens.getHealthTierColor(seeds, isDirect = false)
+            StreamBadgePill(
+                text = "$seeds seeds",
+                textColor = seedColor,
+                borderColor = seedColor.copy(alpha = 0.30f)
+            )
+        }
+        server.addonNames.take(maxAddons).forEach { addon ->
+            StreamBadgePill(
+                text = addon,
+                textColor = NetvioColors.TextWhite82,
+                backgroundColor = NetvioColors.SurfaceSubtle,
+                borderColor = NetvioColors.HairlineDivider
+            )
+        }
+        server.latencyMs?.let { latency ->
+            if (latency > 0) {
+                val dotColor = when {
+                    latency < 100L -> SignalGood
+                    latency < 300L -> SignalFair
+                    else -> SignalPoor
                 }
+                StreamBadgePill(
+                    text = "${latency}ms",
+                    textColor = NetvioColors.TextWhite88,
+                    backgroundColor = PlayerTokens.VideoOverlayGlassBase,
+                    borderColor = PlayerTokens.VideoOverlayGlassBorder,
+                    leadingDotColor = dotColor
+                )
             }
         }
     }
@@ -790,7 +889,7 @@ fun SourceItemRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = cleanReleaseTitle(server.serverName),
+                        text = formatServerPrimaryTitle(server),
                         style = PlayerTokens.RowTitle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -799,14 +898,16 @@ fun SourceItemRow(
                     if (isSelected) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(Color.White.copy(alpha = 0.18f))
-                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                .clip(ShapeXS)
+                                .background(NetvioColors.SurfaceSelected)
+                                .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing2)
                         ) {
                             Text(
-                                text = "NOW PLAYING",
-                                style = PlayerTokens.TooltipLabel.copy(fontSize = 9.sp, fontWeight = FontWeight.Medium),
-                                color = Color.White
+                                text = "Now playing",
+                                style = AppTypography.badge,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -814,74 +915,12 @@ fun SourceItemRow(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    formatResolutionBadge(server)?.let { res ->
-                        StreamBadgePill(
-                            text = res,
-                            textColor = Color.White,
-                            backgroundColor = Color.White.copy(alpha = 0.12f),
-                            borderColor = Color.White.copy(alpha = 0.25f)
-                        )
-                    }
-                    if (!server.hdrType.isNullOrBlank()) {
-                        StreamBadgePill(
-                            text = server.hdrType,
-                            textColor = Color(0xFFFFD54F),
-                            borderColor = Color(0xFFFFD54F).copy(alpha = 0.35f)
-                        )
-                    }
-                    if (!server.codec.isNullOrBlank()) {
-                        StreamBadgePill(text = server.codec)
-                    }
-                    if (!server.audioBadge.isNullOrBlank()) {
-                        StreamBadgePill(text = server.audioBadge)
-                    }
-                    if (!server.size.isNullOrBlank()) {
-                        StreamBadgePill(text = server.size)
-                    }
-                    if (isDebridStream(server)) {
-                        StreamBadgePill(
-                            text = getDebridStatusLabel(server),
-                            textColor = Color(0xFF00E5FF),
-                            backgroundColor = Color(0xFF00E5FF).copy(alpha = 0.12f),
-                            borderColor = Color(0xFF00E5FF).copy(alpha = 0.35f)
-                        )
-                    } else if (server.isTorrent || server.streamSource.infoHash != null || server.streamSource.url.startsWith("magnet:", ignoreCase = true) || server.streamSource.url.startsWith("torrent:", ignoreCase = true) || server.streamSource.url.startsWith("torrent://", ignoreCase = true) || (server.seeders ?: 0) > 0 || (server.streamSource.seeders ?: 0) > 0 || com.netvio.core.p2p.extractP2pStreamRequest(server.streamSource.url, server.streamSource.infoHash) != null) {
-                        val seeds = server.seeders ?: server.streamSource.seeders ?: 0
-                        val seedColor = DownloadTokens.getHealthTierColor(seeds, isDirect = false)
-                        StreamBadgePill(
-                            text = "👤 $seeds",
-                            textColor = seedColor,
-                            borderColor = seedColor.copy(alpha = 0.30f)
-                        )
-                    }
-                    server.addonNames.take(2).forEach { addon ->
-                        StreamBadgePill(
-                            text = addon,
-                            textColor = Color(0xFFA78BFA),
-                            backgroundColor = Color(0xFF8B5CF6).copy(alpha = 0.10f),
-                            borderColor = Color(0xFF8B5CF6).copy(alpha = 0.30f)
-                        )
-                    }
-                    server.latencyMs?.let { latency ->
-                        if (latency > 0) {
-                            val dot = when {
-                                latency < 100L -> "🟢"
-                                latency < 300L -> "🟡"
-                                else -> "🔴"
-                            }
-                            StreamBadgePill(
-                                text = "$dot ${latency}ms",
-                                textColor = Color.White.copy(alpha = 0.90f),
-                                backgroundColor = PlayerTokens.VideoOverlayGlassBase,
-                                borderColor = PlayerTokens.VideoOverlayGlassBorder
-                            )
-                        }
-                    }
-                }
+                StreamSourceBadgeGroup(
+                    server = server,
+                    resolutionAlpha = 0.12f,
+                    resolutionBorderAlpha = 0.25f,
+                    maxAddons = 2
+                )
             }
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -979,38 +1018,50 @@ fun SourcesListContent(
         if (sortedServers.size > 1) sortedServers.drop(1).distinctBy { it.id } else emptyList()
     }
 
+    val reduceMotion = LocalReduceMotion.current
+
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(Dimens.spacing4)
     ) {
-        // Category Pills (All, ⚡ Debrid, 👥 P2P, 4K, 1080p, 720p) with live counts
+        // Category Pills (All, Debrid, P2P, 4K, 1080p, 720p) with live counts
         item(key = "category_filter_row") {
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing4),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
             ) {
                 items(StreamCategoryFilter.values()) { filter ->
                     val isSelected = filter == selectedCategory
                     val count = categoryCounts[filter] ?: 0
                     Box(
                         modifier = Modifier
-                            .clip(PlayerTokens.RadiusPill)
-                            .background(if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBase)
-                            .border(HairlineWidth, if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBorder, PlayerTokens.RadiusPill)
+                            .heightIn(min = Dimens.minTouchTarget)
                             .tvFocusable(shape = PlayerTokens.RadiusPill)
                             .playerPressable(
                                 isWhiteElement = isSelected,
                                 onClick = { selectedCategory = filter }
-                            )
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "${filter.label} ($count)",
-                            style = PlayerTokens.PillText.copy(fontSize = 11.sp),
-                            color = if (isSelected) PlayerTokens.LabelDark else Color.White
-                        )
+                        Box(
+                            modifier = Modifier
+                                .height(Dimens.chipHeight)
+                                .clip(PlayerTokens.RadiusPill)
+                                .background(if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBase)
+                                .border(HairlineWidth, if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBorder, PlayerTokens.RadiusPill)
+                                .padding(horizontal = Dimens.spacing12),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "${filter.label} ($count)",
+                                style = PlayerTokens.PillText,
+                                color = if (isSelected) PlayerTokens.LabelDark else Color.White,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
@@ -1021,15 +1072,18 @@ fun SourcesListContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing4),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val countText = if (sortedServers.size == 1) "1 source" else "${sortedServers.size} sources"
                 Text(
-                    text = countText.uppercase(Locale.US),
-                    style = PlayerTokens.SectionLabel,
-                    color = Color.White.copy(alpha = 0.60f)
+                    text = countText,
+                    style = AppGlassTypography.sectionLabel.tabularNumbers(),
+                    color = NetvioColors.TextWhite72,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
 
                 SourceSortDropdown(
@@ -1045,13 +1099,13 @@ fun SourcesListContent(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 40.dp, horizontal = 24.dp),
+                        .padding(vertical = Dimens.spacing40, horizontal = Dimens.spacing24),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "No sources found for ${selectedCategory.label}",
                         style = PlayerTokens.SheetSubtitle,
-                        color = Color.White.copy(alpha = 0.60f)
+                        color = NetvioColors.TextWhite72
                     )
                 }
             }
@@ -1060,11 +1114,11 @@ fun SourcesListContent(
             if (heroServer != null) {
                 item(key = "hero_stream_${heroServer.id}") {
                     val isSelected = heroServer.id == selectedServer?.id
-                    Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    Box(modifier = Modifier.padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing4)) {
                         StreamHeroCard(
                             server = heroServer,
                             isSelected = isSelected,
-                            badgeLabel = if (selectedSort == SourceSortOption.BEST_MATCH) "RECOMMENDED" else "TOP MATCH",
+                            badgeLabel = if (selectedSort == SourceSortOption.BEST_MATCH) "Recommended" else "Top match",
                             onClick = { onSelectServer(heroServer) }
                         )
                     }
@@ -1086,8 +1140,13 @@ fun SourcesListContent(
         item(key = "searching_footer") {
             AnimatedVisibility(
                 visible = isSearching,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(PlayerTokens.SourcesFooterFadeMs)) + shrinkVertically(tween(PlayerTokens.SourcesFooterCollapseMs, easing = PlayerTokens.EaseIn))
+                enter = fadeIn(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeInMs else 150)),
+                exit = if (reduceMotion) {
+                    fadeOut(tween(PlayerTokens.ReduceMotionFadeOutMs))
+                } else {
+                    fadeOut(tween(PlayerTokens.SourcesFooterFadeMs)) +
+                        shrinkVertically(tween(PlayerTokens.SourcesFooterCollapseMs, easing = PlayerTokens.EaseIn))
+                }
             ) {
                 SearchingFooter(count = servers.size)
             }
@@ -1098,80 +1157,103 @@ fun SourcesListContent(
 
 /**
  * "STILL SEARCHING" Footer (Section 4.2).
- * Three 4 dp dots (white 60%) pulsing in a wave (each dot 160 ms behind previous, cycle 960 ms, opacity 0.3 to 1.0).
- * "Finding more sources" (12 sp muted) and tabular count ("4 found").
+ * Three 4 dp dots pulsing in a wave (static when Reduce Motion is enabled).
  */
 @Composable
 fun SearchingFooter(count: Int) {
-    val infiniteTransition = rememberInfiniteTransition(label = "searchWave")
-    val waveProgress by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(PlayerTokens.SourcesFooterWaveCycleMs.toInt(), easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "waveProgress"
-    )
+    val reduceMotion = LocalReduceMotion.current
+    val waveProgress = if (reduceMotion) {
+        0.25f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "searchWave")
+        val anim by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(PlayerTokens.SourcesFooterWaveCycleMs.toInt(), easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "waveProgress"
+        )
+        anim
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .padding(horizontal = 16.dp),
+            .height(Dimens.minTouchTarget)
+            .padding(horizontal = Dimens.spacing16),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
+            modifier = Modifier.weight(1f)
         ) {
             repeat(3) { idx ->
-                val offset = (waveProgress - (idx * 0.166f)).let { if (it < 0f) it + 1f else it }
-                val alpha = 0.30f + 0.70f * (0.5f + 0.5f * kotlin.math.sin(offset * 2 * Math.PI.toFloat()))
+                val alpha = if (reduceMotion) {
+                    0.60f
+                } else {
+                    val offset = (waveProgress - (idx * 0.166f)).let { if (it < 0f) it + 1f else it }
+                    (0.30f + 0.70f * (0.5f + 0.5f * kotlin.math.sin(offset * 2 * Math.PI.toFloat()))).coerceIn(0.3f, 1f)
+                }
                 Box(
                     modifier = Modifier
                         .size(PlayerTokens.SizeActiveDot)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = alpha.coerceIn(0.3f, 1f)))
+                        .background(Color.White.copy(alpha = alpha))
                 )
             }
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing4))
             Text(
                 text = "Finding more sources",
-                style = PlayerTokens.SheetSubtitle
+                style = PlayerTokens.SheetSubtitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
+        Spacer(modifier = Modifier.width(Dimens.spacing8))
         Text(
             text = "$count found",
-            style = PlayerTokens.Timecode.copy(fontSize = 12.sp)
+            style = PlayerTokens.Timecode.copy(fontSize = 12.sp),
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
 
 /**
- * Dedicated Portrait Sources Sheet (Section 4.2).
- * 28 dp top corners, hairline on top edge, 36x4 dp handle, 60% scrim, 70% height cap.
- * Headline "Sources" (26 sp medium) and 12 sp muted subtitle.
+ * Dedicated Portrait/Modal Glass Bottom Sheet.
+ * 28dp top corners, 0.5dp top-edge hairline, 36x4dp handle, 60% scrim.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlayerGlassModalSheet(
+internal fun PlayerGlassModalSheet(
     onDismissRequest: () -> Unit,
     sheetState: androidx.compose.material3.SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
     val isAmoled = LocalAmoledMode.current
     val uiBlurEnabled = LocalUiBlurEnabled.current
-    val containerBg = NetvioGlassTokens.sheetWindowFill(
-        isAmoled = isAmoled,
-        blurEnabled = uiBlurEnabled
-    )
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val isLowEnd = LocalContext.current.isLowEndHardware()
+    val effectiveBlur = uiBlurEnabled && !isLowEnd
+    val containerBg = if (isLiquidGlass && effectiveBlur) {
+        if (isAmoled) EuthopiarLiquidGlassTokens.GlazeAmoled.copy(alpha = 0.56f)
+        else EuthopiarLiquidGlassTokens.GlazeDark.copy(alpha = 0.48f)
+    } else {
+        NetvioGlassTokens.sheetWindowFill(
+            isAmoled = isAmoled,
+            blurEnabled = effectiveBlur
+        )
+    }
+    val context = LocalContext.current
 
     LaunchedEffect(Unit) {
         com.netvio.core.p2p.P2pStreamingEngine.prewarmEngine(context)
+    }
     }
 
     ModalBottomSheet(
@@ -1180,20 +1262,41 @@ private fun PlayerGlassModalSheet(
         sheetMaxWidth = Dimens.maxSheetWidth,
         shape = PlayerTokens.RadiusBottomSheet,
         containerColor = containerBg,
-        scrimColor = PlayerTokens.SheetScrim,
+        tonalElevation = 0.dp,
+        scrimColor = if (isLiquidGlass) Color.Black.copy(alpha = 0.44f) else PlayerTokens.SheetScrim,
         dragHandle = {
-            Box(
+            Column(
                 modifier = Modifier
-                    .padding(vertical = 12.dp)
-                    .width(36.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.40f))
-            )
+                    .fillMaxWidth()
+                    .drawBehind {
+                        val strokePx = HairlineWidth.toPx()
+                        drawLine(
+                            color = NetvioColors.HairlineBorder,
+                            start = Offset(0f, strokePx / 2f),
+                            end = Offset(size.width, strokePx / 2f),
+                            strokeWidth = strokePx
+                        )
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(vertical = Dimens.spacing12)
+                        .width(Dimens.dragHandleWidth)
+                        .height(Dimens.dragHandleHeight)
+                        .clip(ShapeXS)
+                        .background(Color.White.copy(alpha = if (isLiquidGlass) 0.56f else 0.40f))
+                )
+            }
         }
     ) {
-        ApplyWindowBlurEffect(enabled = uiBlurEnabled)
-        content()
+        CompositionLocalProvider(
+            LocalPlayerHazeState provides null,
+            LocalActiveHazeState provides null
+        ) {
+            ApplyWindowBlurEffect(enabled = effectiveBlur)
+            content()
+        }
     }
 }
 
@@ -1207,7 +1310,9 @@ fun ServerBottomSheet(
     onServerSelected: (ServerSourceOption) -> Unit,
     onDismissRequest: () -> Unit
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val sheetMaxHeight = (configuration.screenHeightDp * 0.70f).dp
 
     LaunchedEffect(Unit) {
         com.netvio.core.p2p.P2pStreamingEngine.prewarmEngine(context)
@@ -1217,34 +1322,37 @@ fun ServerBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 520.dp)
+                .heightIn(max = sheetMaxHeight)
                 .navigationBarsPadding()
         ) {
-            // Header: 26 sp medium headline + 12 sp subtitle
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                    .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing4),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f).padding(end = Dimens.spacing8)) {
                     Text(
                         text = "Sources",
-                        style = PlayerTokens.SheetHeadline
+                        style = PlayerTokens.SheetHeadline,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (contentName.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing2))
                         Text(
                             text = contentName,
-                            style = PlayerTokens.SheetSubtitle
+                            style = PlayerTokens.SheetSubtitle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(Dimens.minTouchTarget)
                         .playerPressable(
                             role = Role.Button,
                             onClickLabel = "Close",
@@ -1254,7 +1362,7 @@ fun ServerBottomSheet(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(Dimens.chipHeight)
                             .videoOverlayGlass(shape = PlayerTokens.RadiusCircle),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1262,23 +1370,21 @@ fun ServerBottomSheet(
                             imageVector = Icons.Outlined.Close,
                             contentDescription = "Close",
                             tint = Color.White,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(Dimens.iconM)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing12))
 
-            // Hairline divider under header
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(HairlineWidth)
-                    .background(Color.White.copy(alpha = 0.14f))
+                    .background(NetvioColors.HairlineDivider)
             )
 
-            // Sources List Content
             SourcesListContent(
                 servers = availableServers,
                 selectedServer = selectedServer,
@@ -1311,55 +1417,67 @@ fun StreamAndAudioSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing8)
                 .navigationBarsPadding()
         ) {
             Text(
                 text = "Audio & Streaming Sources",
-                style = PlayerTokens.SheetHeadline
+                style = PlayerTokens.SheetHeadline,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(Dimens.spacing16))
 
             // Audio Language section
             val displayTracks = audioTracks.filter { it.displayName.isNotBlank() && !it.displayName.contains("Track -1", ignoreCase = true) }
             if (displayTracks.isNotEmpty()) {
                 Text(
-                    text = "AUDIO LANGUAGE",
-                    style = PlayerTokens.SectionLabel
+                    text = "Audio language",
+                    style = AppGlassTypography.sectionLabel
                 )
-                Spacer(Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.height(Dimens.spacing8))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)) {
                     items(displayTracks, key = { it.id }) { track ->
                         val isSelected = track.isSelected
                         Box(
                             modifier = Modifier
-                                .clip(PlayerTokens.RadiusPill)
-                                .background(if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBase)
-                                .border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, PlayerTokens.RadiusPill)
+                                .heightIn(min = Dimens.minTouchTarget)
                                 .tvFocusable(shape = PlayerTokens.RadiusPill)
                                 .playerPressable(
                                     isWhiteElement = isSelected,
                                     onClick = { onAudioTrackSelected(track) }
-                                )
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = track.displayName,
-                                style = PlayerTokens.PillText,
-                                color = if (isSelected) PlayerTokens.LabelDark else Color.White
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .height(Dimens.chipHeight)
+                                    .clip(PlayerTokens.RadiusPill)
+                                    .background(if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBase)
+                                    .border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, PlayerTokens.RadiusPill)
+                                    .padding(horizontal = Dimens.spacing16),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = track.displayName,
+                                    style = PlayerTokens.PillText,
+                                    color = if (isSelected) PlayerTokens.LabelDark else Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(Dimens.spacing20))
             }
 
             // Sources section
             Text(
-                text = "STREAMING SOURCES",
-                style = PlayerTokens.SectionLabel
+                text = "Streaming sources",
+                style = AppGlassTypography.sectionLabel
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Dimens.spacing8))
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1393,15 +1511,17 @@ fun QualityBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp)
+                .padding(vertical = Dimens.spacing8)
                 .navigationBarsPadding()
         ) {
             Text(
                 text = "Video Quality",
                 style = PlayerTokens.SheetHeadline,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing8)
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing8))
 
             LazyColumn {
                 items(qualities, key = { it.id }) { q ->
@@ -1422,12 +1542,19 @@ fun QualityBottomSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 56.dp)
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                                .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing12),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(text = q.label, style = PlayerTokens.RowTitle)
+                            Text(
+                                text = q.label,
+                                style = PlayerTokens.RowTitle.tabularNumbers(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                             if (isSelected) {
+                                Spacer(modifier = Modifier.width(Dimens.spacing12))
                                 Box(
                                     modifier = Modifier
                                         .size(PlayerTokens.SizeCheckCircle)
@@ -1447,9 +1574,9 @@ fun QualityBottomSheet(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp)
+                                .padding(horizontal = Dimens.spacing20)
                                 .height(HairlineWidth)
-                                .background(Color.White.copy(alpha = 0.14f))
+                                .background(NetvioColors.HairlineDivider)
                         )
                     }
                 }
@@ -1473,15 +1600,17 @@ fun SubtitlesBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp)
+                .padding(vertical = Dimens.spacing8)
                 .navigationBarsPadding()
         ) {
             Text(
                 text = "Subtitles",
                 style = PlayerTokens.SheetHeadline,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing8)
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing8))
 
             LazyColumn {
                 items(subtitles, key = { it.id }) { sub ->
@@ -1502,12 +1631,19 @@ fun SubtitlesBottomSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 56.dp)
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                                .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing12),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(text = sub.label, style = PlayerTokens.RowTitle)
+                            Text(
+                                text = sub.label,
+                                style = PlayerTokens.RowTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                             if (isSelected) {
+                                Spacer(modifier = Modifier.width(Dimens.spacing12))
                                 Box(
                                     modifier = Modifier
                                         .size(PlayerTokens.SizeCheckCircle)
@@ -1527,9 +1663,9 @@ fun SubtitlesBottomSheet(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp)
+                                .padding(horizontal = Dimens.spacing20)
                                 .height(HairlineWidth)
-                                .background(Color.White.copy(alpha = 0.14f))
+                                .background(NetvioColors.HairlineDivider)
                         )
                     }
                 }
@@ -1553,15 +1689,17 @@ fun AudioBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp)
+                .padding(vertical = Dimens.spacing8)
                 .navigationBarsPadding()
         ) {
             Text(
                 text = "Audio Track",
                 style = PlayerTokens.SheetHeadline,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing8)
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing8))
 
             LazyColumn {
                 items(audioTracks, key = { it.id }) { track ->
@@ -1582,12 +1720,19 @@ fun AudioBottomSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 56.dp)
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                                .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing12),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(text = track.displayName, style = PlayerTokens.RowTitle)
+                            Text(
+                                text = track.displayName,
+                                style = PlayerTokens.RowTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                             if (isSelected) {
+                                Spacer(modifier = Modifier.width(Dimens.spacing12))
                                 Box(
                                     modifier = Modifier
                                         .size(PlayerTokens.SizeCheckCircle)
@@ -1607,9 +1752,9 @@ fun AudioBottomSheet(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp)
+                                .padding(horizontal = Dimens.spacing20)
                                 .height(HairlineWidth)
-                                .background(Color.White.copy(alpha = 0.14f))
+                                .background(NetvioColors.HairlineDivider)
                         )
                     }
                 }

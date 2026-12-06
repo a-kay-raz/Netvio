@@ -28,7 +28,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import com.netvio.ui.theme.SubtitleColors
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
@@ -41,7 +43,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.netvio.ui.components.NetvioGlassDialog
 import com.netvio.ui.settings.components.*
 import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.AppGlassTypography
+import com.netvio.ui.theme.AppTypography
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeL
+import com.netvio.ui.theme.ShapeM
+import com.netvio.ui.theme.ShapeS
+import com.netvio.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
 
 /**
@@ -49,10 +60,10 @@ import dev.chrisbanes.haze.HazeState
  */
 private fun resolveSubtitleColor(colorName: String): Color {
     return when (colorName.uppercase()) {
-        "YELLOW" -> Color(0xFFFFE082)
-        "CYAN" -> Color(0xFF80DEEA)
-        "GREEN" -> Color(0xFFA5D6A7)
-        else -> Color.White
+        "YELLOW" -> SubtitleColors.Yellow
+        "CYAN" -> SubtitleColors.Cyan
+        "GREEN" -> SubtitleColors.Green
+        else -> SubtitleColors.White
     }
 }
 
@@ -104,9 +115,9 @@ fun PlaybackSettingsPage(
     val qualityOptions = remember {
         listOf(
             PopoverOption("Auto", "Auto", "Adaptive resolution based on connection"),
-            PopoverOption("1080p", "1080p FHD", "Crisp high-definition \u00B7 Optimal for Wi-Fi"),
-            PopoverOption("720p", "720p HD", "Balanced resolution \u00B7 Data saver"),
-            PopoverOption("480p", "480p SD", "Low bandwidth \u00B7 Mobile friendly")
+            PopoverOption("1080p", "1080p FHD", "High-definition for Wi-Fi"),
+            PopoverOption("720p", "720p HD", "Balanced for data saving"),
+            PopoverOption("480p", "480p SD", "Low bandwidth on mobile")
         )
     }
 
@@ -121,10 +132,10 @@ fun PlaybackSettingsPage(
 
     val colorOptions = remember {
         listOf(
-            PopoverOption("WHITE", "White", "Classic clean subtitle", Color.White),
-            PopoverOption("YELLOW", "Yellow", "High-contrast cinema standard", Color(0xFFFFE082)),
-            PopoverOption("CYAN", "Cyan", "Modern high-visibility blue", Color(0xFF80DEEA)),
-            PopoverOption("GREEN", "Green", "Retro high-contrast tint", Color(0xFFA5D6A7))
+            PopoverOption("WHITE", "White", "Classic clean subtitle", SubtitleColors.White),
+            PopoverOption("YELLOW", "Yellow", "High-contrast cinema standard", SubtitleColors.Yellow),
+            PopoverOption("CYAN", "Cyan", "Modern high-visibility blue", SubtitleColors.Cyan),
+            PopoverOption("GREEN", "Green", "Retro high-contrast tint", SubtitleColors.Green)
         )
     }
 
@@ -244,7 +255,7 @@ fun PlaybackSettingsPage(
         // 4. Smart Stream Failover Row
         OpenSettingsToggleRow(
             title = "Smart stream failover",
-            subtitle = "Automatically switches to backup streams on playback stalls, decoder failures, or dead links",
+            subtitle = "Switch to backup streams on stalls or dead links",
             checked = smartFailover,
             onCheckedChange = { viewModel.setSmartFailover(it) },
             hazeState = hazeState
@@ -253,7 +264,7 @@ fun PlaybackSettingsPage(
         // 5. Audio Passthrough Row
         OpenSettingsToggleRow(
             title = "Audio passthrough",
-            subtitle = "Bitstream Dolby & DTS surround audio directly to external AV receiver or soundbar without software conversion",
+            subtitle = "Send Dolby and DTS audio directly to receivers",
             checked = audioPassthrough,
             onCheckedChange = { viewModel.setAudioPassthrough(it) },
             hazeState = hazeState
@@ -262,7 +273,7 @@ fun PlaybackSettingsPage(
         // 6. Allow P2P Torrent Streams Row
         OpenSettingsToggleRow(
             title = "Allow P2P torrent streams",
-            subtitle = "Include BitTorrent & magnet streams. Turn off to use direct HTTPS or Debrid streams only",
+            subtitle = "Include BitTorrent and magnet sources",
             checked = p2pStreamsEnabled,
             onCheckedChange = { viewModel.setP2pStreamsEnabled(it) },
             hazeState = hazeState
@@ -328,8 +339,8 @@ fun PlaybackSettingsPage(
         // Sub-settings for Auto-Skip Intro (smooth spring expand/collapse)
         AnimatedVisibility(
             visible = autoSkipIntro,
-            enter = if (reduceMotion) fadeIn(snap()) else expandVertically(spring(dampingRatio = 0.82f, stiffness = 380f)) + fadeIn(tween(180)),
-            exit = if (reduceMotion) fadeOut(snap()) else shrinkVertically(spring(dampingRatio = 0.82f, stiffness = 380f)) + fadeOut(tween(180))
+            enter = if (reduceMotion) fadeIn(snap()) else expandVertically(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)) + fadeIn(tween(Motion.DurationEnter)),
+            exit = if (reduceMotion) fadeOut(snap()) else shrinkVertically(tween(Motion.DurationExit)) + fadeOut(tween(Motion.DurationExit))
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 OpenSettingsRow(
@@ -483,102 +494,66 @@ private fun LiveCinemaCaptionStageCard(
     // Hardware acceleration chip opacity
     val hwChipAlpha by animateFloatAsState(
         targetValue = if (hardwareAcceleration) 1f else 0.38f,
-        animationSpec = tween(if (reduceMotion) 0 else 180),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationPopoverEnter),
         label = "hwChipAlpha"
     )
 
     // Caption background box alpha
     val captionBgAlpha by animateFloatAsState(
         targetValue = if (subtitleBgEnabled) 0.72f else 0.0f,
-        animationSpec = tween(if (reduceMotion) 0 else 180),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationPopoverEnter),
         label = "captionBgAlpha"
     )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .settingsGlass(
-                shape = RoundedCornerShape(SettingsTokens.RadiusPreviewCard),
-                hazeState = hazeState,
-                blurRadius = 18.dp,
-                customFill = Color.White.copy(alpha = 0.05f)
-            )
-            .padding(16.dp)
+            .clip(ShapeL)
+            .background(NetvioColors.SurfaceLow)
+            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeL)
+            .padding(Dimens.spacing16)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(Dimens.spacing12)
         ) {
-            // Top Telemetry Row: Resolution Badge + GPU HW ACCEL Chip
+            // Top Telemetry Row: Resolution Badge + HW Accel Chip
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Resolution Badge
-                Box(
-                    modifier = Modifier
-                        .settingsGlass(
-                            shape = RoundedCornerShape(SettingsTokens.RadiusChip),
-                            hazeState = hazeState,
-                            blurRadius = 18.dp
-                        )
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(Color.White)
-                        )
-                        Text(
-                            text = if (quality == "Auto") "Auto (1080p)" else "$quality HD",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp,
-                                color = SettingsTokens.TextWhite88
-                            )
-                        )
-                    }
-                }
+                SettingsMetadataChip(
+                    text = if (quality == "Auto") "Auto (1080p)" else "$quality HD",
+                    hazeState = hazeState
+                )
 
-                // GPU HW ACCEL Chip (no green, smoothly dimmed to 38% if OFF)
+                // HW Accel Chip
                 Box(
                     modifier = Modifier
                         .graphicsLayer { alpha = hwChipAlpha }
-                        .settingsGlass(
-                            shape = RoundedCornerShape(SettingsTokens.RadiusChip),
-                            hazeState = hazeState,
-                            blurRadius = 18.dp
-                        )
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                        .clip(ShapeS)
+                        .background(NetvioColors.SurfaceMid)
+                        .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeS)
+                        .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Memory,
                             contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(12.dp)
+                            tint = NetvioColors.TextWhite96,
+                            modifier = Modifier.size(Dimens.iconXS)
                         )
                         Text(
-                            text = "GPU HW ACCEL",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
+                            text = "HW Accel",
+                            style = AppTypography.labelSmall.copy(
                                 fontWeight = FontWeight.Medium,
-                                fontSize = 10.sp,
-                                lineHeight = 13.sp,
-                                color = SettingsTokens.TextWhite82
+                                color = NetvioColors.TextWhite82
                             )
                         )
                     }
@@ -590,14 +565,14 @@ private fun LiveCinemaCaptionStageCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 80.dp, max = 112.dp)
-                    .clip(RoundedCornerShape(SettingsTokens.RadiusControl))
+                    .clip(ShapeM)
                     .background(Color.Black.copy(alpha = 0.48f))
                     .border(
-                        SettingsTokens.HairlineWidth,
-                        Color.White.copy(alpha = 0.12f),
-                        RoundedCornerShape(SettingsTokens.RadiusControl)
+                        Dimens.HairlineWidth,
+                        NetvioColors.HairlineDividerSubtle,
+                        ShapeM
                     )
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing8),
                 contentAlignment = Alignment.Center
             ) {
                 // Caption Container Box
@@ -640,82 +615,69 @@ private fun LiveCinemaCaptionStageCard(
                 // Buffer Readout
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
                     Text(
-                        text = "BUFFER",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 10.sp,
-                            lineHeight = 13.sp,
-                            letterSpacing = (10 * 0.06).sp,
-                            color = SettingsTokens.TextWhite45
+                        text = "Buffer",
+                        style = AppGlassTypography.sectionLabel.copy(
+                            color = NetvioColors.TextWhite45
                         )
                     )
 
-                    // 2dp Monochrome Progress Bar
+                    // 2dp Monochrome Progress Bar (GPU scaleX)
                     Box(
                         modifier = Modifier
-                            .width(56.dp)
-                            .height(2.dp)
+                            .width(Dimens.spacing56)
+                            .height(Dimens.spacing2)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.16f))
+                            .background(NetvioColors.HairlineBorder)
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxHeight()
-                                .fillMaxWidth(animatedBufferProgress)
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = animatedBufferProgress
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                }
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.90f))
+                                .background(NetvioColors.TextWhite88)
                         )
                     }
 
                     Text(
                         text = "$bufferSizeMb MB",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
+                        style = AppTypography.labelSmall.copy(
                             fontWeight = FontWeight.Medium,
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
-                            fontFeatureSettings = "tnum",
-                            color = SettingsTokens.TextWhite88
-                        )
+                            color = NetvioColors.TextWhite88
+                        ).tabularNumbers()
                     )
                 }
 
                 // Seek Interval Chip
                 Box(
                     modifier = Modifier
-                        .settingsGlass(
-                            shape = RoundedCornerShape(SettingsTokens.RadiusChip),
-                            hazeState = hazeState,
-                            blurRadius = 18.dp,
-                            customBorderColor = Color.White.copy(alpha = 0.14f)
-                        )
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .clip(ShapeS)
+                        .background(NetvioColors.SurfaceMid)
+                        .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeS)
+                        .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Speed,
                             contentDescription = null,
-                            tint = SettingsTokens.TextWhite72,
-                            modifier = Modifier.size(12.dp)
+                            tint = NetvioColors.TextWhite72,
+                            modifier = Modifier.size(Dimens.iconXS)
                         )
                         Text(
-                            text = "SEEK ±${seekInterval}s",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
+                            text = "Seek ±${seekInterval}s",
+                            style = AppTypography.labelSmall.copy(
                                 fontWeight = FontWeight.Medium,
-                                fontSize = 10.sp,
-                                lineHeight = 13.sp,
-                                fontFeatureSettings = "tnum",
-                                color = SettingsTokens.TextWhite82
-                            )
+                                color = NetvioColors.TextWhite82
+                            ).tabularNumbers()
                         )
                     }
                 }

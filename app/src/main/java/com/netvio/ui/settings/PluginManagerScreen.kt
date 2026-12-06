@@ -16,7 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -137,7 +137,7 @@ fun PluginManagerScreen(
                             )
                         } else {
                             Icon(
-                                imageVector = Icons.Filled.Refresh,
+                                imageVector = Icons.Outlined.Refresh,
                                 contentDescription = "Refresh",
                                 tint = TextPrimary,
                                 modifier = Modifier.size(20.dp)
@@ -152,7 +152,7 @@ fun PluginManagerScreen(
                             .pressable { showAddSourceSheet = true }
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Add,
+                            imageVector = Icons.Outlined.Add,
                             contentDescription = "Add Source",
                             tint = TextPrimary,
                             modifier = Modifier.size(22.dp)
@@ -279,18 +279,26 @@ fun PluginManagerScreen(
     if (showAddSourceSheet) {
         val isAmoled = LocalAmoledMode.current
         val uiBlurEnabled = LocalUiBlurEnabled.current
+        val isLiquidGlass = LocalGlassStyle.current == com.netvio.data.preferences.GlassStyle.LIQUID
         val isLowEnd = remember(context) { context.isLowEndDevice() }
-        val sheetBg = NetvioGlassTokens.sheetWindowFill(
-            isAmoled = isAmoled,
-            blurEnabled = uiBlurEnabled && !isLowEnd
-        )
+        val effectiveBlur = uiBlurEnabled && !isLowEnd
+        val sheetBg = if (isLiquidGlass && effectiveBlur) {
+            if (isAmoled) NetvioLiquidGlassTokens.GlazeAmoled.copy(alpha = 0.56f)
+            else NetvioLiquidGlassTokens.GlazeDark.copy(alpha = 0.48f)
+        } else {
+            NetvioGlassTokens.sheetWindowFill(
+                isAmoled = isAmoled,
+                blurEnabled = effectiveBlur
+            )
+        }
 
         ModalBottomSheet(
             onDismissRequest = { showAddSourceSheet = false },
             sheetMaxWidth = Dimens.maxSheetWidth,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp),
             containerColor = sheetBg,
-            scrimColor = Color.Black.copy(alpha = 0.60f),
+            tonalElevation = 0.dp,
+            scrimColor = if (isLiquidGlass) Color.Black.copy(alpha = 0.44f) else Color.Black.copy(alpha = 0.60f),
             dragHandle = {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     PluginsHairlineDivider()
@@ -304,13 +312,14 @@ fun PluginManagerScreen(
                             modifier = Modifier
                                 .size(width = 36.dp, height = 4.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.30f))
+                                .background(Color.White.copy(alpha = if (isLiquidGlass) 0.56f else 0.30f))
                         )
                     }
                 }
             }
         ) {
-            ApplyWindowBlurEffect(enabled = uiBlurEnabled && !isLowEnd)
+            CompositionLocalProvider(LocalActiveHazeState provides null) {
+                ApplyWindowBlurEffect(enabled = effectiveBlur)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -380,6 +389,7 @@ fun PluginManagerScreen(
                     }
                 )
             }
+            }
         }
     }
 
@@ -405,15 +415,17 @@ fun PluginManagerScreen(
                 dismissOnClickOutside = !isAddingRepo
             )
         ) {
+            ApplyWindowBlurEffect()
             Box(
                 modifier = Modifier
-                    .widthIn(max = 360.dp)
+                    .widthIn(max = Dimens.maxDialogWidth)
                     .fillMaxWidth()
+                    .heightIn(max = windowDimensions.dialogMaxHeight())
                     .pluginsGlassSurface(
                         shape = RoundedCornerShape(PluginsGlassTokens.RadiusDialog),
                         isSheetOrDialog = true
                     )
-                    .padding(24.dp)
+                    .padding(Dimens.spacing24)
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -754,7 +766,7 @@ private fun InstalledSourceCard(
             .clip(ShapeM)
             .background(SurfaceLow)
             .border(
-                width = if (isActive) 1.5.dp else HairlineWidth,
+                width = if (isActive) Dimens.StrokeWidth else Dimens.HairlineWidth,
                 color = when {
                     isNotWorking -> Outline
                     isActive -> Color.White.copy(alpha = 0.5f)
@@ -774,32 +786,36 @@ private fun InstalledSourceCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f, fill = false)
                 ) {
-                    // Status dot
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when {
-                                    isNotWorking -> Color.White.copy(alpha = 0.4f)
-                                    isActive -> Color.White
-                                    else -> TextTertiary
-                                }
-                            )
-                    )
-                    Spacer(modifier = Modifier.width(Dimens.spacing8))
+                    if (manifest.isEnabled) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        isNotWorking -> Color.White.copy(alpha = 0.4f)
+                                        isActive -> Color.White
+                                        else -> TextTertiary
+                                    }
+                                )
+                        )
+                        Spacer(modifier = Modifier.width(Dimens.spacing8))
+                    }
                     Text(
                         text = manifest.name,
                         style = AppTypography.titleMedium,
                         color = TextPrimary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     Spacer(modifier = Modifier.width(Dimens.spacing8))
                     Text(
                         text = "v${manifest.versionName}",
-                        style = AppTypography.labelSmall,
-                        color = TextTertiary
+                        style = AppTypography.labelSmall.tabularNumbers(),
+                        color = TextTertiary,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     Spacer(modifier = Modifier.width(Dimens.spacing8))
                     // Language badge
@@ -933,7 +949,7 @@ private fun InstalledSourceCard(
                                 .tvFocusable(shape = ShapeFull)
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.DeleteOutline,
+                                imageVector = Icons.Outlined.Delete,
                                 contentDescription = "Uninstall",
                                 tint = PluginsGlassTokens.TextTertiary,
                                 modifier = Modifier.size(18.dp)
@@ -952,7 +968,7 @@ private fun InstalledSourceCard(
                 ) {
                     if (isNotWorking) {
                         Icon(
-                            imageVector = Icons.Filled.Warning,
+                            imageVector = Icons.Outlined.WarningAmber,
                             contentDescription = "Not working",
                             tint = Color.White.copy(alpha = 0.60f),
                             modifier = Modifier.size(13.dp)
@@ -965,7 +981,7 @@ private fun InstalledSourceCard(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Filled.CheckCircle,
+                            imageVector = Icons.Outlined.CheckCircle,
                             contentDescription = "Working",
                             tint = Color.White.copy(alpha = 0.85f),
                             modifier = Modifier.size(13.dp)
@@ -1226,7 +1242,7 @@ private fun ProviderBoxCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Dns,
+                        imageVector = Icons.Outlined.Dns,
                         contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(24.dp)
@@ -1240,14 +1256,17 @@ private fun ProviderBoxCard(
                         Text(
                             text = repo.name,
                             style = AppTypography.titleMedium,
-                            color = TextPrimary
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Spacer(modifier = Modifier.width(Dimens.spacing8))
                         Box(
                             modifier = Modifier
                                 .clip(ShapeFull)
                                 .background(PluginsGlassTokens.GlassFill)
-                                .border(HairlineWidth, Outline, ShapeFull)
+                                .border(Dimens.HairlineWidth, Outline, ShapeFull)
                                 .padding(horizontal = Dimens.spacing8, vertical = 2.dp)
                         ) {
                             Text(
@@ -1274,12 +1293,12 @@ private fun ProviderBoxCard(
                         modifier = Modifier
                             .clip(ShapeFull)
                             .background(PluginsGlassTokens.GlassFill)
-                            .border(HairlineWidth, Outline, ShapeFull)
+                            .border(Dimens.HairlineWidth, Outline, ShapeFull)
                             .padding(horizontal = Dimens.spacing8, vertical = 2.dp)
                     ) {
                         Text(
                             text = "${repo.plugins.size} Plugins Available",
-                            style = AppTypography.labelSmall,
+                            style = AppTypography.labelSmall.tabularNumbers(),
                             color = PluginsGlassTokens.TextSecondary,
                             fontWeight = FontWeight.Medium
                         )
@@ -1292,7 +1311,7 @@ private fun ProviderBoxCard(
                 modifier = Modifier.size(Dimens.minTouchTarget)
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
                     contentDescription = "View Plugins",
                     tint = TextSecondary,
                     modifier = Modifier.size(20.dp)
@@ -1328,13 +1347,18 @@ private fun CommunitySourceCard(
                     Text(
                         text = manifest.name,
                         style = AppTypography.titleMedium,
-                        color = TextPrimary
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     Spacer(modifier = Modifier.width(Dimens.spacing8))
                     Text(
                         text = "v${manifest.versionName}",
-                        style = AppTypography.labelSmall,
-                        color = TextTertiary
+                        style = AppTypography.labelSmall.tabularNumbers(),
+                        color = TextTertiary,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     if (manifest.supportedTypes.isNotEmpty()) {
                         Spacer(modifier = Modifier.width(Dimens.spacing8))
@@ -1342,13 +1366,16 @@ private fun CommunitySourceCard(
                             modifier = Modifier
                                 .clip(ShapeFull)
                                 .background(SurfaceMid)
-                                .border(HairlineWidth, Outline, ShapeFull)
+                                .border(Dimens.HairlineWidth, Outline, ShapeFull)
                                 .padding(horizontal = Dimens.spacing8, vertical = 2.dp)
                         ) {
                             Text(
-                                text = manifest.supportedTypes.joinToString("/").uppercase(),
+                                text = manifest.supportedTypes.joinToString("/") {
+                                    it.replaceFirstChar { ch -> ch.uppercase() }
+                                },
                                 style = AppTypography.labelSmall,
-                                color = TextSecondary
+                                color = TextSecondary,
+                                maxLines = 1
                             )
                         }
                     }
@@ -1367,8 +1394,8 @@ private fun CommunitySourceCard(
 
                 Spacer(modifier = Modifier.height(Dimens.spacing8))
                 Text(
-                    text = if (isInstalled) "Installed • v${manifest.versionName}" else "Version: v${manifest.versionName}",
-                    style = AppTypography.labelSmall,
+                    text = if (isInstalled) "Installed — v${manifest.versionName}" else "Version v${manifest.versionName}",
+                    style = AppTypography.labelSmall.tabularNumbers(),
                     color = if (hasUpdate) Color.White else TextTertiary
                 )
             }
@@ -1405,7 +1432,9 @@ private fun CommunitySourceCard(
                     ),
                     shape = ShapeFull,
                     contentPadding = PaddingValues(horizontal = Dimens.spacing16, vertical = Dimens.spacing8),
-                    modifier = Modifier.tvFocusable(shape = ShapeFull)
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                        .tvFocusable(shape = ShapeFull)
                 ) {
                     Text(text = buttonText, style = AppTypography.labelMedium)
                 }

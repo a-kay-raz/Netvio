@@ -1,20 +1,19 @@
 package com.netvio.ui.settings.pages
 
 import android.content.Intent
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircleOutline
 import androidx.compose.material.icons.outlined.CleaningServices
@@ -29,13 +28,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -43,15 +45,21 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.netvio.data.backup.BackupSummary
 import com.netvio.data.cache.CacheCategory
 import com.netvio.ui.components.NetvioGlassDialog
+import com.netvio.ui.components.LocalSnackbarController
 import com.netvio.ui.settings.components.*
 import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.AppGlassTypography
+import com.netvio.ui.theme.AppTypography
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.download.DownloadEngine
 import com.netvio.download.DownloadRepository
 import com.netvio.download.DownloadStorageVolume
+import com.netvio.ui.theme.ShapeM
+import com.netvio.ui.theme.tabularNumbers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -84,6 +92,7 @@ private fun formatBytesSplit(bytes: Long): Pair<String, String> {
  * - Signature Synchronized Cache-Drain Animation: 550ms numeric countdown + 550ms 2dp bar drain + 400ms track release pulse.
  * - Reduce-motion fallback support.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StorageSettingsPage(
     onBack: () -> Unit,
@@ -94,6 +103,7 @@ fun StorageSettingsPage(
     val haptic = LocalHapticFeedback.current
     val reduceMotion = LocalReduceMotion.current
     val coroutineScope = rememberCoroutineScope()
+    val snackbarController = LocalSnackbarController.current
 
     val cacheSizeBytes by viewModel.cacheSizeBytes.collectAsState()
     val cacheBreakdown by viewModel.cacheBreakdown.collectAsState()
@@ -122,11 +132,11 @@ fun StorageSettingsPage(
     val isExporting = backupUiState is BackupUiState.Exporting
     val isImporting = backupUiState is BackupUiState.Inspecting || backupUiState is BackupUiState.Restoring
 
-    // Handle toast notification for export completion
+    // Handle snackbar notification for export completion
     LaunchedEffect(backupUiState) {
         val state = backupUiState
         if (state is BackupUiState.ExportSuccess) {
-            Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
+            snackbarController.show(state.message)
             viewModel.dismissBackupState()
         }
     }
@@ -173,7 +183,7 @@ fun StorageSettingsPage(
                 val isWritable = viewModel.isDirectoryWritable(resolvedPath)
                 if (isWritable) {
                     viewModel.setCustomDownloadDir(resolvedPath)
-                    Toast.makeText(context, "Download directory updated", Toast.LENGTH_SHORT).show()
+                    snackbarController.show("Download directory updated")
                 } else {
                     unwritablePathWarning = resolvedPath
                 }
@@ -248,7 +258,7 @@ fun StorageSettingsPage(
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             } catch (_: Exception) {}
 
-            Toast.makeText(context, "Cache cleared successfully", Toast.LENGTH_SHORT).show()
+            snackbarController.show("Cache cleared successfully")
         }
     }
 
@@ -262,31 +272,24 @@ fun StorageSettingsPage(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 2.dp, bottom = 20.dp)
+                .padding(top = Dimens.spacing2, bottom = Dimens.spacing20)
                 .drawBehind {
                     // 0.5dp white 14% hairline divider along bottom edge
                     drawLine(
-                        color = SettingsTokens.HairlineDivider,
+                        color = NetvioColors.HairlineDivider,
                         start = Offset(0f, size.height),
                         end = Offset(size.width, size.height),
-                        strokeWidth = SettingsTokens.HairlineWidth.toPx()
+                        strokeWidth = Dimens.HairlineWidth.toPx()
                     )
                 }
         ) {
-            // Eyebrow Label: "LOCAL DISK USAGE"
+            // Section label: "Local disk usage"
             Text(
-                text = "LOCAL DISK USAGE",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    letterSpacing = (11 * 0.08).sp,
-                    color = SettingsTokens.TextWhite45
-                )
+                text = "Local disk usage",
+                style = AppGlassTypography.sectionLabel.copy(color = NetvioColors.TextWhite45)
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing8))
 
             // Typographic Readout Row on Baseline
             Row(
@@ -331,79 +334,79 @@ fun StorageSettingsPage(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.dp)
+                    .height(Dimens.spacing2)
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.15f))
             ) {
-                Row(modifier = Modifier.fillMaxSize()) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val gapPx = 3.dp.toPx()
+                    val cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+                    var cursorX = 0f
+
                     if (cacheFraction > 0.005f) {
-                        // Cache Segment (Bright white at 90%)
-                        Box(
-                            modifier = Modifier
-                                .weight(cacheFraction)
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.90f))
+                        val w = (size.width * cacheFraction).coerceAtMost(size.width - cursorX)
+                        if (w > 0f) {
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.90f),
+                                topLeft = Offset(cursorX, 0f),
+                                size = Size(w, size.height),
+                                cornerRadius = cornerRadius
+                            )
+                            cursorX += w + gapPx
+                        }
+                    }
+
+                    if (downloadsFraction > 0.005f && cursorX < size.width) {
+                        val w = (size.width * downloadsFraction).coerceAtMost(size.width - cursorX)
+                        if (w > 0f) {
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.60f),
+                                topLeft = Offset(cursorX, 0f),
+                                size = Size(w, size.height),
+                                cornerRadius = cornerRadius
+                            )
+                            cursorX += w + gapPx
+                        }
+                    }
+
+                    if (configFraction > 0f && cursorX < size.width) {
+                        val w = (size.width * configFraction).coerceAtMost(size.width - cursorX)
+                        if (w > 0f) {
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.38f),
+                                topLeft = Offset(cursorX, 0f),
+                                size = Size(w, size.height),
+                                cornerRadius = cornerRadius
+                            )
+                        }
+                    }
+
+                    if (trackPulseAlpha.value > 0.01f) {
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = trackPulseAlpha.value),
+                            topLeft = Offset.Zero,
+                            size = size,
+                            cornerRadius = cornerRadius
                         )
-
-                        // 3dp transparent gap between segments
-                        Spacer(modifier = Modifier.width(3.dp))
                     }
-
-                    if (downloadsFraction > 0.005f) {
-                        // Downloads Segment (Medium white at 60%)
-                        Box(
-                            modifier = Modifier
-                                .weight(downloadsFraction)
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.60f))
-                        )
-
-                        Spacer(modifier = Modifier.width(3.dp))
-                    }
-
-                    // Data & Config Segment (Muted white at 38%)
-                    Box(
-                        modifier = Modifier
-                            .weight(configFraction)
-                            .fillMaxHeight()
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.38f))
-                    )
-
-                    // Remaining Free Space
-                    val remainingFraction = (1f - cacheFraction - downloadsFraction - configFraction).coerceAtLeast(0f)
-                    if (remainingFraction > 0.005f) {
-                        Spacer(modifier = Modifier.weight(remainingFraction))
-                    }
-                }
-
-                // Shimmer pulse highlight upon drain release
-                if (trackPulseAlpha.value > 0.01f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.White.copy(alpha = trackPulseAlpha.value))
-                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing12))
 
             // Legend Row
             val (dlNumeral, dlUnit) = remember(downloadsSizeBytes) { formatBytesSplit(downloadsSizeBytes) }
             val (cfgNumeral, cfgUnit) = remember(configSizeBytes) { formatBytesSplit(configSizeBytes) }
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(Dimens.spacing4)
             ) {
                 // Item 1: Cache
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                 ) {
                     Box(
                         modifier = Modifier
@@ -412,21 +415,17 @@ fun StorageSettingsPage(
                             .background(Color.White.copy(alpha = 0.90f))
                     )
                     Text(
-                        text = "Cache · $currentNumeral $currentUnit",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
-                            color = SettingsTokens.TextWhite54
-                        )
+                        text = "Cache $currentNumeral $currentUnit",
+                        style = AppTypography.labelSmall.copy(
+                            color = NetvioColors.TextWhite54
+                        ).tabularNumbers()
                     )
                 }
 
                 // Item 2: Downloads
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                 ) {
                     Box(
                         modifier = Modifier
@@ -435,21 +434,17 @@ fun StorageSettingsPage(
                             .background(Color.White.copy(alpha = 0.60f))
                     )
                     Text(
-                        text = "Downloads · $dlNumeral $dlUnit",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
-                            color = SettingsTokens.TextWhite54
-                        )
+                        text = "Downloads $dlNumeral $dlUnit",
+                        style = AppTypography.labelSmall.copy(
+                            color = NetvioColors.TextWhite54
+                        ).tabularNumbers()
                     )
                 }
 
                 // Item 3: Data & Config
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                 ) {
                     Box(
                         modifier = Modifier
@@ -457,14 +452,10 @@ fun StorageSettingsPage(
                             .border(1.dp, Color.White.copy(alpha = 0.55f), CircleShape)
                     )
                     Text(
-                        text = "Config · $cfgNumeral $cfgUnit",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
-                            color = SettingsTokens.TextWhite54
-                        )
+                        text = "Config $cfgNumeral $cfgUnit",
+                        style = AppTypography.labelSmall.copy(
+                            color = NetvioColors.TextWhite54
+                        ).tabularNumbers()
                     )
                 }
             }
@@ -472,10 +463,10 @@ fun StorageSettingsPage(
 
         val retentionOptions = remember {
             listOf(
-                PopoverOption(3, "3 Days", "Aggressive cleanup · Best for tight storage"),
-                PopoverOption(7, "7 Days", "Recommended · Balances speed and space"),
-                PopoverOption(14, "14 Days", "Extended · Keeps recent posters longer"),
-                PopoverOption(30, "30 Days", "Minimal pruning · Keeps cache up to 1 month")
+                PopoverOption(3, "3 Days", "Aggressive cleanup for tight storage"),
+                PopoverOption(7, "7 Days", "Recommended balance of speed and space"),
+                PopoverOption(14, "14 Days", "Extended cache for recent posters"),
+                PopoverOption(30, "30 Days", "Minimal pruning up to 1 month")
             )
         }
         val cacheLimitOptions = remember { listOf(250, 500, 1024, 2048) }
@@ -554,7 +545,7 @@ fun StorageSettingsPage(
             title = "Auto-delete stale cache after",
             subtitle = if (lastAutoCleanTimestamp > 0L) {
                 val (recNum, recUnit) = formatBytesSplit(lastAutoCleanReclaimedBytes)
-                val dateStr = SimpleDateFormat("MMM d · h:mm a", Locale.getDefault()).format(Date(lastAutoCleanTimestamp))
+                val dateStr = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(lastAutoCleanTimestamp))
                 "Last auto-clean: $dateStr ($recNum $recUnit freed)"
             } else {
                 "Automatically expires unused video & P2P files"
@@ -622,17 +613,17 @@ fun StorageSettingsPage(
             val isCatEmpty = catBytes <= 0L && !isCatClearing && !isCalculating
             OpenSettingsRow(
                 title = label,
-                subtitle = "$desc · $catNum $catUnit",
+                subtitle = "$desc — $catNum $catUnit",
                 trailingContent = {
                     SettingsPillButton(
-                        text = if (isCatClearing || isCalculating) "" else if (isCatEmpty) "Empty" else "Clear",
+                        text = if (isCatClearing) "" else if (isCatEmpty) "Empty" else "Clear",
                         onClick = {
                             viewModel.clearCacheCategory(category) { reclaimed ->
                                 val (rNum, rUnit) = formatBytesSplit(reclaimed)
-                                Toast.makeText(context, "Cleared $label ($rNum $rUnit)", Toast.LENGTH_SHORT).show()
+                                snackbarController.show("Cleared $label ($rNum $rUnit)")
                             }
                         },
-                        isLoading = isCatClearing || isCalculating,
+                        isLoading = isCatClearing,
                         enabled = !isCatEmpty && !isCatClearing && !isClearing && !isCalculating,
                         hazeState = hazeState
                     )
@@ -658,16 +649,16 @@ fun StorageSettingsPage(
             title = "Download directory",
             subtitle = if (isCustomDownloadDirSet) "Custom: $displayDownloadDir" else "Default: $displayDownloadDir",
             trailingContent = {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
                     if (isCustomDownloadDirSet) {
                         SettingsPillButton(
                             text = "Reset",
                             onClick = {
                                 viewModel.setCustomDownloadDir(null)
-                                Toast.makeText(context, "Reset to default download location", Toast.LENGTH_SHORT).show()
+                                snackbarController.show("Reset to default download location")
                             },
                             hazeState = hazeState
                         )
@@ -773,28 +764,25 @@ fun StorageSettingsPage(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                    .clip(ShapeM)
                                     .background(
-                                        if (isSelected) Color.White.copy(alpha = 0.12f)
-                                        else Color.White.copy(alpha = 0.05f)
+                                        if (isSelected) NetvioColors.SurfaceHigh
+                                        else NetvioColors.SurfaceLow
                                     )
                                     .border(
-                                        width = if (isSelected) 1.dp else SettingsTokens.HairlineWidth,
-                                        color = if (isSelected) SettingsTokens.HairlineBorderBright
-                                        else SettingsTokens.HairlineBorder,
-                                        shape = RoundedCornerShape(12.dp)
+                                        width = if (isSelected) Dimens.StrokeWidth else Dimens.HairlineWidth,
+                                        color = if (isSelected) NetvioColors.HairlineBorderBright
+                                        else NetvioColors.HairlineBorder,
+                                        shape = ShapeM
                                     )
-                                    .clickable {
+                                    .settingsPressable {
                                         val nextDir = if (volume.isDefault) null else volume.directory.absolutePath
                                         viewModel.setCustomDownloadDir(nextDir)
                                         showDownloadVolumeDialog = false
-                                        Toast.makeText(
-                                            context,
-                                            "Download storage set to ${volume.label}",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                        snackbarController.show("Download storage set to ${volume.label}")
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing8),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -929,7 +917,7 @@ private fun BackupInspectionPreviewCard(summary: BackupSummary?) {
 
     val formattedDate = remember(summary.exportedAt) {
         if (summary.exportedAt > 0L) {
-            val sdf = SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.getDefault())
+            val sdf = SimpleDateFormat("MMM d, yyyy, h:mm a", Locale.getDefault())
             sdf.format(Date(summary.exportedAt))
         } else {
             "Unknown date"
@@ -939,11 +927,11 @@ private fun BackupInspectionPreviewCard(summary: BackupSummary?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.05f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .clip(ShapeM)
+            .background(NetvioColors.SurfaceLow)
+            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeM)
+            .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing12),
+        verticalArrangement = Arrangement.spacedBy(Dimens.spacing8)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -951,27 +939,20 @@ private fun BackupInspectionPreviewCard(summary: BackupSummary?) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             val headerTitle = if (!summary.deviceModel.isNullOrBlank()) {
-                "BACKUP SNAPSHOT · ${summary.deviceModel.uppercase()}"
+                "Backup (${summary.deviceModel})"
             } else {
-                "BACKUP SNAPSHOT"
+                "Backup snapshot"
             }
             Text(
                 text = headerTitle,
-                style = TextStyle(
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.12.em,
-                    color = Color.White.copy(alpha = 0.45f)
-                ),
-                maxLines = 1
+                style = AppGlassTypography.sectionLabel.copy(color = NetvioColors.TextWhite45),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).padding(end = Dimens.spacing8)
             )
             Text(
                 text = formattedDate,
-                style = TextStyle(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = Color.White.copy(alpha = 0.65f)
-                )
+                style = AppTypography.labelSmall.copy(color = NetvioColors.TextWhite72).tabularNumbers()
             )
         }
 
@@ -1017,19 +998,16 @@ private fun BackupStatItem(label: String, count: Int) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = count.toString(),
-            style = TextStyle(
-                fontSize = 16.sp,
+            style = AppTypography.titleSmall.copy(
                 fontWeight = FontWeight.Medium,
-                color = Color.White
-            )
+                color = NetvioColors.TextWhite96
+            ).tabularNumbers()
         )
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(Dimens.spacing2))
         Text(
             text = label,
-            style = TextStyle(
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Normal,
-                color = Color.White.copy(alpha = 0.50f)
+            style = AppTypography.labelSmall.copy(
+                color = NetvioColors.TextWhite54
             )
         )
     }

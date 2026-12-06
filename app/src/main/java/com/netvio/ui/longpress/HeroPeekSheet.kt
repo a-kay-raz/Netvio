@@ -1,9 +1,11 @@
 package com.netvio.ui.longpress
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -20,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,37 +44,37 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.netvio.ui.components.AppAsyncImage
 import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.LocalWindowDimensions
+import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
-import kotlin.math.roundToInt
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalDensity
+import com.netvio.ui.theme.euthopiarGlassCard
 import kotlinx.coroutines.launch
 
 /**
@@ -91,28 +92,34 @@ fun HeroPeekSheet(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val reduceMotion = LocalReduceMotion.current
+    val isAmoled = LocalAmoledMode.current
+    val sheetBg = if (isAmoled) NetvioColors.GlassFallbackAmoled else LongPressSheetBackground
     val openAnim = remember { Animatable(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var isDismissing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        openAnim.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(
-                durationMillis = 280,
-                easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+        if (reduceMotion) {
+            openAnim.snapTo(1f)
+        } else {
+            openAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = NetvioMotionTokens.SpringSheet
             )
-        )
+        }
     }
 
     val dismissWithAnim: () -> Unit = {
         if (!isDismissing) {
             isDismissing = true
             coroutineScope.launch {
-                openAnim.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-                )
+                if (!reduceMotion) {
+                    openAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = Motion.DurationSheetExit, easing = Motion.DrawerCurve)
+                    )
+                }
                 onDismiss()
             }
         }
@@ -145,7 +152,9 @@ fun HeroPeekSheet(
                 .widthIn(max = Dimens.maxSheetWidth)
                 .fillMaxWidth()
                 .heightIn(max = maxHeight)
-                .offset { IntOffset(0, totalOffsetY.roundToInt()) }
+                .graphicsLayer {
+                    translationY = totalOffsetY
+                }
                 .onGloballyPositioned { coordinates ->
                     sheetHeightPx = coordinates.size.height.toFloat()
                 }
@@ -174,9 +183,12 @@ fun HeroPeekSheet(
                         }
                     }
                 )
-                .clip(LongPressSheetShape)
-                .then(LongPressSheetBorder)
-                .background(LongPressSheetBackground)
+                .euthopiarGlassCard(
+                    shape = LongPressSheetShape,
+                    hazeState = LocalLongPressHazeState.current,
+                    isAmoled = isAmoled,
+                    useSpecularBrush = true
+                )
         ) {
             Column(
                 modifier = Modifier
@@ -203,16 +215,16 @@ fun HeroPeekSheet(
                     // 40 dp gradient scrim at the very top so handle never vanishes (Rule 1.3)
                     ImageTopScrim()
 
-                    // Vertical gradient from transparent to #18181C covering lower 70%
+                    // Soft vertical vignette fading into translucent glass sheet lower down
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
                                     0.0f to Color.Transparent,
-                                    0.30f to Color.Transparent,
-                                    0.70f to LongPressSheetBackground.copy(alpha = 0.85f),
-                                    1.0f to LongPressSheetBackground
+                                    0.35f to Color.Transparent,
+                                    0.78f to sheetBg.copy(alpha = 0.36f),
+                                    1.0f to Color.Transparent
                                 )
                             )
                     )
@@ -318,21 +330,28 @@ fun HeroPeekSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Icon(
                                 imageVector = Icons.Filled.PlaylistAdd,
                                 contentDescription = null,
                                 tint = LongPressPrimaryText,
                                 modifier = Modifier.size(20.dp)
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Spacer(modifier = Modifier.width(Dimens.spacing12))
                             Text(
                                 text = "Add to playlist",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = LongPressPrimaryText
+                                color = LongPressPrimaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                         }
+                        Spacer(modifier = Modifier.width(Dimens.spacing12))
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
                             contentDescription = "Add to playlist",
@@ -342,8 +361,8 @@ fun HeroPeekSheet(
                     }
                     HorizontalDivider(
                         color = LongPressDivider,
-                        thickness = 0.5.dp,
-                        modifier = Modifier.padding(horizontal = 16.dp)
+                        thickness = Dimens.HairlineWidth,
+                        modifier = Modifier.padding(horizontal = Dimens.spacing16)
                     )
                 }
 
@@ -351,7 +370,7 @@ fun HeroPeekSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(Dimens.minTouchTarget)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -360,7 +379,7 @@ fun HeroPeekSheet(
                                 actions.onOpenDetails()
                             }
                         )
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = Dimens.spacing16),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -368,8 +387,12 @@ fun HeroPeekSheet(
                         text = "View full details",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        color = LongPressPrimaryText
+                        color = LongPressPrimaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
+                    Spacer(modifier = Modifier.width(Dimens.spacing12))
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
                         contentDescription = "Details",

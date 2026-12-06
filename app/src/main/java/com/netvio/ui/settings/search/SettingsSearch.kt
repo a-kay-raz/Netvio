@@ -302,21 +302,28 @@ fun SettingsSearchBar(
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = LocalReduceMotion.current
+    val isAmoled = LocalAmoledMode.current
     var isFocused by remember { mutableStateOf(false) }
     val borderColor by androidx.compose.animation.animateColorAsState(
-        targetValue = if (isFocused) Color.White.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.16f),
-        animationSpec = androidx.compose.animation.core.tween(durationMillis = 150),
+        targetValue = if (isFocused) NetvioColors.HairlineBorderActive else NetvioColors.HairlineBorder,
+        animationSpec = if (reduceMotion) {
+            androidx.compose.animation.core.snap()
+        } else {
+            androidx.compose.animation.core.tween(durationMillis = Motion.DurationPopoverExit, easing = Motion.EaseOutQuint)
+        },
         label = "searchFieldBorder"
     )
+    val fillColor = if (isAmoled) NetvioColors.SurfaceSubtle else Color.White.copy(alpha = 0.07f)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(46.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.07f))
-            .border(0.5.dp, borderColor, RoundedCornerShape(14.dp))
-            .padding(start = 14.dp, end = 4.dp),
+            .height(Dimens.spacing48)
+            .clip(ShapeM)
+            .background(fillColor)
+            .border(Dimens.HairlineWidth, borderColor, ShapeM)
+            .padding(start = Dimens.spacing16, end = Dimens.spacing4),
         contentAlignment = Alignment.CenterStart
     ) {
         Row(
@@ -326,11 +333,11 @@ fun SettingsSearchBar(
             Icon(
                 imageVector = Icons.Outlined.Search,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.50f),
-                modifier = Modifier.size(19.dp)
+                tint = NetvioColors.TextWhite54,
+                modifier = Modifier.size(Dimens.iconM)
             )
 
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
 
             Box(
                 modifier = Modifier.weight(1f),
@@ -339,24 +346,17 @@ fun SettingsSearchBar(
                 if (query.isEmpty()) {
                     Text(
                         text = "Search settings",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 14.sp,
-                            color = Color.White.copy(alpha = 0.50f)
-                        )
+                        style = AppTypography.bodyMedium.copy(color = NetvioColors.TextWhite54),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 BasicTextField(
                     value = query,
                     onValueChange = onQueryChange,
                     singleLine = true,
-                    textStyle = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = 14.sp,
-                        color = Color.White
-                    ),
+                    textStyle = AppTypography.bodyMedium.copy(color = NetvioColors.TextWhite96),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
                     modifier = Modifier
                         .fillMaxWidth()
                         .onFocusChanged { isFocused = it.isFocused }
@@ -366,10 +366,9 @@ fun SettingsSearchBar(
             if (query.isNotEmpty()) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
+                        .size(Dimens.minTouchTarget)
+                        .pressable(
+                            scaleDown = EuthopiarMotionTokens.PressScaleCompact,
                             onClickLabel = "Clear search",
                             onClick = { onQueryChange("") }
                         ),
@@ -378,12 +377,12 @@ fun SettingsSearchBar(
                     Icon(
                         imageVector = Icons.Outlined.Close,
                         contentDescription = "Clear search",
-                        tint = Color.White.copy(alpha = 0.70f),
-                        modifier = Modifier.size(18.dp)
+                        tint = NetvioColors.TextWhite72,
+                        modifier = Modifier.size(Dimens.iconS)
                     )
                 }
             } else {
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(Dimens.spacing12))
             }
         }
     }

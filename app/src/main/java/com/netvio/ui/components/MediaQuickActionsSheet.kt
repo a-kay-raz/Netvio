@@ -2,8 +2,6 @@ package com.netvio.ui.components
 
 import android.content.Intent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,16 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.PlaylistAdd
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.PlayArrow
-import com.netvio.ui.icons.LucideIcons
-import androidx.compose.material.icons.outlined.Share
-import com.netvio.ui.library.sanitizeTitle
+
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -33,27 +22,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import coil3.request.crossfade
 import com.netvio.core.model.MediaItem
 import com.netvio.core.model.MediaType
+import com.netvio.ui.icons.LucideIcons
+import com.netvio.ui.library.sanitizeTitle
 import com.netvio.ui.theme.Accent
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.Dimens
-import com.netvio.ui.theme.HairlineWidth
-import com.netvio.ui.theme.Outline
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.ShapeS
 import com.netvio.ui.theme.SurfaceLow
 import com.netvio.ui.theme.TextPrimary
 import com.netvio.ui.theme.TextSecondary
 import com.netvio.ui.theme.pressable
+import com.netvio.ui.theme.tabularNumbers
 
 /**
  * Consumer-grade quick action bottom sheet for media items.
@@ -116,23 +105,24 @@ fun MediaQuickActionsSheet(
                     val metaString = buildString {
                         if (item.year != null && item.year != 0) {
                             append(item.year)
-                            append(" • ")
+                            append(" · ")
                         }
                         append(if (item.type == MediaType.TV_SERIES) "Series" else "Movie")
                     }
                     Text(
                         text = metaString,
-                        style = AppTypography.bodySmall,
-                        color = TextSecondary
+                        style = AppTypography.bodySmall.tabularNumbers(),
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(Dimens.spacing16))
-            HorizontalDivider(color = Outline, thickness = HairlineWidth)
+            HorizontalDivider(color = NetvioColors.HairlineDivider, thickness = Dimens.HairlineWidth)
             Spacer(modifier = Modifier.height(Dimens.spacing8))
 
-            // Action 1: Play / Resume (if provided)
             if (onPlayClick != null) {
                 QuickActionRow(
                     icon = LucideIcons.Play,
@@ -144,7 +134,6 @@ fun MediaQuickActionsSheet(
                 )
             }
 
-            // Action 2: Add / Remove Watchlist
             QuickActionRow(
                 icon = if (isBookmarked) LucideIcons.BookmarkFilled else LucideIcons.Bookmark,
                 label = if (isBookmarked) "In watchlist" else "Add to watchlist",
@@ -155,10 +144,9 @@ fun MediaQuickActionsSheet(
                 }
             )
 
-            // Action 2.5: Add to Playlist
             if (onAddToPlaylist != null) {
                 QuickActionRow(
-                    icon = Icons.Filled.PlaylistAdd,
+                    icon = LucideIcons.ListPlus,
                     label = "Add to playlist",
                     onClick = {
                         onDismissRequest()
@@ -167,9 +155,8 @@ fun MediaQuickActionsSheet(
                 )
             }
 
-            // Action 3: Details
             QuickActionRow(
-                icon = Icons.Outlined.Info,
+                icon = LucideIcons.Info,
                 label = "View details",
                 onClick = {
                     onDismissRequest()
@@ -177,9 +164,8 @@ fun MediaQuickActionsSheet(
                 }
             )
 
-            // Action 4: Share
             QuickActionRow(
-                icon = Icons.Outlined.Share,
+                icon = LucideIcons.Share,
                 label = "Share",
                 onClick = {
                     onDismissRequest()
@@ -201,33 +187,36 @@ private fun QuickActionRow(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    iconTint: androidx.compose.ui.graphics.Color = TextPrimary
+    iconTint: Color = TextPrimary
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(Dimens.minTouchTarget)
             .clip(ShapeS)
-            .tvFocusable(shape = ShapeS)
-            .pressable(onClick = onClick),
+            .tvFocusable(shape = ShapeS, focusedScale = 1.02f)
+            .pressable(onClick = onClick)
+            .padding(horizontal = Dimens.spacing4),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = label,
+            contentDescription = null,
             tint = iconTint,
-            modifier = Modifier.size(Dimens.iconL)
+            modifier = Modifier.size(Dimens.iconM)
         )
         Spacer(modifier = Modifier.width(Dimens.spacing16))
         Text(
             text = label,
             style = AppTypography.bodyLarge,
             color = TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Icon(
-            imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-            contentDescription = "Open action",
+            imageVector = LucideIcons.ChevronRight,
+            contentDescription = null,
             tint = TextSecondary,
             modifier = Modifier.size(Dimens.iconS)
         )

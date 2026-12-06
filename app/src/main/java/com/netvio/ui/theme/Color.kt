@@ -37,6 +37,9 @@ val BorderSubtle = Outline
 val TextPrimary = Color(0xFFFFFFFF)
 val TextSecondary = Color(0xFFB3B3BD)  // WCAG AA on Background (>= 4.5:1)
 val TextTertiary = Color(0xFF8A8A96)   // Captions, subtle metadata (>= 3:1)
+val TextWhite96 = Color.White.copy(alpha = 0.96f)
+val TextWhite72 = Color.White.copy(alpha = 0.72f)
+val TextWhite54 = Color.White.copy(alpha = 0.54f)
 
 val Accent = Color(0xFFE50914)         // Single vibrant accent for progress & active indicators
 val Success = Color(0xFF34C759)
@@ -48,6 +51,66 @@ val SignalGood = Color(0xFF3DDC97)
 val SignalFair = Color(0xFFF5B83D)
 val SignalPoor = Color(0xFFFF5A5F)
 val GoldAccent = Color(0xFFD4AF37)
+
+/**
+ * Canonical centralized color palette across all Netvio surfaces, glass overlays, and sheets.
+ * Per-feature token files should delegate here rather than declaring duplicate raw hex values.
+ */
+object NetvioColors {
+    val Background = com.netvio.ui.theme.Background
+    val AmoledBackground = Color(0xFF000000)
+    val LcdBackground = Color(0xFF09090D)
+
+    val SurfaceLow = com.netvio.ui.theme.SurfaceLow
+    val SurfaceMid = com.netvio.ui.theme.SurfaceMid
+    val SurfaceHigh = com.netvio.ui.theme.SurfaceHigh
+    val SurfaceSubtle = Color.White.copy(alpha = 0.06f)
+    val SurfaceElevated = Color.White.copy(alpha = 0.10f)
+    val SurfacePressed = Color.White.copy(alpha = 0.12f)
+    val SurfaceSelected = Color.White.copy(alpha = 0.14f)
+    val SurfaceDisabled = Color.White.copy(alpha = 0.04f)
+
+    // Calibrated frosted glass fills & opaque non-blur fallbacks
+    val GlassBaseDark = Color(0xFF0F1219)
+    val GlassAmoledBase = Color(0xFF06070A)
+    val GlassFallbackDark = Color(0xFF0F1219).copy(alpha = 0.95f)
+    val GlassFallbackAmoled = Color(0xFF050507).copy(alpha = 0.95f)
+
+    // Hairline borders & dividers (quiet 6%-16% white light-refraction)
+    val HairlineDividerSubtle = Color.White.copy(alpha = 0.08f)
+    val HairlineDivider = Color.White.copy(alpha = 0.10f)
+    val HairlineBorder = Color.White.copy(alpha = 0.16f)
+    val HairlineBorderActive = Color.White.copy(alpha = 0.28f)
+    val HairlineBorderBright = HairlineBorderActive
+    val HairlineBorderStrong = HairlineBorderActive
+
+    // Text contrast hierarchy
+    val TextWhite96 = Color.White.copy(alpha = 0.96f)
+    val TextWhite88 = Color.White.copy(alpha = 0.88f)
+    val TextWhite82 = Color.White.copy(alpha = 0.82f)
+    val TextWhite72 = Color.White.copy(alpha = 0.72f)
+    val TextWhite54 = Color.White.copy(alpha = 0.54f)
+    val TextWhite45 = Color.White.copy(alpha = 0.45f)
+    val TextWhite42 = Color.White.copy(alpha = 0.42f)
+    val TextWhite38 = Color.White.copy(alpha = 0.38f)
+    val TextMuted = com.netvio.ui.theme.TextTertiary
+    val TextDark = com.netvio.ui.theme.Background
+
+    // Semantic status & subtle pill backgrounds
+    val Success = com.netvio.ui.theme.Success
+    val Warning = com.netvio.ui.theme.Warning
+    val Error = com.netvio.ui.theme.Error
+    val DestructiveText = Color(0xFFFF6B6B)
+    val DestructiveSurface = Error.copy(alpha = 0.14f)
+    val SuccessSurface = Success.copy(alpha = 0.14f)
+    val WarningSurface = Warning.copy(alpha = 0.14f)
+
+    // Ambient backdrop washes (low-saturation atmospheric tint, <=14% max alpha in composables)
+    val AmbientIndigo = Color(0xFF1E243B)
+    val AmbientViolet = Color(0xFF28213D)
+    val AmbientTeal = Color(0xFF162C33)
+    val AmbientRose = Color(0xFF331B26)
+}
 
 val SpecularBorderBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
     colors = listOf(

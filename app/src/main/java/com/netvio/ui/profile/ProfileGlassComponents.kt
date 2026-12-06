@@ -1,14 +1,9 @@
 package com.netvio.ui.profile
 
-import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -19,10 +14,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -30,11 +25,11 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -53,19 +48,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -82,57 +75,65 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.netvio.ui.components.tvFocusable
 import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.AppGlassTypography
+import com.netvio.ui.theme.ApplyWindowBlurEffect
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalReduceMotion
-import com.netvio.ui.theme.LocalUiBlurEnabled
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeDialog
+import com.netvio.ui.theme.ShapeM
+import com.netvio.ui.theme.ShapeS
+import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.netvioGlassCard
+import com.netvio.ui.theme.pressable
+import com.netvio.ui.theme.rememberGpuToggleProgress
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
+import kotlinx.coroutines.launch
 
 /**
- * Shared design tokens for the Settings & Profile redesign.
- * Bold, minimal, modern, cinematic design language.
+ * Shared design tokens for Profile & Settings delegating to canonical [NetvioColors],
+ * [NetvioGlassTokens], and [Dimens]. Public property names preserved for cross-module callers.
  */
 object ProfileGlassTokens {
-    val BaseDarkBackground = Color(0xFF0B0B0F)
-    val AmoledBackground = Color(0xFF000000)
+    val BaseDarkBackground = NetvioColors.Background
+    val AmoledBackground = NetvioColors.AmoledBackground
 
-    val GlassFill = Color.White.copy(alpha = 0.07f)
-    val GlassFillPressed = Color.White.copy(alpha = 0.10f)
-    val GlassFallbackFill = Color(0xFF14151F).copy(alpha = 0.94f)
-    val GlassFallbackFillOpaque = Color.White.copy(alpha = 0.14f)
+    val GlassFill = NetvioColors.SurfaceSubtle
+    val GlassFillPressed = NetvioColors.SurfacePressed
+    val GlassFallbackFill = NetvioColors.GlassFallbackDark
+    val GlassFallbackFillOpaque = NetvioColors.SurfaceSelected
 
-    val HairlineBorder = Color.White.copy(alpha = 0.16f)
-    val HairlineBorderActive = Color.White.copy(alpha = 0.30f)
-    val HairlineDivider = Color.White.copy(alpha = 0.10f)
+    val HairlineBorder = NetvioGlassTokens.HairlineBorder
+    val HairlineBorderActive = NetvioColors.HairlineBorderActive
+    val HairlineDivider = NetvioGlassTokens.HairlineDivider
 
-    val SheetGlassFill = Color(0xFF0F1219).copy(alpha = 0.60f)
-    val SheetGlassAmoledFill = Color(0xFF06070A).copy(alpha = 0.66f)
-    val SheetGlassFallback = Color(0xFF0F1219).copy(alpha = 0.95f)
-    val SheetHairlineBorder = Color.White.copy(alpha = 0.16f)
+    val SheetGlassFill = NetvioColors.GlassBaseDark.copy(alpha = 0.60f)
+    val SheetGlassAmoledFill = NetvioColors.GlassAmoledBase.copy(alpha = 0.66f)
+    val SheetGlassFallback = NetvioColors.GlassFallbackDark
+    val SheetHairlineBorder = NetvioGlassTokens.HairlineBorder
 
-    val TextPrimary = Color(0xFFFFFFFF)
-    val TextMuted50 = Color.White.copy(alpha = 0.50f)
-    val TextLabel45 = Color.White.copy(alpha = 0.45f)
-    val TextDarkButton = Color(0xFF0B0B0F)
+    val TextPrimary = NetvioColors.TextWhite96
+    val TextMuted50 = NetvioColors.TextWhite54
+    val TextLabel45 = NetvioColors.TextWhite54
+    val TextDarkButton = NetvioColors.TextDark
 
-    // Soft Indigo haze for normal dark mode (disabled in AMOLED)
-    val HazeIndigoBlob = Color(0xFF262D4A)
+    val HazeIndigoBlob = NetvioColors.AmbientIndigo
 
-    val HairlineWidthDp = 0.5.dp
-    val DragHandleWidth = 36.dp
-    val DragHandleHeight = 4.dp
-    val MinTouchTarget = 48.dp
+    val HairlineWidthDp = NetvioGlassTokens.HairlineWidth
+    val DragHandleWidth = Dimens.dragHandleWidth
+    val DragHandleHeight = Dimens.dragHandleHeight
+    val MinTouchTarget = Dimens.minTouchTarget
 
     val CachedDashedPathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
 }
 
 /**
- * Frosted-glass backdrop surface.
- * Fallback when Haze is unavailable, API < 31, or in AMOLED mode:
- * opaque translucent fill without blur.
+ * Frosted-glass backdrop surface delegating to [netvioGlassCard] (respects [LocalUiBlurEnabled],
+ * [LocalAmoledMode], API >= 31 gate, and low-end RAM fallback).
  */
 fun Modifier.profileGlassSurface(
     shape: Shape,
@@ -141,29 +142,17 @@ fun Modifier.profileGlassSurface(
     isActive: Boolean = false,
     customFill: Color = ProfileGlassTokens.GlassFill,
     fallbackFill: Color = ProfileGlassTokens.GlassFallbackFill
-): Modifier = composed {
-    val uiBlurEnabled = LocalUiBlurEnabled.current
-    val canBlur = uiBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
-    val borderColor = if (isActive) ProfileGlassTokens.HairlineBorderActive else ProfileGlassTokens.HairlineBorder
-
-    this
-        .clip(shape)
-        .then(
-            if (canBlur) {
-                Modifier.hazeEffect(state = hazeState!!) {
-                    blurRadius = 18.dp
-                    tints = listOf(HazeTint(customFill))
-                    fallbackTint = HazeTint(fallbackFill)
-                }
-            } else {
-                Modifier.background(fallbackFill, shape)
-            }
-        )
-        .border(width = ProfileGlassTokens.HairlineWidthDp, color = borderColor, shape = shape)
-}
+): Modifier = netvioGlassCard(
+    shape = shape,
+    hazeState = hazeState,
+    isAmoled = isAmoled,
+    borderWidth = ProfileGlassTokens.HairlineWidthDp,
+    borderColor = if (isActive) ProfileGlassTokens.HairlineBorderActive else ProfileGlassTokens.HairlineBorder,
+    blurRadius = NetvioGlassTokens.BlurRadiusCompact
+)
 
 /**
- * Hairline divider 0.5 px white at 14% opacity.
+ * Hairline divider 0.5dp white at 10% opacity.
  */
 @Composable
 fun HairlineDivider(
@@ -178,7 +167,6 @@ fun HairlineDivider(
 
 /**
  * Neutral glass chip (e.g. "Master", "Standard", "Kids").
- * 22 dp visual height, 8 dp radius, 11 sp medium white text.
  */
 @Composable
 fun ProfileGlassChip(
@@ -188,23 +176,23 @@ fun ProfileGlassChip(
 ) {
     Box(
         modifier = modifier
-            .height(22.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .height(Dimens.spacing24)
+            .clip(ShapeS)
             .background(ProfileGlassTokens.GlassFill)
-            .border(ProfileGlassTokens.HairlineWidthDp, ProfileGlassTokens.HairlineBorder, RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp),
+            .border(ProfileGlassTokens.HairlineWidthDp, ProfileGlassTokens.HairlineBorder, ShapeS)
+            .padding(horizontal = Dimens.spacing8),
         contentAlignment = Alignment.Center
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
         ) {
             if (showLockIcon) {
                 Icon(
                     imageVector = Icons.Outlined.Lock,
                     contentDescription = "PIN Protected",
                     tint = Color.White,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(Dimens.iconXS)
                 )
             }
             Text(
@@ -224,9 +212,7 @@ fun ProfileGlassChip(
 }
 
 /**
- * Glass pill button (e.g. "Switch", "Edit profile", "Done").
- * Height 32-44 dp, touch target at least 44-48 dp, 13-14 sp medium text.
- * Press feedback: scale to 98 percent on press, slight lift of glass fill to ~10%.
+ * Glass pill button with >=48dp accessible touch wrapper and GPU spring press.
  */
 @Composable
 fun ProfileGlassPill(
@@ -235,34 +221,22 @@ fun ProfileGlassPill(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     visualHeight: Dp = 36.dp,
-    horizontalPadding: Dp = 16.dp,
+    horizontalPadding: Dp = Dimens.spacing16,
     enabled: Boolean = true,
     fontSize: Int = 13
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val reduceMotion = LocalReduceMotion.current
-
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled && !reduceMotion) 0.98f else 1f,
-        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
-        label = "pillScale"
-    )
-
     val currentFill = if (isPressed) ProfileGlassTokens.GlassFillPressed else ProfileGlassTokens.GlassFill
 
     Box(
         modifier = modifier
-            .defaultMinSize(minWidth = ProfileGlassTokens.MinTouchTarget, minHeight = ProfileGlassTokens.MinTouchTarget)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
+            .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
+            .pressable(
                 enabled = enabled,
+                scaleDown = NetvioMotionTokens.PressScaleLarge,
+                interactionSource = interactionSource,
+                role = Role.Button,
                 onClick = onClick
             )
             .tvFocusable(shape = CircleShape),
@@ -279,14 +253,14 @@ fun ProfileGlassPill(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
             ) {
                 if (icon != null) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(Dimens.iconS)
                     )
                 }
                 Text(
@@ -308,8 +282,6 @@ fun ProfileGlassPill(
 
 /**
  * Full width solid white pill button for primary actions ("Save changes", "Create profile").
- * Height 52 dp, 15 sp medium near-black text (#0B0B0F).
- * Press scale 98%, progress indicator on loading.
  */
 @Composable
 fun ProfileWhitePillButton(
@@ -319,61 +291,40 @@ fun ProfileWhitePillButton(
     isLoading: Boolean = false,
     enabled: Boolean = true
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val reduceMotion = LocalReduceMotion.current
-
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled && !isLoading && !reduceMotion) 0.98f else 1f,
-        animationSpec = tween(durationMillis = 100, easing = FastOutSlowInEasing),
-        label = "whitePillScale"
-    )
-
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(CircleShape)
-            .background(Color.White)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
+            .height(Dimens.buttonHeight)
+            .pressable(
                 enabled = enabled && !isLoading,
+                scaleDown = NetvioMotionTokens.PressScaleLarge,
+                role = Role.Button,
                 onClick = onClick
             )
+            .clip(CircleShape)
+            .background(if (enabled) Color.White else Color.White.copy(alpha = 0.40f))
             .tvFocusable(shape = CircleShape),
         contentAlignment = Alignment.Center
     ) {
         if (isLoading) {
             CircularProgressIndicator(
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(Dimens.iconM),
                 color = ProfileGlassTokens.TextDarkButton,
                 strokeWidth = 2.dp
             )
         } else {
             Text(
                 text = text,
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    color = ProfileGlassTokens.TextDarkButton
-                )
+                style = AppGlassTypography.primaryButton.copy(fontSize = 15.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
 /**
- * Glass toggle switch (Screen 3: 46 by 28 dp).
- * OFF state: glass track (7% white fill with 0.5 px hairline) and 20 dp knob in white 45%.
- * ON state: solid white track with near-black (#0B0B0F) knob.
+ * Glass toggle switch (46x28dp visual inside >=48dp touch box) driven strictly by GPU `translationX`.
  */
 @Composable
 fun ProfileGlassToggle(
@@ -383,25 +334,22 @@ fun ProfileGlassToggle(
     enabled: Boolean = true
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val density = LocalDensity.current
+    val toggleProgress by rememberGpuToggleProgress(checked)
+    val startPx = with(density) { 4.dp.toPx() }
+    val endPx = with(density) { 20.dp.toPx() }
 
-    val knobOffset by animateDpAsState(
-        targetValue = if (checked) 20.dp else 4.dp,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.75f, stiffness = 600f),
-        label = "glassToggleKnob"
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) Color.White else ProfileGlassTokens.GlassFill,
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationExit, easing = Motion.EaseOutQuint),
+        label = "trackColor"
     )
 
-    val trackFillAlpha by animateFloatAsState(
-        targetValue = if (checked) 1f else 0.07f,
-        animationSpec = if (reduceMotion) tween(0) else tween(180),
-        label = "trackFillAlpha"
-    )
-
-    val knobColor = if (checked) ProfileGlassTokens.TextDarkButton else Color.White.copy(alpha = 0.45f)
-    val trackBgColor = if (checked) Color.White else Color.White.copy(alpha = trackFillAlpha)
+    val knobColor = if (checked) ProfileGlassTokens.TextDarkButton else NetvioColors.TextWhite45
 
     Box(
         modifier = modifier
-            .size(width = 54.dp, height = ProfileGlassTokens.MinTouchTarget) // at least 48 dp touch target
+            .size(width = 56.dp, height = Dimens.minTouchTarget)
             .toggleable(
                 value = checked,
                 interactionSource = remember { MutableInteractionSource() },
@@ -416,7 +364,7 @@ fun ProfileGlassToggle(
             modifier = Modifier
                 .size(width = 46.dp, height = 28.dp)
                 .clip(CircleShape)
-                .background(trackBgColor)
+                .background(trackColor)
                 .then(
                     if (!checked) {
                         Modifier.border(ProfileGlassTokens.HairlineWidthDp, ProfileGlassTokens.HairlineBorder, CircleShape)
@@ -426,8 +374,10 @@ fun ProfileGlassToggle(
         ) {
             Box(
                 modifier = Modifier
-                    .offset(x = knobOffset)
-                    .size(20.dp)
+                    .graphicsLayer {
+                        translationX = startPx + (endPx - startPx) * toggleProgress
+                    }
+                    .size(Dimens.spacing20)
                     .clip(CircleShape)
                     .background(knobColor)
             )
@@ -436,13 +386,7 @@ fun ProfileGlassToggle(
 }
 
 /**
- * Hairline-divided settings row with glass icon tile on the left.
- * - Icon tile: 38 dp square, 12 dp radius, glass recipe, containing 19 dp outline icon in white.
- * - Title: 15 sp medium, white.
- * - Subtitle: 12 sp regular, white 50%, wraps up to 2 lines if font is large.
- * - Right: thin outline chevron (18 dp, white 40%).
- * - Row min height: 64 dp, vertical padding 14 dp.
- * - Press state: faint glass lift (white 5 to 7%) on row background, 98% scale on icon tile.
+ * Hairline-divided settings row with clean icon on the left (no redundant glass tile box around icon).
  */
 @Composable
 fun SettingsHairlineRow(
@@ -451,61 +395,47 @@ fun SettingsHairlineRow(
     icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = Dimens.spacing20, vertical = Dimens.spacing12),
     enabled: Boolean = true
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val reduceMotion = LocalReduceMotion.current
-
-    val rowScale by animateFloatAsState(
-        targetValue = if (isPressed && enabled && !reduceMotion) NetvioMotionTokens.PressScaleLarge else 1f,
-        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
-        label = "rowScale"
-    )
-
-    val rowBgColor = if (isPressed && enabled) Color.White.copy(alpha = 0.06f) else Color.Transparent
+    val rowBgColor = if (isPressed && enabled) NetvioColors.SurfaceSubtle else Color.Transparent
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 64.dp)
-            .graphicsLayer {
-                scaleX = rowScale
-                scaleY = rowScale
-            }
-            .background(rowBgColor)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
+            .defaultMinSize(minHeight = Dimens.spacing64)
+            .pressable(
                 enabled = enabled,
+                scaleDown = NetvioMotionTokens.PressScaleLarge,
+                interactionSource = interactionSource,
+                role = Role.Button,
                 onClick = onClick
             )
+            .background(rowBgColor)
             .padding(contentPadding)
-            .tvFocusable(shape = RoundedCornerShape(12.dp)),
+            .tvFocusable(shape = ShapeM),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left: 38 dp square glass icon tile
         Box(
             modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(Dimens.spacing40)
+                .clip(ShapeM)
                 .background(ProfileGlassTokens.GlassFill)
-                .border(ProfileGlassTokens.HairlineWidthDp, ProfileGlassTokens.HairlineBorder, RoundedCornerShape(12.dp)),
+                .border(ProfileGlassTokens.HairlineWidthDp, ProfileGlassTokens.HairlineBorder, ShapeM),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = Color.White,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(Dimens.iconM)
             )
         }
 
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(Dimens.spacing12))
 
-        // Center: Title + Subtitle Column
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.Center
@@ -523,71 +453,48 @@ fun SettingsHairlineRow(
                 overflow = TextOverflow.Ellipsis
             )
 
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing2))
 
             Text(
                 text = subtitle,
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    color = ProfileGlassTokens.TextMuted50
-                ),
+                style = AppGlassTypography.caption,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(Dimens.spacing12))
 
-        // Right: Thin outline chevron
         Icon(
             imageVector = Icons.Outlined.ChevronRight,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.40f),
-            modifier = Modifier.size(18.dp)
+            tint = NetvioColors.TextWhite42,
+            modifier = Modifier.size(Dimens.iconM)
         )
     }
 }
 
 /**
- * Circular add / upload button with dashed hairline border.
- * Matches the Library dashed "New playlist" tile.
+ * Circular add / upload button with dashed hairline border and GPU spring press.
  */
 @Composable
 fun DashedCircleButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 56.dp,
-    iconSize: Dp = 22.dp,
+    size: Dp = Dimens.spacing56,
+    iconSize: Dp = Dimens.iconM,
     contentDescription: String = "Add",
     enabled: Boolean = true
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val reduceMotion = LocalReduceMotion.current
-
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled && !reduceMotion) 0.98f else 1f,
-        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
-        label = "dashedScale"
-    )
-
     Box(
         modifier = modifier
-            .defaultMinSize(minWidth = ProfileGlassTokens.MinTouchTarget, minHeight = ProfileGlassTokens.MinTouchTarget)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
+            .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
+            .pressable(
                 enabled = enabled,
-                onClick = onClick,
-                onClickLabel = contentDescription
+                scaleDown = NetvioMotionTokens.PressScaleLarge,
+                role = Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick
             )
             .tvFocusable(shape = CircleShape),
         contentAlignment = Alignment.Center
@@ -613,7 +520,7 @@ fun DashedCircleButton(
             Icon(
                 imageVector = Icons.Outlined.Add,
                 contentDescription = contentDescription,
-                tint = Color.White.copy(alpha = 0.70f),
+                tint = NetvioColors.TextWhite72,
                 modifier = Modifier.size(iconSize)
             )
         }
@@ -621,89 +528,70 @@ fun DashedCircleButton(
 }
 
 /**
- * Avatar with thin outer ring and optional check indicator.
+ * Avatar with thin outer ring and optional check indicator (GPU-only transitions).
  */
 @Composable
 fun AvatarWithThinRing(
     avatarId: String,
     modifier: Modifier = Modifier,
-    avatarSize: Dp = 48.dp,
-    ringGap: Dp = 4.dp,
-    ringBorderWidth: Dp = 0.5.dp,
+    avatarSize: Dp = Dimens.spacing48,
+    ringGap: Dp = Dimens.spacing4,
+    ringBorderWidth: Dp = NetvioGlassTokens.HairlineWidth,
     ringColor: Color = Color.White.copy(alpha = 0.30f),
     isSelected: Boolean = false,
     showSelectedCheck: Boolean = false,
     isAvatarOption: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
     val reduceMotion = LocalReduceMotion.current
-
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && onClick != null && !reduceMotion) 0.95f else 1f,
-        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
-        label = "avatarScale"
-    )
-
     val outerSize = avatarSize + (ringGap * 2)
 
-    val targetRingWidth = if (isSelected) 2.dp else ringBorderWidth
     val targetRingColor = if (isSelected) Color.White else ringColor
-    val animatedRingWidth by animateDpAsState(
-        targetValue = targetRingWidth,
-        animationSpec = if (reduceMotion) tween(0) else tween(180, easing = FastOutSlowInEasing),
-        label = "ringWidth"
-    )
     val animatedRingColor by animateColorAsState(
         targetValue = targetRingColor,
-        animationSpec = if (reduceMotion) tween(0) else tween(180, easing = FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationExit, easing = Motion.EaseOutQuint),
         label = "ringColor"
     )
+    val activeRingWidth = if (isSelected) Dimens.spacing2 else ringBorderWidth
+
+    val baseMod = modifier
+        .size(outerSize)
+        .aspectRatio(1f)
+        .then(
+            if (isAvatarOption) {
+                Modifier.semantics {
+                    this.role = Role.RadioButton
+                    this.selected = isSelected
+                    this.contentDescription = if (isSelected) "Avatar option, selected" else "Avatar option, not selected"
+                }
+            } else Modifier
+        )
+        .then(
+            if (onClick != null) {
+                Modifier.pressable(
+                    scaleDown = NetvioMotionTokens.PressScaleLarge,
+                    role = if (isAvatarOption) Role.RadioButton else Role.Button,
+                    onClick = onClick
+                )
+            } else Modifier
+        )
 
     Box(
-        modifier = modifier
-            .size(outerSize)
-            .aspectRatio(1f)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .then(
-                if (isAvatarOption) {
-                    Modifier.semantics {
-                        this.role = Role.RadioButton
-                        this.selected = isSelected
-                        this.contentDescription = if (isSelected) "Avatar option, selected" else "Avatar option, not selected"
-                    }
-                } else Modifier
-            )
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        role = if (isAvatarOption) Role.RadioButton else Role.Button,
-                        onClick = onClick
-                    )
-                } else Modifier
-            ),
+        modifier = baseMod,
         contentAlignment = Alignment.Center
     ) {
-        // Outer thin ring
         Box(
             modifier = Modifier
                 .size(outerSize)
                 .aspectRatio(1f)
                 .clip(CircleShape)
                 .border(
-                    width = animatedRingWidth,
+                    width = activeRingWidth,
                     color = animatedRingColor,
                     shape = CircleShape
                 )
         )
 
-        // Avatar Image
         ProfileAvatarImage(
             avatarId = avatarId,
             size = avatarSize,
@@ -714,12 +602,11 @@ fun AvatarWithThinRing(
             borderWidth = 0.dp
         )
 
-        // Selected check circle badge at bottom right corner
         AnimatedVisibility(
             visible = showSelectedCheck && isSelected,
             modifier = Modifier.align(Alignment.BottomEnd),
-            enter = if (reduceMotion) fadeIn(tween(0)) else (scaleIn(tween(180, easing = FastOutSlowInEasing), initialScale = 0.90f) + fadeIn(tween(180))),
-            exit = if (reduceMotion) fadeOut(tween(0)) else (scaleOut(tween(140, easing = FastOutSlowInEasing), targetScale = 0.90f) + fadeOut(tween(140)))
+            enter = if (reduceMotion) fadeIn(snap()) else (scaleIn(tween(Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint), initialScale = 0.85f) + fadeIn(tween(Motion.DurationPopoverEnter))),
+            exit = if (reduceMotion) fadeOut(snap()) else (scaleOut(tween(Motion.DurationPopoverExit, easing = Motion.EaseOutQuint), targetScale = 0.85f) + fadeOut(tween(Motion.DurationPopoverExit)))
         ) {
             Box(
                 modifier = Modifier
@@ -727,14 +614,14 @@ fun AvatarWithThinRing(
                     .aspectRatio(1f)
                     .clip(CircleShape)
                     .background(Color.White)
-                    .border(1.dp, ProfileGlassTokens.TextDarkButton, CircleShape),
+                    .border(Dimens.StrokeWidth, ProfileGlassTokens.TextDarkButton, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Check,
                     contentDescription = "Selected",
                     tint = ProfileGlassTokens.TextDarkButton,
-                    modifier = Modifier.size(12.dp)
+                    modifier = Modifier.size(Dimens.iconXS)
                 )
             }
         }
@@ -742,8 +629,8 @@ fun AvatarWithThinRing(
 }
 
 /**
- * Reusable frosted glass confirmation dialog.
- * Headline 20sp Bold, 96% white, muted message 13.5sp, 48dp solid white pill primary action.
+ * Reusable frosted glass confirmation dialog adhering to [NetvioGlassTokens] and GPU dialog physics.
+ * Honors [isDestructive], [LocalUiBlurEnabled], [LocalAmoledMode], low-end RAM fallback, and [LocalReduceMotion].
  */
 @Composable
 fun GlassConfirmDialog(
@@ -757,21 +644,16 @@ fun GlassConfirmDialog(
     onCancelAction: (() -> Unit)? = null,
     hazeState: HazeState? = null
 ) {
-    val isAmoled = LocalAmoledMode.current
-    val cardShape = RoundedCornerShape(NetvioGlassTokens.RadiusDialog)
-    val cardFill = NetvioGlassTokens.cardFill(isAmoled)
-    val fallbackColor = NetvioGlassTokens.fallbackFill(isAmoled)
-
     val reduceMotion = LocalReduceMotion.current
     val coroutineScope = rememberCoroutineScope()
-    val dialogAnim = remember { Animatable(0f) }
+    val dialogAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
     var isClosing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (!reduceMotion) {
             dialogAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 550f)
+                animationSpec = NetvioMotionTokens.SpringDialogScale
             )
         } else {
             dialogAnim.snapTo(1f)
@@ -783,7 +665,7 @@ fun GlassConfirmDialog(
         isClosing = true
         coroutineScope.launch {
             if (!reduceMotion) {
-                dialogAnim.animateTo(0f, tween(180))
+                dialogAnim.animateTo(0f, tween(Motion.DurationExit, easing = Motion.EaseOutQuint))
             }
             action()
         }
@@ -791,13 +673,14 @@ fun GlassConfirmDialog(
 
     val animVal = dialogAnim.value
     val scrimAlpha = if (reduceMotion) NetvioGlassTokens.ScrimAlpha else (NetvioGlassTokens.ScrimAlpha * animVal).coerceIn(0f, NetvioGlassTokens.ScrimAlpha)
-    val cardScale = if (reduceMotion) 1f else 0.94f + 0.06f * animVal
-    val cardTranslationY = if (reduceMotion) 0f else (1f - animVal) * 30f
+    val cardScale = if (reduceMotion) 1f else NetvioMotionTokens.DialogInitialScale + (1f - NetvioMotionTokens.DialogInitialScale) * animVal
+    val cardTranslationY = if (reduceMotion) 0f else (1f - animVal) * 24f
 
     Dialog(
         onDismissRequest = { animateDismiss(onDismiss) },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        ApplyWindowBlurEffect()
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -811,36 +694,25 @@ fun GlassConfirmDialog(
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.90f)
+                    .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing16, baseEnd = Dimens.spacing16, includeRailClearance = false)
+                    .widthIn(max = Dimens.maxDialogWidth)
+                    .fillMaxWidth()
                     .graphicsLayer {
-                        alpha = animVal
+                        alpha = animVal.coerceIn(0f, 1f)
                         scaleX = cardScale
                         scaleY = cardScale
                         translationY = cardTranslationY
                     }
-                    .clip(cardShape)
-                    .then(
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                            Modifier.hazeEffect(state = hazeState) {
-                                blurRadius = NetvioGlassTokens.BlurRadius
-                                tints = listOf(HazeTint(cardFill))
-                                fallbackTint = HazeTint(fallbackColor)
-                            }
-                        } else {
-                            Modifier.background(fallbackColor)
-                        }
-                    )
-                    .border(
-                        width = NetvioGlassTokens.HairlineWidth,
-                        color = NetvioGlassTokens.HairlineBorder,
-                        shape = cardShape
+                    .netvioGlassCard(
+                        shape = ShapeDialog,
+                        hazeState = hazeState
                     )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = {} // block clicking through
+                        onClick = {}
                     )
-                    .padding(24.dp)
+                    .padding(Dimens.spacing24)
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -848,33 +720,63 @@ fun GlassConfirmDialog(
                 ) {
                     Text(
                         text = title,
-                        style = NetvioGlassTokens.HeaderTitle,
+                        style = AppGlassTypography.sheetTitle,
                         textAlign = TextAlign.Center
                     )
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing8))
 
                     Text(
                         text = message,
-                        style = NetvioGlassTokens.BodyText,
+                        style = AppGlassTypography.body,
                         textAlign = TextAlign.Center
                     )
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing24))
 
-                    // Primary Action: 48dp Solid White Pill Button
-                    ProfileWhitePillButton(
-                        text = confirmText,
-                        onClick = { animateDismiss(onConfirm) }
-                    )
+                    if (isDestructive) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(Dimens.buttonHeight)
+                                .pressable(
+                                    scaleDown = NetvioMotionTokens.PressScaleLarge,
+                                    role = Role.Button,
+                                    onClick = { animateDismiss(onConfirm) }
+                                )
+                                .clip(CircleShape)
+                                .background(NetvioColors.DestructiveSurface)
+                                .border(
+                                    NetvioGlassTokens.HairlineWidth,
+                                    NetvioColors.Error.copy(alpha = 0.40f),
+                                    CircleShape
+                                )
+                                .tvFocusable(shape = CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = confirmText,
+                                style = AppGlassTypography.primaryButton.copy(
+                                    fontSize = 15.sp,
+                                    color = NetvioColors.DestructiveText
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        ProfileWhitePillButton(
+                            text = confirmText,
+                            onClick = { animateDismiss(onConfirm) }
+                        )
+                    }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing8))
 
-                    // Cancel Text Action
                     ProfileGlassPill(
                         text = cancelText,
                         onClick = { animateDismiss(onCancelAction ?: onDismiss) },
-                        visualHeight = 40.dp,
+                        visualHeight = Dimens.spacing40,
                         fontSize = 14
                     )
                 }

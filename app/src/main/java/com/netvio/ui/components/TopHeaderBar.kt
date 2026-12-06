@@ -1,80 +1,294 @@
 package com.netvio.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.foundation.Image
+import android.os.Build
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.netvio.core.registry.PluginRegistry
-import com.netvio.ui.theme.AppTypography
-import com.netvio.ui.theme.Background
-import com.netvio.ui.theme.Dimens
-import com.netvio.ui.theme.HairlineWidth
-import com.netvio.ui.theme.Outline
-import com.netvio.ui.theme.ShapeFull
-import com.netvio.ui.theme.TextPrimary
-import com.netvio.ui.theme.adaptiveHorizontalSafePadding
-import com.netvio.ui.theme.pressable
-import com.netvio.ui.theme.rememberWindowDimensions
-
-import android.os.Build
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.netvio.core.registry.PluginRegistry
+import com.netvio.data.preferences.GlassStyle
 import com.netvio.ui.splash.AppLaunchCoordinator
 import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.AppTypography
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.EuthopiarHeaderHazeTokens
+import com.netvio.ui.theme.NetvioHeaderTokens
+import com.netvio.ui.theme.EuthopiarMotionTokens
+import com.netvio.ui.theme.LiquidBackdropController
+import com.netvio.ui.theme.LiquidGlassBackdropLayer
+import com.netvio.ui.theme.LiquidGlassPreset
 import com.netvio.ui.theme.LocalAmoledMode
-import com.netvio.ui.theme.GlassDefaults
+import com.netvio.ui.theme.LocalGlassStyle
+import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.LocalUiBlurEnabled
+import com.netvio.ui.theme.ShapeFull
+import com.netvio.ui.theme.adaptiveGlassSurface
+import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.animateHeaderVisibilityProgress
+import com.netvio.ui.theme.animateLiquidPressProgress
+import com.netvio.ui.theme.glassElevationShadow
+import com.netvio.ui.theme.headerBottomEdgeIllumination
+import com.netvio.ui.theme.headerMotionGraphics
+import com.netvio.ui.theme.headerScrollRevealTransform
+import com.netvio.ui.theme.isLowEndHardware
+import com.netvio.ui.theme.liquidButtonIconMotion
+import com.netvio.ui.theme.liquidGlassPressable
+import com.netvio.ui.theme.rememberLiquidPressState
+import com.netvio.ui.theme.rememberWindowDimensions
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 
 /**
- * Redesigned Top Header Bar matching Part 2: Top Header (over the hero).
- *
- * - Left: "NETVIO" wordmark at 15sp medium with wide 0.2em letter spacing.
- * - Right: Profile avatar in a 38dp round glass ring with 0.5dp hairline border and 48dp touch target.
- * - Top scrim: Opacity fade protecting header legibility over bright posters.
- * - Scroll transition: Fades from transparent to frosted glass over scroll with 0.5dp bottom hairline.
+ * Shared Top Header Bar surface implementing Netvio's canonical Home Header design tokens:
+ * - Supports both **Frosted Glass** ([EuthopiarHeaderHazeTokens]: 36dp diffusion blur, smoked cool-grey tint, bottom-only edge glow & hairline)
+ *   and **Liquid Glass** ([LiquidGlassPreset.HEADER_BAR]: optical AGSL backdrop bending along the bottom meniscus, smoked cool-grey rim).
+ * - Drives continuous scroll activation & distinct Frosted vs Liquid appear/disappear transforms.
+ */
+@Composable
+fun BoxScope.EuthopiarHeaderBackdrop(
+    glassFraction: () -> Float,
+    hazeState: HazeState?,
+    liquidBackdropController: LiquidBackdropController? = null,
+    showArtworkScrim: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val isAmoled = LocalAmoledMode.current
+    val uiBlurEnabled = LocalUiBlurEnabled.current
+    val reduceMotion = LocalReduceMotion.current
+    val glassStyle = LocalGlassStyle.current
+    val isLiquidGlass = glassStyle == GlassStyle.LIQUID
+    val isLowEnd = remember(context) { context.isLowEndHardware() }
+    val fallbackColor = EuthopiarHeaderHazeTokens.fallbackColor(isAmoled)
+
+    val canUseHeaderLiquidGpu = isLiquidGlass &&
+        uiBlurEnabled &&
+        !isLowEnd &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        liquidBackdropController != null
+    val isUsingHaze = uiBlurEnabled && !isLowEnd && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    val isBarGlassActive by remember(glassFraction) {
+        derivedStateOf { glassFraction().coerceIn(0f, 1f) > NetvioHeaderTokens.GlassActivationThreshold }
+    }
+
+    if (showArtworkScrim) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .drawBehind {
+                    val currentFraction = glassFraction().coerceIn(0f, 1f)
+                    val topScrimAlpha = (1f - currentFraction).coerceIn(0f, 1f) * NetvioHeaderTokens.ArtworkScrimMaxAlpha
+                    if (topScrimAlpha > 0.002f) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0.0f to Color.Black.copy(alpha = topScrimAlpha),
+                                NetvioHeaderTokens.ArtworkScrimMidStop to Color.Black.copy(
+                                    alpha = topScrimAlpha * NetvioHeaderTokens.ArtworkScrimMidAlphaFactor
+                                ),
+                                1.0f to Color.Transparent
+                            )
+                        )
+                    }
+                }
+        )
+    }
+
+    if (isBarGlassActive) {
+        Box(
+            modifier = modifier
+                .matchParentSize()
+                .clipToBounds()
+                .headerScrollRevealTransform(
+                    fractionProvider = glassFraction,
+                    glassStyle = glassStyle,
+                    reduceMotion = reduceMotion
+                )
+        ) {
+            if (canUseHeaderLiquidGpu) {
+                LiquidGlassBackdropLayer(
+                    shape = RectangleShape,
+                    cornerRadius = 1.dp,
+                    hazeState = hazeState,
+                    preset = LiquidGlassPreset.HEADER_BAR,
+                    backdropControllerOverride = liquidBackdropController,
+                    modifier = Modifier.matchParentSize()
+                )
+            } else {
+                // Extend 1px past top/left (clipped cleanly by outer clipToBounds) so Haze 1.7.2 never sees
+                // effect.positionOnScreen == Offset.Zero and skips the area draw loop.
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .layout { measurable, constraints ->
+                            val w = if (constraints.hasBoundedWidth) constraints.maxWidth + 2 else constraints.minWidth + 2
+                            val h = if (constraints.hasBoundedHeight) constraints.maxHeight + 2 else constraints.minHeight + 2
+                            val placeable = measurable.measure(
+                                androidx.compose.ui.unit.Constraints.fixed(w.coerceAtLeast(2), h.coerceAtLeast(2))
+                            )
+                            layout(constraints.maxWidth, constraints.maxHeight) {
+                                placeable.place(-1, -1)
+                            }
+                        }
+                        .clip(RectangleShape)
+                        .then(
+                            if (isUsingHaze) {
+                                Modifier.hazeEffect(state = hazeState!!) {
+                                    backgroundColor = EuthopiarGlassTokens.backdropBaseColor(isAmoled)
+                                    blurRadius = EuthopiarHeaderHazeTokens.BlurRadius
+                                    tints = EuthopiarHeaderHazeTokens.tints(isAmoled)
+                                    noiseFactor = EuthopiarHeaderHazeTokens.NoiseFactor
+                                    fallbackTint = HazeTint(fallbackColor)
+                                }
+                            } else {
+                                Modifier.background(fallbackColor)
+                            }
+                        )
+                        .headerBottomEdgeIllumination(
+                            glowColor = EuthopiarHeaderHazeTokens.BottomGlowColor,
+                            glowAlpha = EuthopiarHeaderHazeTokens.BottomGlowAlpha,
+                            glowHeight = EuthopiarHeaderHazeTokens.BottomGlowHeight,
+                            rimBrush = EuthopiarHeaderHazeTokens.bottomRimBrush(isAmoled),
+                            rimWidth = EuthopiarHeaderHazeTokens.BottomRimWidth
+                        )
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Canonical Sticky Screen Header Container matching Home Header geometry, status bar inset,
+ * optional toggle appear/disappear physics (Frosted matte vs Liquid meniscus), and adaptive bottom-edge lighting.
+ */
+@Composable
+fun EuthopiarStickyHeaderBar(
+    modifier: Modifier = Modifier,
+    visible: Boolean = true,
+    glassFraction: () -> Float = { 1f },
+    hazeState: HazeState? = null,
+    liquidBackdropController: LiquidBackdropController? = null,
+    showArtworkScrim: Boolean = false,
+    horizontalBasePadding: Dp? = null,
+    includeRailClearance: Boolean = true,
+    maxContentWidth: Dp = Dp.Unspecified,
+    extraBottomContent: (@Composable () -> Unit)? = null,
+    content: @Composable BoxScope.(isFloatingOverArtwork: Boolean) -> Unit
+) {
+    val windowDimensions = rememberWindowDimensions()
+    val reduceMotion = LocalReduceMotion.current
+    val glassStyle = LocalGlassStyle.current
+
+    val visibilityProgress = animateHeaderVisibilityProgress(
+        visible = visible,
+        glassStyle = glassStyle,
+        reduceMotion = reduceMotion
+    )
+
+    if (!visible && visibilityProgress <= NetvioHeaderTokens.GlassActivationThreshold) return
+
+    val resolvedHorizontalMargin = horizontalBasePadding ?: windowDimensions.horizontalMargin
+    val isFloatingOverArtwork by remember(glassFraction) {
+        derivedStateOf { glassFraction().coerceIn(0f, 1f) < NetvioHeaderTokens.FloatingButtonsThreshold }
+    }
+    val resolvedBarHeight = NetvioHeaderTokens.barHeight(windowDimensions.isCompactHeight)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .headerMotionGraphics(
+                progress = visibilityProgress,
+                isAppearing = visible,
+                glassStyle = glassStyle,
+                reduceMotion = reduceMotion
+            )
+    ) {
+        EuthopiarHeaderBackdrop(
+            glassFraction = glassFraction,
+            hazeState = hazeState,
+            liquidBackdropController = liquidBackdropController,
+            showArtworkScrim = showArtworkScrim
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(resolvedBarHeight)
+                    .adaptiveHorizontalSafePadding(
+                        baseStart = resolvedHorizontalMargin,
+                        baseEnd = resolvedHorizontalMargin,
+                        includeRailClearance = includeRailClearance
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = if (maxContentWidth != Dp.Unspecified) {
+                        Modifier
+                            .widthIn(max = maxContentWidth)
+                            .fillMaxWidth()
+                    } else {
+                        Modifier.fillMaxWidth()
+                    },
+                    contentAlignment = Alignment.Center
+                ) {
+                    content(isFloatingOverArtwork)
+                }
+            }
+
+            if (extraBottomContent != null) {
+                extraBottomContent()
+            }
+        }
+    }
+}
+
+/**
+ * Top Header Bar over the Home feed.
  */
 @Composable
 fun TopHeaderBar(
@@ -82,10 +296,10 @@ fun TopHeaderBar(
     modifier: Modifier = Modifier,
     isScrolled: Boolean = false,
     scrollFraction: () -> Float = { if (isScrolled) 1f else 0f },
-    hazeState: HazeState? = null
+    hazeState: HazeState? = null,
+    liquidBackdropController: LiquidBackdropController? = null
 ) {
     val context = LocalContext.current
-    val windowDimensions = rememberWindowDimensions()
     val profileManager = remember { com.netvio.data.profile.ProfileManager.getInstance(context) }
     val activeProfile by profileManager.activeProfile.collectAsState()
     var showProfileSheet by remember { mutableStateOf(false) }
@@ -93,168 +307,71 @@ fun TopHeaderBar(
     val wordmarkAlpha = if (isIgnitionActive) 0f else 1f
 
     val isAmoled = LocalAmoledMode.current
-    val uiBlurEnabled = com.netvio.ui.theme.LocalUiBlurEnabled.current
-    val barBg = if (isAmoled) Color.Black else Background
+    val reduceMotion = LocalReduceMotion.current
 
-    val isUsingHaze = uiBlurEnabled && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .drawBehind {
-                val currentFraction = scrollFraction().coerceIn(0f, 1f)
-                // 1. Top status bar legibility scrim (75% black down to transparent ~120dp)
-                val topScrimAlpha = (1f - currentFraction).coerceIn(0f, 1f) * 0.75f
-                if (topScrimAlpha > 0f) {
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.Black.copy(alpha = topScrimAlpha),
-                            0.5f to Color.Black.copy(alpha = topScrimAlpha * 0.40f),
-                            1.0f to Color.Transparent,
-                        )
-                    )
-                }
-            }
-    ) {
-        // 1. Scrolled Frosted Glass Background Layer
-        // Fades in/out continuously via graphicsLayer alpha with smootherstep easing
-        // Eliminates rigid threshold pops and abrupt last-millisecond snaps
-        val isHazeActive by remember(isUsingHaze, scrollFraction) {
-            derivedStateOf { isUsingHaze && scrollFraction().coerceIn(0f, 1f) > 0.01f }
-        }
-
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .graphicsLayer {
-                    alpha = scrollFraction().coerceIn(0f, 1f)
-                }
-                .then(
-                    if (isHazeActive) {
-                        Modifier.hazeEffect(state = hazeState!!) {
-                            blurRadius = GlassDefaults.BlurRadius
-                            tints = listOf(
-                                HazeTint(barBg.copy(alpha = 0.56f)),
-                                HazeTint(Color.White.copy(alpha = 0.06f))
-                            )
-                            noiseFactor = GlassDefaults.NoiseFactor
-                            fallbackTint = HazeTint(GlassDefaults.NavbarFallbackColor)
-                        }
-                    } else {
-                        Modifier
-                            .background(barBg.copy(alpha = 0.90f))
-                            .background(Color.White.copy(alpha = 0.04f))
-                    }
-                )
-                .drawBehind {
-                    // Solid dark obsidian fill to ensure 100% opacity over scrolled catalog items
-                    if (isHazeActive) {
-                        drawRect(color = barBg.copy(alpha = 0.88f))
-                        drawRect(color = Color.White.copy(alpha = 0.05f))
-                    }
-                    // Diffuse top-down ambient environmental light wash
-                    val topLightBrush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.08f),
-                            Color.White.copy(alpha = 0.02f),
-                            Color.Transparent
-                        ),
-                        startY = 0f,
-                        endY = size.height * 0.45f
-                    )
-                    drawRect(brush = topLightBrush)
-
-                    // Hairline bottom border: specular gradient stroke matching FloatingNavbar
-                    drawLine(
-                        brush = GlassDefaults.BorderBrush,
-                        start = Offset(0f, size.height),
-                        end = Offset(size.width, size.height),
-                        strokeWidth = HairlineWidth.toPx()
-                    )
-                }
-        )
-
-        // 2. Bar Content Row (Wordmark + Avatar)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(if (windowDimensions.isCompactHeight) 48.dp else 56.dp)
-                .adaptiveHorizontalSafePadding(
-                    baseStart = windowDimensions.horizontalMargin,
-                    baseEnd = windowDimensions.horizontalMargin
-                ),
-            contentAlignment = Alignment.Center
+    EuthopiarStickyHeaderBar(
+        modifier = modifier,
+        visible = true,
+        glassFraction = scrollFraction,
+        hazeState = hazeState,
+        liquidBackdropController = liquidBackdropController,
+        showArtworkScrim = true
+    ) { isButtonsFloatingOverArtwork ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                // App Wordmark: 15 sp, medium, wide letter spacing (0.2 em), white
-                // Coordinated with AppIgnitionSequence to eliminate dual-text ghosting during landing
-                Text(
-                    text = "NETVIO",
-                    style = AppTypography.titleMedium.copy(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 15.sp,
-                        letterSpacing = 0.2.em
-                    ),
-                    color = Color.White,
-                    modifier = Modifier
-                        .onGloballyPositioned { coords ->
-                            val pos = coords.positionInRoot()
-                            com.netvio.ui.splash.AppLaunchCoordinator.reportWordmarkTarget(pos)
-                        }
-                        .graphicsLayer {
-                            alpha = wordmarkAlpha
-                        }
-                )
-
-                // Trailing Actions: Profile avatar
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(Dimens.minTouchTarget)
-                            .aspectRatio(1f)
-                            .pressable(
-                                scaleDown = 0.98f,
-                                onClickLabel = "Profile: ${activeProfile.name}",
-                                onClick = { showProfileSheet = true }
-                            )
-                            .tvFocusable(shape = ShapeFull),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .aspectRatio(1f)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.07f))
-                                .border(
-                                    width = HairlineWidth,
-                                    color = Color.White.copy(alpha = 0.16f),
-                                    shape = CircleShape
-                                )
-                                .padding(2.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            com.netvio.ui.profile.ProfileAvatarImage(
-                                avatarId = activeProfile.avatarId,
-                                size = 34.dp,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .aspectRatio(1f),
-                                borderColor = Color.Transparent,
-                                borderWidth = 0.dp,
-                                contentDescription = "Profile: ${activeProfile.name}"
-                            )
-                        }
+            Text(
+                text = "NETVIO",
+                style = AppTypography.titleMedium.copy(
+                    fontFamily = AppFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    letterSpacing = 0.2.em
+                ),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .onGloballyPositioned { coords ->
+                        val pos = coords.positionInRoot()
+                        AppLaunchCoordinator.reportWordmarkTarget(pos)
                     }
+                    .graphicsLayer {
+                        alpha = wordmarkAlpha
+                    }
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+            ) {
+                HeaderGlassActionButton(
+                    onClickLabel = "Profile: ${activeProfile.name}",
+                    onClick = { showProfileSheet = true },
+                    floatingOverArtwork = isButtonsFloatingOverArtwork,
+                    hazeState = hazeState,
+                    isAmoled = isAmoled,
+                    reduceMotion = reduceMotion,
+                    innerPadding = Dimens.spacing2
+                ) { pressProgress ->
+                    com.netvio.ui.profile.ProfileAvatarImage(
+                        avatarId = activeProfile.avatarId,
+                        size = 36.dp,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .aspectRatio(1f)
+                            .liquidButtonIconMotion(
+                                pressProgress = pressProgress,
+                                scaleBoost = 0.05f,
+                                reduceMotion = reduceMotion
+                            ),
+                        borderColor = Color.Transparent,
+                        borderWidth = 0.dp,
+                        contentDescription = "Profile: ${activeProfile.name}"
+                    )
                 }
             }
         }
@@ -279,3 +396,74 @@ fun TopHeaderBar(
     }
 }
 
+/**
+ * Canonical header action button extracted from the Home Header.
+ * Renders a 48dp accessible hit target housing an adaptive 40dp glass circle (or custom shape)
+ * with crisp hold-only pure-white fill and dark icon contrast inversion.
+ */
+@Composable
+fun HeaderGlassActionButton(
+    onClickLabel: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    floatingOverArtwork: Boolean = false,
+    hazeState: HazeState? = null,
+    isAmoled: Boolean = LocalAmoledMode.current,
+    reduceMotion: Boolean = LocalReduceMotion.current,
+    enabled: Boolean = true,
+    shape: Shape = CircleShape,
+    cornerRadius: Dp = NetvioHeaderTokens.ActionButtonCornerRadius,
+    size: Dp = NetvioHeaderTokens.ActionButtonSize,
+    innerPadding: Dp = 0.dp,
+    content: @Composable BoxScope.(Float) -> Unit
+) {
+    val pressState = rememberLiquidPressState()
+    val pressProgress = animateLiquidPressProgress(
+        isPressed = pressState.isPressed,
+        enabled = enabled
+    )
+
+    val buttonSurface = Modifier
+        .glassElevationShadow(
+            cornerRadius = cornerRadius,
+            elevationAlpha = if (floatingOverArtwork) NetvioHeaderTokens.ActionButtonElevationAlpha else 0.05f
+        )
+        .adaptiveGlassSurface(
+            shape = shape,
+            cornerRadius = cornerRadius,
+            hazeState = hazeState,
+            appleHazeMaterial = if (floatingOverArtwork) {
+                EuthopiarGlassTokens.AppleHazeMaterial.ULTRA_THIN
+            } else {
+                EuthopiarGlassTokens.AppleHazeMaterial.THIN
+            },
+            pressProgress = pressProgress,
+            isAmoled = isAmoled,
+            touchPointNormalized = pressState.touchNormalized
+        )
+
+    Box(
+        modifier = modifier
+            .size(Dimens.minTouchTarget)
+            .aspectRatio(1f)
+            .liquidGlassPressable(
+                pressState = pressState,
+                enabled = enabled,
+                swellScale = EuthopiarMotionTokens.LiquidButtonSwellScaleCircle,
+                onClickLabel = onClickLabel,
+                onClick = onClick
+            )
+            .tvFocusable(shape = ShapeFull),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .aspectRatio(1f)
+                .then(buttonSurface)
+                .let { if (innerPadding > 0.dp) it.padding(innerPadding) else it },
+            contentAlignment = Alignment.Center,
+            content = { content(pressProgress) }
+        )
+    }
+}

@@ -11,10 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -32,11 +27,13 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.netvio.R
+import com.netvio.ui.icons.LucideIcons
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.Error
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.ShapeL
 import com.netvio.ui.theme.TextPrimary
 import com.netvio.ui.theme.TextSecondary
 import com.netvio.ui.util.UserError
@@ -53,7 +50,7 @@ fun ErrorState(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     title: String = stringResource(R.string.error_generic_title),
-    icon: ImageVector = Icons.Outlined.WifiOff,
+    icon: ImageVector = LucideIcons.AlertCircle,
     retryLabel: String = stringResource(R.string.action_retry),
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null
@@ -67,17 +64,17 @@ fun ErrorState(
     ) {
         Box(
             modifier = Modifier
-                .size(64.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color.White.copy(alpha = 0.06f))
-                .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp)),
+                .size(Dimens.spacing64)
+                .clip(ShapeL)
+                .background(NetvioColors.SurfaceSubtle)
+                .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeL),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null, // decorative - error state title and message describe error
-                tint = Color.White.copy(alpha = 0.70f),
-                modifier = Modifier.size(28.dp)
+                tint = NetvioColors.TextWhite72,
+                modifier = Modifier.size(Dimens.iconL)
             )
         }
 
@@ -132,8 +129,8 @@ fun ErrorState(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector = when (error) {
-        is UserError.Offline -> Icons.Outlined.WifiOff
-        else -> Icons.Outlined.ErrorOutline
+        is UserError.Offline -> LucideIcons.WifiOff
+        else -> LucideIcons.AlertCircle
     },
     retryLabel: String = stringResource(R.string.action_retry),
     secondaryActionLabel: String? = null,
@@ -180,7 +177,7 @@ fun CompactErrorState(
             horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
         ) {
             Icon(
-                imageVector = Icons.Outlined.ErrorOutline,
+                imageVector = LucideIcons.AlertCircle,
                 contentDescription = null, // decorative - error message conveys context
                 tint = Error,
                 modifier = Modifier.size(Dimens.iconM)

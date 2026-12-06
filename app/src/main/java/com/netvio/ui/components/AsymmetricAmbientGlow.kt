@@ -1,6 +1,7 @@
 package com.netvio.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -9,27 +10,27 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.LocalUiBlurEnabled
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.isLowEndHardware
 import com.netvio.ui.util.PosterGlowColors
 
 /**
  * Renders an organic, asymmetrical ambient backlight glow using overlapping,
  * off-center radial gradient blobs placed behind the card with extended range and vivid luminosity.
- *
- * Adheres strictly to the user's specification:
- * - No simple box-shadow or gradient div sized to the card.
- * - Blobs are significantly larger than the card (e.g. 310dp, 290dp, 250dp, 220dp) for extended range.
- * - 4 overlapping colored blobs of different sizes instead of one uniform shape.
- * - Blobs are positioned off-center so light spills out asymmetrically.
- * - Edges fade smoothly to transparent via radial gradients and high Gaussian blur (zero visible borders).
- * - Layered strictly behind the card (zIndex = 0f).
+ * Skipped in AMOLED mode or when UI blur is disabled / low-end hardware.
  */
 @Composable
 fun AsymmetricAmbientGlow(
@@ -37,9 +38,18 @@ fun AsymmetricAmbientGlow(
     modifier: Modifier = Modifier,
     scaleFactor: Float = 1.0f
 ) {
-    val animatedColor1 by animateColorAsState(colors.color1, tween(500), label = "glowC1")
-    val animatedColor2 by animateColorAsState(colors.color2, tween(500), label = "glowC2")
-    val animatedColor3 by animateColorAsState(colors.color3, tween(500), label = "glowC3")
+    val context = LocalContext.current
+    val isAmoled = LocalAmoledMode.current
+    val uiBlurEnabled = LocalUiBlurEnabled.current
+    val reduceMotion = LocalReduceMotion.current
+    val isLowEnd = remember(context) { context.isLowEndHardware() }
+
+    if (isAmoled || !uiBlurEnabled || isLowEnd) return
+
+    val spec = if (reduceMotion) snap<Color>() else tween<Color>(Motion.DurationSharedElement)
+    val animatedColor1 by animateColorAsState(colors.color1, spec, label = "glowC1")
+    val animatedColor2 by animateColorAsState(colors.color2, spec, label = "glowC2")
+    val animatedColor3 by animateColorAsState(colors.color3, spec, label = "glowC3")
 
     Box(
         modifier = modifier.zIndex(0f),

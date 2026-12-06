@@ -9,52 +9,48 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.windowInsetsPadding
 import com.netvio.ui.theme.HairlineWidth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.NavigateBefore
 import androidx.compose.material.icons.automirrored.outlined.NavigateNext
-import androidx.compose.material.icons.automirrored.outlined.VolumeDown
-import androidx.compose.material.icons.automirrored.outlined.VolumeMute
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.LightMode
 import com.netvio.ui.icons.LucideIcons
 import androidx.compose.material3.Icon
@@ -75,8 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -87,6 +82,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.EuthopiarRadii
 import com.netvio.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -227,13 +225,17 @@ fun PlayerGestureOverlay(
         }
 
         scope.launch {
-            val anim = Animatable(interactiveSurfaceScale)
-            anim.animateTo(
-                targetValue = targetScale,
-                animationSpec = springSpec
-            ) {
-                interactiveSurfaceScale = this.value
-                currentOnPinchScaleChanged(this.value)
+            if (reduceMotion) {
+                interactiveSurfaceScale = targetScale
+            } else {
+                val anim = Animatable(interactiveSurfaceScale)
+                anim.animateTo(
+                    targetValue = targetScale,
+                    animationSpec = springSpec
+                ) {
+                    interactiveSurfaceScale = this.value
+                    currentOnPinchScaleChanged(this.value)
+                }
             }
             currentOnPinchAspect(finalMode, if (finalMode == AspectRatioMode.ZOOM) "Fill Screen" else "Fit to Screen")
             currentOnPinchScaleChanged(targetScale)
@@ -285,14 +287,18 @@ fun PlayerGestureOverlay(
             rippleAnchor = tapPos
             scope.launch {
                 overlayAlpha.snapTo(1.0f)
-                waveProgress.snapTo(0.0f)
-                waveProgress.animateTo(
-                    targetValue = 1.0f,
-                    animationSpec = tween(
-                        durationMillis = PlayerMotionMath.T_WAVE_MS.toInt(),
-                        easing = PlayerTokens.EaseOut
+                if (reduceMotion) {
+                    waveProgress.snapTo(1.0f)
+                } else {
+                    waveProgress.snapTo(0.0f)
+                    waveProgress.animateTo(
+                        targetValue = 1.0f,
+                        animationSpec = tween(
+                            durationMillis = PlayerMotionMath.T_WAVE_MS.toInt(),
+                            easing = PlayerTokens.EaseOut
+                        )
                     )
-                )
+                }
             }
         } else {
             val tauCurr = waveProgress.value
@@ -303,26 +309,34 @@ fun PlayerGestureOverlay(
 
             scope.launch {
                 overlayAlpha.snapTo(1.0f)
-                waveProgress.snapTo(tauNew)
-                waveProgress.animateTo(
-                    targetValue = 1.0f,
-                    animationSpec = tween(
-                        durationMillis = remainingMs.toInt(),
-                        easing = PlayerTokens.EaseOut
+                if (reduceMotion) {
+                    waveProgress.snapTo(1.0f)
+                } else {
+                    waveProgress.snapTo(tauNew)
+                    waveProgress.animateTo(
+                        targetValue = 1.0f,
+                        animationSpec = tween(
+                            durationMillis = remainingMs.toInt(),
+                            easing = PlayerTokens.EaseOut
+                        )
                     )
-                )
+                }
             }
         }
 
         // Text Scale Pop Impulse S(n)
         textBounceJob?.cancel()
         textBounceJob = scope.launch {
-            val sAmp = minOf(0.32f, 0.18f + 0.035f * ln(tapCount.toFloat()))
-            textScale.snapTo(1.0f + sAmp)
-            textScale.animateTo(
-                targetValue = 1.0f,
-                animationSpec = spring(dampingRatio = PlayerMotionMath.TEXT_BOUNCE_ZETA, stiffness = PlayerMotionMath.TEXT_BOUNCE_K)
-            )
+            if (reduceMotion) {
+                textScale.snapTo(1.0f)
+            } else {
+                val sAmp = minOf(0.32f, 0.18f + 0.035f * ln(tapCount.toFloat()))
+                textScale.snapTo(1.0f + sAmp)
+                textScale.animateTo(
+                    targetValue = 1.0f,
+                    animationSpec = spring(dampingRatio = PlayerMotionMath.TEXT_BOUNCE_ZETA, stiffness = PlayerMotionMath.TEXT_BOUNCE_K)
+                )
+            }
         }
 
         // Hold timer: 650ms before entering exit fade
@@ -333,8 +347,8 @@ fun PlayerGestureOverlay(
                 overlayAlpha.animateTo(
                     targetValue = 0.0f,
                     animationSpec = tween(
-                        durationMillis = PlayerMotionMath.T_FADE_MS.toInt(),
-                        easing = CubicBezierEasing(0.40f, 0.0f, 0.20f, 1.0f)
+                        durationMillis = if (reduceMotion) PlayerTokens.ReduceMotionFadeOutMs else PlayerMotionMath.T_FADE_MS.toInt(),
+                        easing = PlayerTokens.EaseIn
                     )
                 )
                 // Transition to CLEANUP_RESET
@@ -669,20 +683,28 @@ fun PlayerGestureOverlay(
         // Vertical Sliders (Brightness left, Volume right) with kinetic edge slide and cutout avoidance
         AnimatedVisibility(
             visible = hudVisible,
-            enter = (if (isVolumeHud) {
-                slideInHorizontally(initialOffsetX = { it / 2 }, animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f))
+            enter = if (reduceMotion) {
+                fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
             } else {
-                slideInHorizontally(initialOffsetX = { -it / 2 }, animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f))
-            }) + fadeIn(tween(PlayerTokens.HudEnterMs)),
-            exit = (if (isVolumeHud) {
-                slideOutHorizontally(targetOffsetX = { it / 2 }, animationSpec = tween(PlayerTokens.HudExitMs))
+                (if (isVolumeHud) {
+                    slideInHorizontally(initialOffsetX = { it / 2 }, animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f))
+                } else {
+                    slideInHorizontally(initialOffsetX = { -it / 2 }, animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.72f))
+                }) + fadeIn(tween(PlayerTokens.HudEnterMs))
+            },
+            exit = if (reduceMotion) {
+                fadeOut(tween(PlayerTokens.ReduceMotionFadeOutMs))
             } else {
-                slideOutHorizontally(targetOffsetX = { -it / 2 }, animationSpec = tween(PlayerTokens.HudExitMs))
-            }) + fadeOut(tween(PlayerTokens.HudExitMs)),
+                (if (isVolumeHud) {
+                    slideOutHorizontally(targetOffsetX = { it / 2 }, animationSpec = tween(PlayerTokens.HudExitMs, easing = PlayerTokens.EaseIn))
+                } else {
+                    slideOutHorizontally(targetOffsetX = { -it / 2 }, animationSpec = tween(PlayerTokens.HudExitMs, easing = PlayerTokens.EaseIn))
+                }) + fadeOut(tween(PlayerTokens.HudExitMs, easing = PlayerTokens.EaseIn))
+            },
             modifier = Modifier
                 .align(if (isVolumeHud) Alignment.CenterEnd else Alignment.CenterStart)
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = Dimens.spacing20)
         ) {
             VerticalSliderCapsule(
                 isVolume = isVolumeHud,
@@ -690,40 +712,41 @@ fun PlayerGestureOverlay(
             )
         }
 
-        // Top-center 2X Speed Pill
+        // Top-center 2x Speed Pill
         AnimatedVisibility(
             visible = isHolding2x,
             enter = if (reduceMotion) {
                 fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
             } else {
                 fadeIn(tween(PlayerTokens.Pill2XEnterMs)) + slideInVertically(
-                    initialOffsetY = { -with(density) { 4.dp.roundToPx() } },
+                    initialOffsetY = { -with(density) { Dimens.spacing4.roundToPx() } },
                     animationSpec = tween(PlayerTokens.Pill2XEnterMs, easing = PlayerTokens.EaseOut)
                 )
             },
             exit = if (reduceMotion) {
-                fadeOut(tween(PlayerTokens.Pill2XExitMs))
+                fadeOut(tween(PlayerTokens.ReduceMotionFadeOutMs))
             } else {
                 slideOutVertically(
-                    targetOffsetY = { -with(density) { 8.dp.roundToPx() } },
+                    targetOffsetY = { -with(density) { Dimens.spacing8.roundToPx() } },
                     animationSpec = tween(PlayerTokens.Pill2XExitMs, easing = PlayerTokens.EaseIn)
                 ) + fadeOut(tween(PlayerTokens.Pill2XExitMs))
             },
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                 .padding(top = if (controlsVisible) 68.dp else PlayerTokens.PillMarginTop)
         ) {
             Box(
                 modifier = Modifier
-                    .height(32.dp)
+                    .height(Dimens.spacing32)
                     .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = Dimens.spacing16),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
                     Icon(
                         imageVector = LucideIcons.FastForward,
@@ -732,9 +755,11 @@ fun PlayerGestureOverlay(
                         modifier = Modifier.size(PlayerTokens.IconPill)
                     )
                     Text(
-                        text = "2X SPEED",
+                        text = "2x speed",
                         style = PlayerTokens.PillText,
-                        color = Color.White
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -744,57 +769,66 @@ fun PlayerGestureOverlay(
 
 /**
  * Vertical Slider Capsule (Section 3.4).
- * Tracks volume/brightness through critically damped second-order spring (k = 1200, zeta = 1.0).
- * Continuous Hermite icon crossfading and tint interpolation over window [0.09, 0.19].
+ * Tracks volume/brightness through critically damped second-order spring (k = 1200, zeta = 1.0)
+ * rendered strictly on GPU layers (`scaleY` with bottom transform origin).
  */
 @Composable
 fun VerticalSliderCapsule(
     isVolume: Boolean,
     percentage: Int
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val targetFill = (percentage / 100f).coerceIn(0f, 1f)
     val animatedFill by animateFloatAsState(
         targetValue = targetFill,
-        animationSpec = spring(dampingRatio = PlayerMotionMath.SPRING_VOLUME_ZETA, stiffness = PlayerMotionMath.SPRING_VOLUME_K),
+        animationSpec = if (reduceMotion) {
+            snap()
+        } else {
+            spring(dampingRatio = PlayerMotionMath.SPRING_VOLUME_ZETA, stiffness = PlayerMotionMath.SPRING_VOLUME_K)
+        },
         label = "capsuleFill"
     )
 
     val weights = PlayerMotionMath.computeVolumeIconWeights(animatedFill)
     val iconTint = androidx.compose.ui.graphics.lerp(Color.White, PlayerTokens.LabelDark, weights.tintProgress)
+    val capsuleShape = RoundedCornerShape(EuthopiarRadii.pill)
 
     Box(
         modifier = Modifier
-            .width(44.dp)
+            .width(Dimens.spacing48)
             .height(120.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color(0xD90B0B0F))
-            .border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, RoundedCornerShape(22.dp)),
+            .clip(capsuleShape)
+            .background(PlayerTokens.LowEndFallbackFill)
+            .border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, capsuleShape),
         contentAlignment = Alignment.BottomCenter
     ) {
-        // Crisp liquid fill rising from the bottom (parent clips bottom corners cleanly, flat meniscus at top!)
+        // GPU-scaled liquid fill rising from bottom (zero per-frame layout pass)
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(animatedFill)
-                .background(Color.White.copy(alpha = 0.88f))
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleY = animatedFill
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                }
+                .background(NetvioColors.TextWhite88)
         )
 
-        // Outline icon inside at bottom (18 dp)
+        // Outline icon inside at bottom
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 14.dp),
+                .padding(bottom = Dimens.spacing12),
             contentAlignment = Alignment.Center
         ) {
             if (isVolume) {
                 Box(contentAlignment = Alignment.Center) {
                     if (weights.alphaMute > 0.01f) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.VolumeMute,
+                            imageVector = LucideIcons.VolumeMute,
                             contentDescription = "Mute",
                             tint = iconTint,
                             modifier = Modifier
-                                .size(18.dp)
+                                .size(Dimens.iconM)
                                 .graphicsLayer {
                                     alpha = weights.alphaMute
                                     scaleX = weights.scaleMute
@@ -808,7 +842,7 @@ fun VerticalSliderCapsule(
                             contentDescription = "Volume Down",
                             tint = iconTint,
                             modifier = Modifier
-                                .size(18.dp)
+                                .size(Dimens.iconM)
                                 .graphicsLayer {
                                     alpha = weights.alphaDown
                                     scaleX = weights.scaleDown
@@ -822,7 +856,7 @@ fun VerticalSliderCapsule(
                             contentDescription = "Volume Up",
                             tint = iconTint,
                             modifier = Modifier
-                                .size(18.dp)
+                                .size(Dimens.iconM)
                                 .graphicsLayer {
                                     alpha = weights.alphaUp
                                     scaleX = weights.scaleUp
@@ -836,7 +870,7 @@ fun VerticalSliderCapsule(
                     imageVector = Icons.Outlined.LightMode,
                     contentDescription = "Brightness",
                     tint = iconTint,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(Dimens.iconM)
                 )
             }
         }
@@ -845,29 +879,37 @@ fun VerticalSliderCapsule(
 
 /**
  * SeekRippleOverlay (Section 3.2 & 4.1).
- * Continuous radial shockwave expansion, phase-coherent chevrons, underdamped text bounce S(n).
+ * Restores radial shockwave expansion via Canvas + GPU-transformed chevrons and underdamped text bounce.
  */
 @Composable
 private fun SeekRippleOverlay(
     isForward: Boolean,
-    @Suppress("UNUSED_PARAMETER") rippleAnchor: Offset,
-    @Suppress("UNUSED_PARAMETER") waveProgress: Float,
+    rippleAnchor: Offset,
+    waveProgress: Float,
     overlayAlpha: Float,
     textScale: Float,
     displayString: String
 ) {
     if (overlayAlpha <= 0.001f || displayString.isEmpty()) return
 
-    val infiniteTransition = rememberInfiniteTransition(label = "chevrons")
-    val chevronCycleProgress by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = PlayerMotionMath.T_CHEVRON_CYCLE_S,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 650, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "chevronTime"
-    )
+    val reduceMotion = LocalReduceMotion.current
+    val density = LocalDensity.current
+
+    val chevronCycleProgress = if (reduceMotion) {
+        0f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "chevrons")
+        val anim by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = PlayerMotionMath.T_CHEVRON_CYCLE_S,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 650, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "chevronTime"
+        )
+        anim
+    }
 
     Box(
         modifier = Modifier
@@ -875,7 +917,35 @@ private fun SeekRippleOverlay(
             .clipToBounds(),
         contentAlignment = Alignment.Center
     ) {
-        // Chevrons and Text Scale Bounce (Pure monochrome floating icons + typography, zero background tint)
+        if (!reduceMotion) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val halfWidth = size.width
+                val fullWidth = halfWidth * 2f
+                val localAnchorX = if (isForward) {
+                    (rippleAnchor.x - halfWidth).coerceIn(0f, halfWidth)
+                } else {
+                    rippleAnchor.x.coerceIn(0f, halfWidth)
+                }
+                val rMin = PlayerMotionMath.computeRMin(fullWidth, size.height)
+                val rMax = PlayerMotionMath.computeRMax(
+                    tapX = rippleAnchor.x,
+                    tapY = rippleAnchor.y,
+                    width = fullWidth,
+                    height = size.height,
+                    isForward = isForward
+                )
+                val radius = PlayerMotionMath.radialExpansion(waveProgress, rMin, rMax)
+                val waveAlpha = PlayerMotionMath.alphaDecay(waveProgress, aPeak = 0.14f) * overlayAlpha
+                if (waveAlpha > 0.002f) {
+                    drawCircle(
+                        color = Color.White.copy(alpha = waveAlpha),
+                        radius = radius,
+                        center = Offset(localAnchorX, rippleAnchor.y.coerceIn(0f, size.height))
+                    )
+                }
+            }
+        }
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -888,21 +958,26 @@ private fun SeekRippleOverlay(
                 horizontalArrangement = Arrangement.spacedBy((-4).dp)
             ) {
                 for (idx in 0 until 3) {
-                    val rawChevronAlpha = PlayerMotionMath.chevronOpacity(idx, chevronCycleProgress, isForward)
+                    val rawChevronAlpha = if (reduceMotion) 0.85f else PlayerMotionMath.chevronOpacity(idx, chevronCycleProgress, isForward)
                     val chevronAlpha = rawChevronAlpha * overlayAlpha
-                    val chevronOffsetX = PlayerMotionMath.chevronMicroTranslationDp(rawChevronAlpha, isForward)
+                    val chevronOffsetPx = if (reduceMotion) 0f else with(density) {
+                        PlayerMotionMath.chevronMicroTranslationDp(rawChevronAlpha, isForward).dp.toPx()
+                    }
                     Icon(
                         imageVector = if (isForward) Icons.AutoMirrored.Outlined.NavigateNext else Icons.AutoMirrored.Outlined.NavigateBefore,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = chevronAlpha),
+                        tint = Color.White,
                         modifier = Modifier
-                            .offset(x = chevronOffsetX.dp)
-                            .size(26.dp)
+                            .size(Dimens.iconL)
+                            .graphicsLayer {
+                                translationX = chevronOffsetPx
+                                alpha = chevronAlpha
+                            }
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing4))
 
             Text(
                 text = displayString,

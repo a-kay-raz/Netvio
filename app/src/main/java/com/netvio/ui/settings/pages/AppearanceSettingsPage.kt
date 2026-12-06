@@ -2,8 +2,12 @@ package com.netvio.ui.settings.pages
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -16,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -28,13 +33,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.netvio.data.preferences.CardScaleMode
+import com.netvio.data.preferences.GlassStyle
 import com.netvio.data.preferences.SectionLabelStyle
 import com.netvio.data.preferences.Top10Style
 import com.netvio.ui.components.NetvioGlassDialog
 import com.netvio.ui.longpress.LongPressSheetStyle
 import com.netvio.ui.settings.components.*
 import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.AppGlassTypography
+import com.netvio.ui.theme.AppTypography
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeL
+import com.netvio.ui.theme.ShapeM
+import com.netvio.ui.theme.ShapeS
+import com.netvio.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
 
 /**
@@ -69,6 +84,7 @@ fun AppearanceSettingsPage(
     val reduceMotion by viewModel.reduceMotion.collectAsState()
     val amoledMode by viewModel.amoledMode.collectAsState()
     val uiBlurEnabled by viewModel.uiBlurEnabled.collectAsState()
+    val glassStyle by viewModel.glassStyle.collectAsState()
 
     var showResetDialog by remember { mutableStateOf(false) }
 
@@ -254,6 +270,57 @@ fun AppearanceSettingsPage(
         // Section 2: Cards & Micro-Interactions
         OpenSettingsSectionHeader(title = "Cards & Micro-Interactions")
 
+        // Glass material selector: Classic Frosted vs Apple Liquid Glass
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    drawLine(
+                        color = SettingsTokens.HairlineDivider,
+                        start = Offset(0f, size.height),
+                        end = Offset(size.width, size.height),
+                        strokeWidth = SettingsTokens.HairlineWidth.toPx()
+                    )
+                }
+                .padding(vertical = 15.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Glass material",
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        color = SettingsTokens.TextWhite96
+                    )
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (!uiBlurEnabled) {
+                        "Turn on glass blur below to preview live light refraction"
+                    } else {
+                        glassStyle.description
+                    },
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = SettingsTokens.TextWhite54
+                    )
+                )
+            }
+
+            MonochromeSegmentedPillRow(
+                options = GlassStyle.entries,
+                selected = glassStyle,
+                onSelected = { viewModel.setGlassStyle(it) },
+                hazeState = hazeState,
+                labelProvider = { it.label }
+            )
+        }
+
         OpenSettingsRow(
             title = "Long-press card style",
             subtitle = "Preview sheet when holding down any media poster",
@@ -278,7 +345,7 @@ fun AppearanceSettingsPage(
 
         OpenSettingsToggleRow(
             title = "Glass blur effects",
-            subtitle = "Adds frosted blur behind menus and popups. Uses extra GPU power — turn off for faster, smoother performance on slower phones.",
+            subtitle = "Frosted blur behind menus and dialogs",
             checked = uiBlurEnabled,
             onCheckedChange = { viewModel.setUiBlurEnabled(it) },
             hazeState = hazeState
@@ -286,7 +353,7 @@ fun AppearanceSettingsPage(
 
         OpenSettingsToggleRow(
             title = "AMOLED true black",
-            subtitle = "Pure #000000 pitch-black with zero color haze for OLED displays. Turn off for gentle atmospheric color haze on LCD displays.",
+            subtitle = "Pure black background without ambient haze for OLED screens",
             checked = amoledMode,
             onCheckedChange = { viewModel.setAmoledMode(it) },
             hazeState = hazeState
@@ -344,76 +411,55 @@ private fun LiveInterfaceStageCard(
 
     val animatedWidth by animateDpAsState(
         targetValue = targetWidth,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.78f, stiffness = 420f),
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 420f),
         label = "posterWidth"
     )
     val animatedHeight by animateDpAsState(
         targetValue = targetHeight,
-        animationSpec = if (reduceMotion) tween(0) else spring(dampingRatio = 0.78f, stiffness = 420f),
+        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 420f),
         label = "posterHeight"
     )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .settingsGlass(
-                shape = RoundedCornerShape(SettingsTokens.RadiusPreviewCard),
-                hazeState = hazeState,
-                blurRadius = 18.dp,
-                customFill = Color.White.copy(alpha = 0.05f)
-            )
-            .padding(16.dp)
+            .clip(ShapeL)
+            .background(NetvioColors.SurfaceLow)
+            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeL)
+            .padding(Dimens.spacing16)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(Dimens.spacing12)
         ) {
-            // Header Row: "LIVE INTERFACE STAGE" + Active Scale Preset Badge
+            // Header Row: Preview label + Active Scale Preset Badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "LIVE INTERFACE STAGE",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 10.sp,
-                        lineHeight = 13.sp,
-                        letterSpacing = (10 * 0.08).sp,
-                        color = SettingsTokens.TextWhite45
-                    )
+                    text = "Live preview",
+                    style = AppGlassTypography.sectionLabel.copy(color = NetvioColors.TextWhite45)
                 )
 
-                Box(
-                    modifier = Modifier
-                        .settingsGlass(
-                            shape = RoundedCornerShape(6.dp),
-                            hazeState = hazeState,
-                            blurRadius = 18.dp,
-                            customFill = Color.White.copy(alpha = 0.07f),
-                            customBorderColor = Color.White.copy(alpha = 0.14f)
-                        )
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "${cardScale.name.lowercase().replaceFirstChar { it.uppercase() }} · ${cardScale.verticalFactor}x",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 10.sp,
-                            lineHeight = 12.sp,
-                            color = SettingsTokens.TextWhite82
-                        )
-                    )
-                }
+                SettingsMetadataChip(
+                    text = "${cardScale.name.lowercase().replaceFirstChar { it.uppercase() }} (${cardScale.verticalFactor}x)",
+                    hazeState = hazeState
+                )
             }
 
             // Live Section Title Preview ("Trending movies")
             AnimatedContent(
                 targetState = sectionLabelStyle,
+                transitionSpec = {
+                    if (reduceMotion) {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    } else {
+                        fadeIn(tween(Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint)) togetherWith
+                            fadeOut(tween(Motion.DurationPopoverExit))
+                    }
+                },
                 label = "sectionLabelPreview"
             ) { style ->
                 Row(
@@ -491,16 +537,19 @@ private fun LiveInterfaceStageCard(
                         modifier = Modifier
                             .width(animatedWidth)
                             .height(animatedHeight)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                Brush.linearGradient(
+                            .clip(ShapeM)
+                            .drawWithCache {
+                                val posterGradient = Brush.linearGradient(
                                     0.0f to Color.White.copy(alpha = 0.11f),
                                     1.0f to Color.White.copy(alpha = 0.03f),
-                                    start = Offset(0f, 0f),
-                                    end = Offset(animatedWidth.value, animatedHeight.value)
+                                    start = Offset.Zero,
+                                    end = Offset(size.width, size.height)
                                 )
-                            )
-                            .border(SettingsTokens.HairlineWidth, Color.White.copy(alpha = 0.18f), RoundedCornerShape(10.dp)),
+                                onDrawBehind {
+                                    drawRect(brush = posterGradient)
+                                }
+                            }
+                            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeM),
                         contentAlignment = Alignment.BottomStart
                     ) {
                         if (top10Style == Top10Style.PosterTinted) {

@@ -4,10 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -19,18 +18,16 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -41,12 +38,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -70,21 +67,19 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.netvio.core.model.MediaType
-import com.netvio.data.local.PlaybackHistoryEntity
 import com.netvio.data.repository.Playlist
 import com.netvio.download.DownloadItem
 import com.netvio.download.DownloadState
 import com.netvio.download.StorageStats
-import com.netvio.ui.components.NetvioGlassDialog
-import com.netvio.ui.components.NetvioDialogSingleItemRow
 import com.netvio.ui.components.NetvioDialogMultiItemRow
+import com.netvio.ui.components.NetvioDialogSingleItemRow
+import com.netvio.ui.components.NetvioGlassDialog
 import com.netvio.ui.components.LocalSnackbarController
-import com.netvio.ui.components.VelvetAlertDialog
 import com.netvio.ui.library.components.CreatePlaylistDialog
 import com.netvio.ui.library.components.LibraryAmbientHazeBackground
 import com.netvio.ui.library.components.LibraryGlassPill
@@ -94,10 +89,22 @@ import com.netvio.ui.library.tabs.DownloadsLedgerTab
 import com.netvio.ui.library.tabs.PlaylistDetailView
 import com.netvio.ui.library.tabs.PlaylistsTab
 import com.netvio.ui.library.tabs.SavedWallTab
+import com.netvio.data.preferences.GlassStyle
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.LocalGlassStyle
+import com.netvio.ui.theme.LocalLiquidBackdropController
 import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.LocalUiBlurEnabled
 import com.netvio.ui.theme.LocalWindowDimensions
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeCard
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.isLiquidGlassCaptureSupported
+import com.netvio.ui.theme.liquidBackdropSource
 import com.netvio.ui.theme.pressable
+import com.netvio.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 
@@ -252,34 +259,44 @@ fun LibraryScreen(
         }
     }
 
+    val sharedLiquidController = LocalLiquidBackdropController.current
+    val captureLiquidBackdrop = isLiquidGlassCaptureSupported()
+
+    CompositionLocalProvider(
+        com.netvio.ui.longpress.LocalLongPressHazeState provides hazeState
+    ) {
     Box(modifier = modifier.fillMaxSize()) {
         LibraryAmbientHazeBackground(
             tabIndex = pagerState.currentPage,
             hazeState = hazeState,
+            liquidController = sharedLiquidController,
+            captureLiquid = captureLiquidBackdrop && selectedPlaylistForDetail == null,
             modifier = Modifier.fillMaxSize()
         ) {
         AnimatedContent(
             targetState = selectedPlaylistForDetail,
             transitionSpec = {
-                if (targetState != null) {
+                if (reduceMotion) {
+                    EnterTransition.None.togetherWith(ExitTransition.None)
+                } else if (targetState != null) {
                     (slideInHorizontally(
-                        animationSpec = tween(320, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
+                        animationSpec = tween(Motion.DurationEnter, easing = Motion.EaseOutQuint),
                         initialOffsetX = { fullWidth -> fullWidth }
-                    ) + fadeIn(tween(260))).togetherWith(
+                    ) + fadeIn(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint))).togetherWith(
                         slideOutHorizontally(
-                            animationSpec = tween(320, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
+                            animationSpec = tween(Motion.DurationEnter, easing = Motion.EaseOutQuint),
                             targetOffsetX = { fullWidth -> -fullWidth / 4 }
-                        ) + fadeOut(tween(200))
+                        ) + fadeOut(tween(Motion.DurationExit, easing = Motion.EaseOutQuint))
                     )
                 } else {
                     (slideInHorizontally(
-                        animationSpec = tween(300, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
+                        animationSpec = tween(Motion.DurationEnter, easing = Motion.EaseOutQuint),
                         initialOffsetX = { fullWidth -> -fullWidth / 4 }
-                    ) + fadeIn(tween(240))).togetherWith(
+                    ) + fadeIn(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint))).togetherWith(
                         slideOutHorizontally(
-                            animationSpec = tween(300, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
+                            animationSpec = tween(Motion.DurationEnter, easing = Motion.DrawerCurve),
                             targetOffsetX = { fullWidth -> fullWidth }
-                        ) + fadeOut(tween(220))
+                        ) + fadeOut(tween(Motion.DurationExit, easing = Motion.EaseOutQuint))
                     )
                 }
             },
@@ -333,7 +350,9 @@ fun LibraryScreen(
                     hazeState = hazeState
                 )
             } else {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.fillMaxSize()
+            ) {
                 // 1. Pinned Header: "Library" left, "Select" right (or "{N} selected" / "Done")
                 Box(
                     modifier = Modifier
@@ -360,7 +379,11 @@ fun LibraryScreen(
                     }
                     val canSelect = (pagerState.currentPage == 0 || pagerState.currentPage == 1) && selectableIds.isNotEmpty()
 
-                    Crossfade(targetState = isSelectionMode, label = "headerCrossfade") { selectionModeActive ->
+                    Crossfade(
+                        targetState = isSelectionMode,
+                        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationEnter, easing = Motion.EaseOutQuint),
+                        label = "headerCrossfade"
+                    ) { selectionModeActive ->
                         if (!selectionModeActive) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -374,11 +397,16 @@ fun LibraryScreen(
                                     } else {
                                         LibraryTypography.pageHeadline
                                     },
-                                    modifier = Modifier.semantics { heading() }
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .semantics { heading() }
                                 )
 
                                 // Select action pill (Downloads and Saved only)
                                 if (canSelect) {
+                                    Spacer(modifier = Modifier.width(Dimens.spacing8))
                                     LibraryGlassPill(
                                         text = "Select",
                                         onClick = {
@@ -403,30 +431,35 @@ fun LibraryScreen(
                                 AnimatedContent(
                                     targetState = count,
                                     transitionSpec = {
-                                        if (targetState > initialState) {
-                                            (slideInVertically { it / 2 } + fadeIn()).togetherWith(
-                                                slideOutVertically { -it / 2 } + fadeOut()
-                                            )
+                                        if (reduceMotion) {
+                                            EnterTransition.None.togetherWith(ExitTransition.None)
+                                        } else if (targetState > initialState) {
+                                            (slideInVertically(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)) { it / 2 } + fadeIn(tween(Motion.DurationEnter)))
+                                                .togetherWith(slideOutVertically(tween(Motion.DurationExit)) { -it / 2 } + fadeOut(tween(Motion.DurationExit)))
                                         } else {
-                                            (slideInVertically { -it / 2 } + fadeIn()).togetherWith(
-                                                slideOutVertically { it / 2 } + fadeOut()
-                                            )
+                                            (slideInVertically(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)) { -it / 2 } + fadeIn(tween(Motion.DurationEnter)))
+                                                .togetherWith(slideOutVertically(tween(Motion.DurationExit)) { it / 2 } + fadeOut(tween(Motion.DurationExit)))
                                         }
                                     },
-                                    label = "selectedCountAnim"
+                                    label = "selectedCountAnim",
+                                    modifier = Modifier.weight(1f, fill = false)
                                 ) { currentCount ->
                                     Text(
                                         text = "$currentCount selected",
                                         style = LibraryTypography.pageHeadline.copy(
                                             fontSize = 22.sp,
-                                            fontFeatureSettings = "tnum"
-                                        ),
-                                        color = Color.White
+                                            lineHeight = 28.sp
+                                        ).tabularNumbers(),
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
 
+                                Spacer(modifier = Modifier.width(Dimens.spacing8))
+
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     if (selectableIds.isNotEmpty()) {
@@ -475,7 +508,7 @@ fun LibraryScreen(
                                     baseStart = windowDimensions.horizontalMargin,
                                     baseEnd = windowDimensions.horizontalMargin
                                 ),
-                            horizontalArrangement = Arrangement.spacedBy(28.dp),
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing24),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             tabTitles.forEachIndexed { index, title ->
@@ -483,18 +516,19 @@ fun LibraryScreen(
                                 val pageOffset = (pagerState.currentPage + pagerState.currentPageOffsetFraction) - index
                                 val selectionFraction = (1f - kotlin.math.abs(pageOffset)).coerceIn(0f, 1f)
                                 val textColor = androidx.compose.ui.graphics.lerp(
-                                    Color.White.copy(alpha = 0.50f),
+                                    NetvioColors.TextWhite54,
                                     Color.White,
                                     selectionFraction
                                 )
                                 val countColor = androidx.compose.ui.graphics.lerp(
-                                    Color.White.copy(alpha = 0.40f),
-                                    Color.White.copy(alpha = 0.70f),
+                                    NetvioColors.TextWhite42,
+                                    NetvioColors.TextWhite72,
                                     selectionFraction
                                 )
 
                                 Row(
                                     modifier = Modifier
+                                        .defaultMinSize(minHeight = Dimens.minTouchTarget)
                                         .onGloballyPositioned { coordinates ->
                                             tabCoordinates[index] = coordinates
                                         }
@@ -507,20 +541,26 @@ fun LibraryScreen(
                                                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     }
                                                     coroutineScope.launch {
-                                                        pagerState.animateScrollToPage(index)
+                                                        if (reduceMotion) {
+                                                            pagerState.scrollToPage(index)
+                                                        } else {
+                                                            pagerState.animateScrollToPage(index)
+                                                        }
                                                     }
                                                 }
                                             }
                                         )
-                                        .padding(vertical = 10.dp),
+                                        .padding(vertical = Dimens.spacing12),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         text = title,
-                                        style = (if (isSelected) LibraryTypography.tab14Active else LibraryTypography.tab14Inactive).copy(color = textColor)
+                                        style = (if (isSelected) LibraryTypography.tab14Active else LibraryTypography.tab14Inactive).copy(color = textColor),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
 
-                                    // Tab counts styled small (11 sp)
+                                    // Tab counts styled small (11sp) with tabular figures
                                     val countForTab = when (title) {
                                         "Downloads" -> downloads.size
                                         "Saved" -> items.size
@@ -529,28 +569,29 @@ fun LibraryScreen(
                                     }
 
                                     if (countForTab > 0) {
-                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Spacer(modifier = Modifier.width(Dimens.spacing8))
                                         Text(
                                             text = "$countForTab",
                                             style = LibraryTypography.metadata11.copy(
                                                 fontSize = 11.sp,
                                                 color = countColor
-                                            )
+                                            ).tabularNumbers(),
+                                            maxLines = 1
                                         )
                                     }
 
-                                    // Downloads tab: subtle 5dp white dot if any active download
+                                    // Downloads tab: subtle 4dp live-state dot if any active download
                                     if (title == "Downloads") {
                                         AnimatedVisibility(
                                             visible = hasActiveDownloads,
-                                            enter = scaleIn() + fadeIn(),
-                                            exit = scaleOut() + fadeOut()
+                                            enter = if (reduceMotion) fadeIn(snap()) else scaleIn(tween(Motion.DurationMicro)) + fadeIn(tween(Motion.DurationMicro)),
+                                            exit = if (reduceMotion) fadeOut(snap()) else scaleOut(tween(Motion.DurationMicro)) + fadeOut(tween(Motion.DurationMicro))
                                         ) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Spacer(modifier = Modifier.width(Dimens.spacing8))
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(5.dp)
+                                                        .size(Dimens.spacing4)
                                                         .clip(CircleShape)
                                                         .background(Color.White.copy(alpha = 0.85f))
                                                 )
@@ -724,19 +765,27 @@ fun LibraryScreen(
         // 4. Floating Glass Action Bar in Selection Mode (Replaces floating navbar)
         AnimatedVisibility(
             visible = isSelectionMode,
-            enter = slideInVertically(
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 550f),
-                initialOffsetY = { it }
-            ) + fadeIn(tween(200)),
-            exit = slideOutVertically(
-                animationSpec = tween(140, easing = FastOutLinearInEasing),
-                targetOffsetY = { it }
-            ) + fadeOut(tween(140)),
+            enter = if (reduceMotion) {
+                fadeIn(snap())
+            } else {
+                slideInVertically(
+                    animationSpec = tween(Motion.DurationEnter, easing = Motion.EaseOutQuint),
+                    initialOffsetY = { it }
+                ) + fadeIn(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint))
+            },
+            exit = if (reduceMotion) {
+                fadeOut(snap())
+            } else {
+                slideOutVertically(
+                    animationSpec = tween(Motion.DurationExit, easing = Motion.DrawerCurve),
+                    targetOffsetY = { it }
+                ) + fadeOut(tween(Motion.DurationExit, easing = Motion.EaseOutQuint))
+            },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .adaptiveHorizontalSafePadding(baseStart = 16.dp, baseEnd = 16.dp)
+                .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing16, baseEnd = Dimens.spacing16)
                 .navigationBarsPadding()
-                .padding(bottom = 20.dp)
+                .padding(bottom = Dimens.spacing20)
                 .widthIn(max = 460.dp)
         ) {
             val count = selectedItemIds.size
@@ -748,14 +797,14 @@ fun LibraryScreen(
 
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
+                    .defaultMinSize(minHeight = Dimens.minTouchTarget)
                     .libraryGlassSurface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = ShapeCard,
                         hazeState = hazeState,
                         isActive = true
                     )
                     .pressable(
-                        scaleDown = 0.96f,
+                        scaleDown = NetvioMotionTokens.PressScaleLarge,
                         role = Role.Button,
                         enabled = count > 0,
                         onClick = {
@@ -764,21 +813,23 @@ fun LibraryScreen(
                             }
                         }
                     )
-                    .padding(horizontal = 24.dp, vertical = 14.dp),
+                    .padding(horizontal = Dimens.spacing24, vertical = Dimens.spacing12),
                 contentAlignment = Alignment.Center
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Outlined.DeleteOutline,
                         contentDescription = null,
-                        tint = if (count > 0) Color.White else Color.White.copy(alpha = 0.40f),
-                        modifier = Modifier.size(18.dp)
+                        tint = if (count > 0) Color.White else NetvioColors.TextWhite42,
+                        modifier = Modifier.size(Dimens.iconM)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(Dimens.spacing8))
                     Text(
                         text = actionLabel,
-                        style = LibraryTypography.title14,
-                        color = if (count > 0) Color.White else Color.White.copy(alpha = 0.40f)
+                        style = LibraryTypography.title14.tabularNumbers(),
+                        color = if (count > 0) Color.White else NetvioColors.TextWhite42,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -882,5 +933,6 @@ fun LibraryScreen(
             hazeState = hazeState
         )
     }
+}
 }
 }

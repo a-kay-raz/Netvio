@@ -129,6 +129,15 @@ class DownloadEditorialTest {
     }
 
     @Test
+    fun testRankAndPartition_lowSeedTorrentsWithDirect_prefersDirectAsHero() {
+        val streams = listOf(torrentLowSeed, torrentPoorSeed, directStream1, directStream2)
+        val ranked = DownloadTokens.rankAndPartitionStreams(streams)
+
+        assertEquals(directStream1, ranked.hero)
+        assertEquals(listOf(directStream2, torrentLowSeed, torrentPoorSeed), ranked.remaining)
+    }
+
+    @Test
     fun testRankAndPartition_emptyList() {
         val ranked = DownloadTokens.rankAndPartitionStreams(emptyList())
         assertNull(ranked.hero)
@@ -625,5 +634,48 @@ class DownloadEditorialTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Best match").assertIsDisplayed()
+    }
+
+    @Test
+    fun testDownloadSourceRowRendersServerHierarchyAndMetadataPills() {
+        val structuredStream = StreamItem(
+            name = "GDFlix",
+            title = "Dune.2021.1080p.BluRay.HDR10+.HEVC.mkv",
+            url = "https://cdn.example.com/dune.mkv",
+            quality = "1080p FHD",
+            size = "6.4 GB",
+            sourceName = "TestProvider",
+            addonName = "TestProvider",
+            addonId = "plugin:test",
+            container = com.netvio.core.model.StreamContainer.MKV,
+            audioLanguages = listOf("ENG", "HIN"),
+            server = "GDFlix",
+            subServer = "Mirror 2",
+            streamType = "Direct MKV",
+            isAdaptive = false,
+            hdrType = "HDR10+",
+            codec = "HEVC",
+            sourceType = "BluRay"
+        )
+
+        composeTestRule.setContent {
+            DownloadSourceRow(
+                stream = structuredStream,
+                index = 0,
+                showResolution = true,
+                downloadState = StreamDownloadState.IDLE,
+                enabled = true,
+                isInitialEntrance = false,
+                onClick = {}
+            )
+        }
+
+        composeTestRule.onNodeWithText("GDFlix › Mirror 2").assertIsDisplayed()
+        composeTestRule.onNodeWithText("1080p").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Direct MKV").assertIsDisplayed()
+        composeTestRule.onNodeWithText("[ENG/HIN]").assertIsDisplayed()
+        composeTestRule.onNodeWithText("BluRay").assertIsDisplayed()
+        composeTestRule.onNodeWithText("HDR10+").assertIsDisplayed()
+        composeTestRule.onNodeWithText("HEVC").assertIsDisplayed()
     }
 }

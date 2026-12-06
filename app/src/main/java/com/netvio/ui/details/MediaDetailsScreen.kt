@@ -13,7 +13,6 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.Spring
@@ -60,6 +59,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -93,6 +93,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.VolumeMute
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -154,6 +156,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -189,46 +192,61 @@ import com.netvio.core.streams.StreamItem
 import com.netvio.core.util.TmdbBridge
 import com.netvio.ui.details.sheets.LinkSelectionSheet
 import com.netvio.data.local.PlaybackHistoryEntity
+import com.netvio.data.preferences.GlassStyle
+import com.netvio.ui.components.AnchoredInWindowGlassPopup
 import com.netvio.ui.components.AppAsyncImage
 import com.netvio.ui.components.AppTabRow
+import com.netvio.ui.components.EuthopiarHeaderBackdrop
+import com.netvio.ui.components.EuthopiarStickyHeaderBar
+import com.netvio.ui.components.HeaderGlassActionButton
 import com.netvio.ui.components.LocalSnackbarController
-import com.netvio.ui.components.ContentRatingBadge
 import com.netvio.ui.components.ErrorState
-import com.netvio.ui.components.MetaLine
 import com.netvio.ui.components.PosterCard
 import com.netvio.ui.components.PrimaryButton
 import com.netvio.ui.components.ProgressBarThin
-import com.netvio.ui.components.QualityBadge
 import com.netvio.ui.components.tvFocusable
 import com.netvio.ui.components.TrailerPlayerSurface
-import com.netvio.ui.theme.Accent
+import com.netvio.ui.theme.adaptiveGlassSurface
+import com.netvio.ui.theme.appleFrostedEdgeIllumination
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.Background
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.Error
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.NetvioHeaderTokens
+import com.netvio.ui.theme.EuthopiarLiquidGlassTokens
 import com.netvio.ui.theme.GlassDefaults
 import com.netvio.ui.theme.HairlineWidth
+import com.netvio.ui.theme.LiquidGlassVariant
+import com.netvio.ui.theme.LocalGlassStyle
+import com.netvio.ui.theme.LocalUiBlurEnabled
+import com.netvio.ui.theme.euthopiarGlassCard
+import com.netvio.ui.theme.liquidBackdropSource
+import com.netvio.ui.theme.liquidButtonIconMotion
+import com.netvio.ui.theme.liquidGlassButtonEdgeOverlay
+import com.netvio.ui.theme.rememberActiveScreenLiquidBackdropController
 import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.Outline
+import com.netvio.ui.theme.ShapeCard
 import com.netvio.ui.theme.ShapeFull
 import com.netvio.ui.theme.ShapeM
 import com.netvio.ui.theme.ShapeS
 import com.netvio.ui.theme.Success
-import com.netvio.ui.theme.SurfaceHigh
 import com.netvio.ui.theme.SurfaceLow
-import com.netvio.ui.theme.SurfaceMid
 import com.netvio.ui.theme.TextPrimary
-import com.netvio.ui.theme.TextSecondary
+import com.netvio.ui.theme.TextTertiary
+import com.netvio.ui.theme.TextWhite54
+import com.netvio.ui.theme.TextWhite72
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.animation.core.FastOutSlowInEasing
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalWindowDimensions
-import com.netvio.ui.theme.TextTertiary
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.isLowEndHardware
 import com.netvio.ui.theme.pressable
 import com.netvio.ui.theme.rememberWindowDimensions
+import com.netvio.ui.theme.tabularNumbers
 import com.netvio.ui.util.TrimTransparentTransformation
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
@@ -237,7 +255,6 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import com.netvio.ui.longpress.LocalLongPressHazeState
 import android.os.Build
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -389,11 +406,14 @@ fun MediaDetailsScreen(
     val tvCoroutineScope = rememberCoroutineScope()
     val tvManager = remember { com.netvio.data.tv.TvCompanionManager.getInstance(context) }
     val tvConnState by tvManager.connectionState.collectAsState()
+    val connectedTv by tvManager.connectedTv.collectAsState()
+    val isTvConnected = tvConnState == com.netvio.data.tv.TvConnectionState.CONNECTED
     val openPlayOnTv: (
         com.netvio.core.model.MediaDetail,
         EpisodeItem?,
-        com.netvio.data.local.PlaybackHistoryEntity?
-    ) -> Unit = { detailItem, targetEp, resumePlayback ->
+        com.netvio.data.local.PlaybackHistoryEntity?,
+        Boolean
+    ) -> Unit = { detailItem, targetEp, resumePlayback, autoSendIfConnected ->
         val activeProfileId = com.netvio.data.profile.ProfileManager
             .getInstance(context)
             .activeProfile
@@ -416,19 +436,28 @@ fun MediaDetailsScreen(
             backdropUrl = detailItem.backdropUrl ?: detailItem.posterUrl,
             profileId = activeProfileId
         )
-        pendingTvHandoff = payload
-        if (tvConnState == com.netvio.data.tv.TvConnectionState.CONNECTED) {
+        val epTag = com.netvio.data.tv.TvCompanionProtocol.formatEpisodeTag(
+            targetEp?.seasonNumber,
+            targetEp?.episodeNumber
+        )
+        val handoffLabel = if (epTag != null) "${detailItem.title} · $epTag" else detailItem.title
+        if (autoSendIfConnected && isTvConnected) {
+            pendingTvHandoff = null
             tvCoroutineScope.launch {
                 val res = tvManager.playOnTv(payload)
                 if (res.isSuccess) {
-                    snackbarController.show("Sent \"${detailItem.title}\" to TV")
-                    pendingTvHandoff = null
+                    val tvName = connectedTv?.name ?: "Netvio TV"
+                    snackbarController.show("Playing \"$handoffLabel\" on $tvName")
                 } else {
-                    snackbarController.show(res.exceptionOrNull()?.message ?: "Could not reach TV")
+                    pendingTvHandoff = payload
+                    snackbarController.show(res.exceptionOrNull()?.message ?: "Could not reach Netvio TV")
+                    showTvCompanionSheet = true
                 }
             }
+        } else {
+            pendingTvHandoff = payload
+            showTvCompanionSheet = true
         }
-        showTvCompanionSheet = true
     }
 
     val connectivityManager = remember { context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager }
@@ -452,6 +481,8 @@ fun MediaDetailsScreen(
     val isAmoled = LocalAmoledMode.current
     val screenBg = if (isAmoled) Color.Black else Background
 
+    val rootReduceMotion = LocalReduceMotion.current
+
     CompositionLocalProvider(LocalLongPressHazeState provides detailsHazeState) {
         Box(
             modifier = modifier
@@ -460,10 +491,14 @@ fun MediaDetailsScreen(
         ) {
             Crossfade(
                 targetState = uiState,
-                animationSpec = tween(
-                    durationMillis = Motion.DurationEmphasized,
-                    easing = FastOutSlowInEasing
-                ),
+                animationSpec = if (rootReduceMotion) {
+                    snap()
+                } else {
+                    tween(
+                        durationMillis = Motion.DurationEnter,
+                        easing = Motion.EaseOutQuint
+                    )
+                },
                 label = "MediaDetailsTransition"
             ) { state ->
             when (state) {
@@ -482,7 +517,8 @@ fun MediaDetailsScreen(
                         title = state.title ?: initialTitle,
                         posterUrl = state.posterUrl ?: initialPosterUrl,
                         logoUrl = resolvedLogo,
-                        screenBg = screenBg
+                        screenBg = screenBg,
+                        onBack = onBack
                     )
                 }
 
@@ -559,6 +595,7 @@ fun MediaDetailsScreen(
                             !isNavigatingAway
 
                         val splitPadding = if (windowDims.isCompactHeight) Dimens.spacing16 else Dimens.spacing24
+                        val detailsBackdropController = rememberActiveScreenLiquidBackdropController()
 
                         Box(
                             modifier = Modifier
@@ -572,6 +609,8 @@ fun MediaDetailsScreen(
                                     .widthIn(max = Dimens.maxSplitLayoutWidth)
                                     .fillMaxSize()
                                     .hazeSource(state = detailsHazeState)
+                                    .liquidBackdropSource(detailsBackdropController, active = detailsBackdropController != null)
+                                    .background(screenBg)
                             ) {
                                 // Left Column: Artwork, Header, Play, Overview
                                 val leftScrollState = rememberScrollState()
@@ -655,8 +694,15 @@ fun MediaDetailsScreen(
                                         },
                                         onTrailer = if (!detail.trailerUrl.isNullOrBlank()) { { showTrailerDialog = true } } else null,
                                         onPlaylist = { showAddToPlaylistSheet = true },
-                                        onPlayOnTv = { openPlayOnTv(detail, targetEpisodeForPlay, resumePlaybackForPlay) },
-                                        isTvConnected = tvConnState == com.netvio.data.tv.TvConnectionState.CONNECTED,
+                                        onPlayOnTv = {
+                                            openPlayOnTv(
+                                                detail,
+                                                targetEpisodeForPlay,
+                                                resumePlaybackForPlay,
+                                                !isTv
+                                            )
+                                        },
+                                        isTvConnected = isTvConnected,
                                         onShowMessage = { snackbarController.show(it) }
                                     )
 
@@ -676,7 +722,7 @@ fun MediaDetailsScreen(
                                         .navigationBarsPadding()
                                         .padding(
                                             top = splitPadding,
-                                            end = (splitPadding - 16.dp).coerceAtLeast(0.dp),
+                                            end = splitPadding,
                                             bottom = splitPadding
                                         )
                                 ) {
@@ -697,6 +743,16 @@ fun MediaDetailsScreen(
                                         onNavigateToMedia = onNavigateToMedia?.let { nav -> { item -> safeNavigate { nav(item) } } },
                                         onAddToPlaylistEpisode = { selectedEpisodeForPlaylist = it },
                                         onAddToPlaylistMedia = { selectedRelatedMediaForPlaylist = it },
+                                        isTvConnected = isTvConnected,
+                                        connectedTvName = connectedTv?.name,
+                                        onPlayOnTvEpisode = { ep ->
+                                            openPlayOnTv(
+                                                detail,
+                                                ep,
+                                                episodePlaybackMap[ep.seasonNumber to ep.episodeNumber],
+                                                true
+                                            )
+                                        },
                                         selectedTabIndex = selectedTabIndex,
                                         onTabSelected = { selectedTabIndex = it },
                                         hazeState = detailsHazeState,
@@ -767,8 +823,10 @@ fun MediaDetailsScreen(
                         val statusBarInsetPx = with(density) { statusBarInset.toPx() }
                         val heroHeight = (configuration.screenHeightDp * 0.38f).coerceIn(240f, 340f).dp
                         val heroHeightPx = with(density) { heroHeight.toPx() }
-                        val topBarHeight = statusBarInset + 68.dp
+                        val barContentHeight = NetvioHeaderTokens.barHeight(windowDims.isCompactHeight)
+                        val topBarHeight = statusBarInset + barContentHeight
                         val topBarHeightPx = with(density) { topBarHeight.toPx() }
+                        val detailsBackdropController = rememberActiveScreenLiquidBackdropController()
 
                         var metaActionsHeightPx by remember { mutableFloatStateOf(0f) }
 
@@ -808,8 +866,13 @@ fun MediaDetailsScreen(
                         val fadeDistancePx = with(density) { 60.dp.toPx() }
                         val topBarProgress by remember {
                             derivedStateOf {
-                                if (lazyListState.firstVisibleItemIndex >= 2) 1f
-                                else ((totalScrollPx - playButtonThresholdPx) / fadeDistancePx).coerceIn(0f, 1f)
+                                if (lazyListState.firstVisibleItemIndex >= 2) {
+                                    1f
+                                } else {
+                                    NetvioHeaderTokens.smootherStep(
+                                        (totalScrollPx - playButtonThresholdPx) / fadeDistancePx
+                                    )
+                                }
                             }
                         }
                         val isCompactTopBarVisible by remember {
@@ -821,25 +884,10 @@ fun MediaDetailsScreen(
                         val isScrolled by remember {
                             derivedStateOf { topBarProgress > 0.5f }
                         }
-                        val backButtonSize by animateDpAsState(
-                            targetValue = if (isScrolled) 36.dp else 40.dp,
-                            animationSpec = if (reduceMotion) tween(120) else spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
-                            label = "backButtonSize"
-                        )
-                        val backButtonRadius by animateDpAsState(
-                            targetValue = if (isScrolled) 12.dp else 14.dp,
-                            animationSpec = if (reduceMotion) tween(120) else spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
-                            label = "backButtonRadius"
-                        )
-                        val backButtonIconSize by animateDpAsState(
-                            targetValue = if (isScrolled) 18.dp else 20.dp,
-                            animationSpec = if (reduceMotion) tween(120) else spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
-                            label = "backButtonIconSize"
-                        )
-                        val backButtonOffsetY by animateDpAsState(
-                            targetValue = if (isScrolled) 10.dp else 8.dp,
-                            animationSpec = if (reduceMotion) tween(120) else spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
-                            label = "backButtonOffsetY"
+                        val backProgress by animateFloatAsState(
+                            targetValue = if (isScrolled) 1f else 0f,
+                            animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
+                            label = "backButtonProgress"
                         )
                         val bigLogoAlpha by remember {
                             derivedStateOf {
@@ -869,6 +917,8 @@ fun MediaDetailsScreen(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .hazeSource(state = detailsHazeState)
+                                    .liquidBackdropSource(detailsBackdropController, active = detailsBackdropController != null)
+                                    .background(screenBg)
                             ) {
                                 // Persistent pinned backdrop hero container layered behind LazyColumn
                                 Box(
@@ -927,8 +977,8 @@ fun MediaDetailsScreen(
                                         ) {
                                             AnimatedVisibility(
                                                 visible = !hasTrailerFailed && isBackdropTrailerEnabled && isTrailerPlaybackActive && isAtTop && isHeroMostlyVisible,
-                                                enter = fadeIn(tween(300)),
-                                                exit = fadeOut(tween(300)),
+                                                enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)),
+                                                exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationExit, easing = Motion.DrawerCurve)),
                                                 modifier = Modifier
                                                     .align(Alignment.BottomEnd)
                                                     .padding(end = Dimens.spacing16, bottom = Dimens.spacing16)
@@ -1004,8 +1054,15 @@ fun MediaDetailsScreen(
                                             },
                                             onTrailer = if (!detail.trailerUrl.isNullOrBlank()) { { showTrailerDialog = true } } else null,
                                             onPlaylist = { showAddToPlaylistSheet = true },
-                                            onPlayOnTv = { openPlayOnTv(detail, targetEpisodeForPlay, resumePlaybackForPlay) },
-                                            isTvConnected = tvConnState == com.netvio.data.tv.TvConnectionState.CONNECTED,
+                                            onPlayOnTv = {
+                                                openPlayOnTv(
+                                                    detail,
+                                                    targetEpisodeForPlay,
+                                                    resumePlaybackForPlay,
+                                                    !isTv
+                                                )
+                                            },
+                                            isTvConnected = isTvConnected,
                                             hazeState = detailsHazeState,
                                             onShowMessage = { snackbarController.show(it) }
                                         )
@@ -1036,6 +1093,16 @@ fun MediaDetailsScreen(
                                             onNavigateToMedia = onNavigateToMedia?.let { nav -> { item -> safeNavigate { nav(item) } } },
                                             onAddToPlaylistEpisode = { selectedEpisodeForPlaylist = it },
                                             onAddToPlaylistMedia = { selectedRelatedMediaForPlaylist = it },
+                                            isTvConnected = isTvConnected,
+                                            connectedTvName = connectedTv?.name,
+                                            onPlayOnTvEpisode = { ep ->
+                                                openPlayOnTv(
+                                                    detail,
+                                                    ep,
+                                                    episodePlaybackMap[ep.seasonNumber to ep.episodeNumber],
+                                                    true
+                                                )
+                                            },
                                             selectedTabIndex = selectedTabIndex,
                                             onTabSelected = { selectedTabIndex = it },
                                             hazeState = detailsHazeState,
@@ -1124,6 +1191,11 @@ fun MediaDetailsScreen(
                                                     },
                                                     onToggleWatched = { viewModel.toggleEpisodeWatched(detail, episode) },
                                                     onAddToPlaylist = { selectedEpisodeForPlaylist = episode },
+                                                    isTvConnected = isTvConnected,
+                                                    connectedTvName = connectedTv?.name,
+                                                    onPlayOnTvEpisode = {
+                                                        openPlayOnTv(detail, episode, playback, true)
+                                                    },
                                                     onShowMessage = { snackbarController.show(it) }
                                                 )
                                                 Box(
@@ -1169,8 +1241,7 @@ fun MediaDetailsScreen(
                             }
                         }
 
-                            // Pinned Tab Row (docked immediately under compact top bar when scrolled)
-                            // Pinned Tab Row (docked immediately under compact top bar when scrolled)
+                            // Pinned Tab Row seamlessly extending Frosted/Liquid glass directly below compact top bar
                             if (isTabPinned) {
                                 Box(
                                     modifier = Modifier
@@ -1178,8 +1249,12 @@ fun MediaDetailsScreen(
                                         .padding(top = topBarHeight)
                                         .fillMaxWidth()
                                         .zIndex(14f)
-                                        .background(screenBg)
                                 ) {
+                                    EuthopiarHeaderBackdrop(
+                                        glassFraction = { 1f },
+                                        hazeState = detailsHazeState,
+                                        liquidBackdropController = detailsBackdropController
+                                    )
                                     val tabTitles = remember(isTv) {
                                         if (isTv) listOf("Episodes", "Details & Cast", "More like this")
                                         else listOf("Details & Cast", "More like this")
@@ -1192,127 +1267,88 @@ fun MediaDetailsScreen(
                                 }
                             }
 
-                            // Compact Top Bar (Fix 1)
-                            val showCompactTopBar = compactBarAlpha > 0.01f || isTabPinned
-                            if (showCompactTopBar) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .fillMaxWidth()
-                                        .height(topBarHeight)
-                                        .zIndex(15f)
-                                        .graphicsLayer {
-                                            alpha = compactBarAlpha
-                                        }
-                                        .then(
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                                Modifier.hazeEffect(state = detailsHazeState) {
-                                                    blurRadius = GlassDefaults.BlurRadius
-                                                    tints = listOf(
-                                                        HazeTint(screenBg.copy(alpha = 0.88f)),
-                                                        HazeTint(Color.White.copy(alpha = 0.05f))
-                                                    )
-                                                    noiseFactor = GlassDefaults.NoiseFactor
-                                                    fallbackTint = HazeTint(GlassDefaults.NavbarFallbackColor)
-                                                }
-                                            } else {
-                                                Modifier
-                                                    .background(screenBg.copy(alpha = 0.88f))
-                                                    .background(Color.White.copy(alpha = 0.05f))
-                                            }
-                                        )
-                                        .drawBehind {
-                                            // Solid dark obsidian fill to ensure 100% opacity over scrolled catalog items
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                                drawRect(color = screenBg.copy(alpha = 0.88f))
-                                                drawRect(color = Color.White.copy(alpha = 0.05f))
-                                            }
-                                            // Ambient vertical gradient light wash
-                                            val topLightBrush = Brush.verticalGradient(
-                                                colors = listOf(
-                                                    Color.White.copy(alpha = 0.08f),
-                                                    Color.White.copy(alpha = 0.02f),
-                                                    Color.Transparent
-                                                ),
-                                                startY = 0f,
-                                                endY = size.height * 0.45f
-                                            )
-                                            drawRect(brush = topLightBrush)
-
-                                            // Hairline bottom border: specular gradient stroke matching FloatingNavbar
-                                            drawLine(
-                                                brush = GlassDefaults.BorderBrush,
-                                                start = Offset(0f, size.height),
-                                                end = Offset(size.width, size.height),
-                                                strokeWidth = HairlineWidth.toPx()
-                                            )
-                                        }
+                            // Compact Top Bar matching Home Header frosted/liquid tokens & appear/disappear physics
+                            val showCompactTopBar = isCompactTopBarVisible || isTabPinned
+                            val compactBarFraction by remember(compactBarAlpha, isTabPinned) {
+                                derivedStateOf { if (isTabPinned) 1f else compactBarAlpha }
+                            }
+                            EuthopiarStickyHeaderBar(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .zIndex(15f),
+                                visible = showCompactTopBar,
+                                glassFraction = { compactBarFraction },
+                                hazeState = detailsHazeState,
+                                liquidBackdropController = detailsBackdropController,
+                                showArtworkScrim = false,
+                                horizontalBasePadding = Dimens.spacing16,
+                                includeRailClearance = false
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    // Aligned to bottom of bar (below status bar inset, height 68dp)
-                                    Row(
+                                    // Reserved space for the single persistent back button (48dp touch target)
+                                    Spacer(modifier = Modifier.width(Dimens.minTouchTarget))
+
+                                    Spacer(modifier = Modifier.width(Dimens.spacing12))
+
+                                    // Title logo art scaled down to 28dp tall (fallback title 15sp medium)
+                                    Box(
                                         modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .fillMaxWidth()
-                                            .height(68.dp)
-                                            .adaptiveHorizontalSafePadding(baseStart = 16.dp, baseEnd = 16.dp, includeRailClearance = false),
-                                        verticalAlignment = Alignment.CenterVertically
+                                            .weight(1f, fill = false)
+                                            .graphicsLayer { alpha = (1f - bigLogoAlpha).coerceIn(0f, 1f) }
                                     ) {
-                                        // Reserved space for the single persistent back button (48dp touch target)
-                                        Spacer(modifier = Modifier.width(48.dp))
-
-                                        Spacer(modifier = Modifier.width(12.dp))
-
-                                        // Title logo art scaled down to 28-30dp tall (fallback title 15sp medium letter spacing)
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f, fill = false)
-                                                .graphicsLayer { alpha = (1f - bigLogoAlpha).coerceIn(0f, 1f) }
-                                        ) {
-                                            if (!detail.logoUrl.isNullOrBlank()) {
-                                                AsyncImage(
-                                                    model = ImageRequest.Builder(context)
-                                                        .data(detail.logoUrl)
-                                                        .crossfade(200)
-                                                        .transformations(TrimTransparentTransformation())
-                                                        .build(),
-                                                    contentDescription = detail.title,
-                                                    modifier = Modifier
-                                                        .height(28.dp)
-                                                        .widthIn(max = 200.dp),
-                                                    contentScale = ContentScale.Fit,
-                                                    alignment = Alignment.CenterStart
-                                                )
-                                            } else {
-                                                Text(
-                                                    text = sanitizeTitle(detail.title),
-                                                    style = TextStyle(
-                                                        fontFamily = AppFontFamily,
-                                                        fontSize = 15.sp,
-                                                        fontWeight = FontWeight.Medium,
-                                                        letterSpacing = (-0.2).sp,
-                                                        color = Color.White
-                                                    ),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
+                                        if (!detail.logoUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = ImageRequest.Builder(context)
+                                                    .data(detail.logoUrl)
+                                                    .crossfade(200)
+                                                    .transformations(TrimTransparentTransformation())
+                                                    .build(),
+                                                contentDescription = detail.title,
+                                                modifier = Modifier
+                                                    .height(28.dp)
+                                                    .widthIn(max = 200.dp),
+                                                contentScale = ContentScale.Fit,
+                                                alignment = Alignment.CenterStart
+                                            )
+                                        } else {
+                                            Text(
+                                                text = sanitizeTitle(detail.title),
+                                                style = TextStyle(
+                                                    fontFamily = AppFontFamily,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    letterSpacing = (-0.2).sp,
+                                                    color = Color.White
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
+                                    }
 
-                                        if (depth >= 3 && onCloseToRoot != null) {
-                                            Spacer(modifier = Modifier.weight(1f))
-                                            // Reserved space for the single persistent close button (48dp touch target)
-                                            Spacer(modifier = Modifier.width(48.dp))
-                                        }
+                                    if (depth >= 3 && onCloseToRoot != null) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                        Spacer(modifier = Modifier.width(Dimens.minTouchTarget))
                                     }
                                 }
                             }
 
-                            // Single Unified Persistent Back Button (Seamless Docking into Top Bar)
+                            // Single Unified Persistent Back Button (Seamless Docking into 56dp/48dp Top Bar)
+                            val floatingButtonScale = 1f - (0.06f * backProgress)
+                            val dockedTopOffsetDp = ((barContentHeight - Dimens.minTouchTarget).value * 0.5f).coerceAtLeast(0f)
+                            val buttonTopTranslationDp = dockedTopOffsetDp + 4f * (1f - backProgress)
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopStart)
                                     .statusBarsPadding()
-                                    .offset(y = backButtonOffsetY)
+                                    .graphicsLayer {
+                                        translationY = with(density) { buttonTopTranslationDp.dp.toPx() }
+                                        scaleX = floatingButtonScale
+                                        scaleY = floatingButtonScale
+                                    }
                                     .adaptiveHorizontalSafePadding(baseStart = 16.dp, includeRailClearance = false)
                                     .zIndex(25f)
                             ) {
@@ -1320,9 +1356,9 @@ fun MediaDetailsScreen(
                                     icon = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = "Back",
                                     onClick = { safeNavigate(onBack) },
-                                    size = backButtonSize,
-                                    radius = backButtonRadius,
-                                    iconSize = backButtonIconSize,
+                                    size = 40.dp,
+                                    radius = 20.dp,
+                                    iconSize = 20.dp,
                                     hazeState = detailsHazeState,
                                     isOverArtwork = !isScrolled
                                 )
@@ -1334,7 +1370,11 @@ fun MediaDetailsScreen(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .statusBarsPadding()
-                                        .offset(y = backButtonOffsetY)
+                                        .graphicsLayer {
+                                            translationY = with(density) { buttonTopTranslationDp.dp.toPx() }
+                                            scaleX = floatingButtonScale
+                                            scaleY = floatingButtonScale
+                                        }
                                         .adaptiveHorizontalSafePadding(baseEnd = 16.dp, includeRailClearance = false)
                                         .zIndex(25f)
                                 ) {
@@ -1342,9 +1382,9 @@ fun MediaDetailsScreen(
                                         icon = Icons.Filled.Close,
                                         contentDescription = "Close to tab root",
                                         onClick = { safeNavigate { onCloseToRoot() } },
-                                        size = backButtonSize,
-                                        radius = backButtonRadius,
-                                        iconSize = backButtonIconSize,
+                                        size = 40.dp,
+                                        radius = 20.dp,
+                                        iconSize = 20.dp,
                                         hazeState = detailsHazeState,
                                         isOverArtwork = !isScrolled
                                     )
@@ -1495,6 +1535,8 @@ fun MediaDetailsScreen(
         if (showTvCompanionSheet) {
             com.netvio.ui.tv.TvCompanionSheet(
                 pendingHandoff = pendingTvHandoff,
+                availableEpisodes = successDetail?.episodes.orEmpty(),
+                episodePlaybackMap = episodePlaybackMap,
                 onHandoffSent = { pendingTvHandoff = null },
                 onDismiss = { showTvCompanionSheet = false }
             )
@@ -1568,8 +1610,18 @@ fun MediaDetailsScreen(
         // Full Trailer Interactive In-Window Overlay
         AnimatedVisibility(
             visible = showTrailerDialog && successDetail != null,
-            enter = fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.96f),
-            exit = fadeOut(tween(160)) + scaleOut(tween(160), targetScale = 0.96f),
+            enter = if (rootReduceMotion) {
+                fadeIn(snap())
+            } else {
+                fadeIn(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)) +
+                    scaleIn(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint), initialScale = 0.96f)
+            },
+            exit = if (rootReduceMotion) {
+                fadeOut(snap())
+            } else {
+                fadeOut(tween(Motion.DurationExit, easing = Motion.DrawerCurve)) +
+                    scaleOut(tween(Motion.DurationExit, easing = Motion.DrawerCurve), targetScale = 0.96f)
+            },
             modifier = Modifier.zIndex(100f)
         ) {
             val trailerDetail = successDetail
@@ -1612,19 +1664,44 @@ fun MediaDetailsScreen(
 
                 val dragProgress = (dragOffsetY / 600f).coerceIn(0f, 1f)
                 val cardScale = 1f - (dragProgress * 0.06f)
+                val uiBlurEnabled = LocalUiBlurEnabled.current
+                val isLiquidTrailer = LocalGlassStyle.current == GlassStyle.LIQUID
+                val canBlurTrailer = uiBlurEnabled &&
+                    !context.isLowEndHardware() &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                val trailerBackdropColor = if (isAmoled) Color.Black else NetvioColors.Background
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .then(
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            if (canBlurTrailer) {
                                 Modifier.hazeEffect(state = detailsHazeState) {
-                                    blurRadius = 28.dp
-                                    tints = listOf(HazeTint(Color(0xFF07080D).copy(alpha = 0.84f * (1f - dragProgress * 0.4f))))
-                                    fallbackTint = HazeTint(Color(0xFF07080D).copy(alpha = 0.94f))
+                                    backgroundColor = trailerBackdropColor
+                                    blurRadius = if (isLiquidTrailer) {
+                                        EuthopiarLiquidGlassTokens.OverlayCrystalBlurRadius
+                                    } else {
+                                        NetvioGlassTokens.AppleFrostBlurRadius
+                                    }
+                                    tints = if (isLiquidTrailer) {
+                                        EuthopiarLiquidGlassTokens.crystalHazeTints(
+                                            isAmoled = isAmoled,
+                                            variant = LiquidGlassVariant.DARK_CRYSTAL
+                                        )
+                                    } else {
+                                        NetvioGlassTokens.appleDarkTints(
+                                            material = NetvioGlassTokens.AppleHazeMaterial.THICK,
+                                            isAmoled = isAmoled,
+                                            customFill = trailerBackdropColor.copy(alpha = 0.84f * (1f - dragProgress * 0.4f))
+                                        )
+                                    }
+                                    noiseFactor = if (isLiquidTrailer) 0f else NetvioGlassTokens.AppleFrostNoiseFactor
+                                    fallbackTint = HazeTint(NetvioGlassTokens.fallbackFill(isAmoled))
                                 }
                             } else {
-                                Modifier.background(Color(0xFF07080D).copy(alpha = 0.94f * (1f - dragProgress * 0.4f)))
+                                Modifier.background(
+                                    trailerBackdropColor.copy(alpha = 0.94f * (1f - dragProgress * 0.4f))
+                                )
                             }
                         )
                         .draggable(
@@ -1814,8 +1891,10 @@ fun MediaDetailsScreen(
 fun FrostedMuteButton(
     isMuted: Boolean,
     onToggle: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hazeState: HazeState? = null
 ) {
+    val isAmoled = LocalAmoledMode.current
     Box(
         modifier = modifier
             .sizeIn(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
@@ -1831,9 +1910,13 @@ fun FrostedMuteButton(
         Box(
             modifier = Modifier
                 .size(36.dp)
-                .clip(ShapeFull)
-                .background(Background.copy(alpha = 0.65f))
-                .border(HairlineWidth, Color.White.copy(alpha = 0.25f), ShapeFull),
+                .adaptiveGlassSurface(
+                    shape = ShapeFull,
+                    cornerRadius = 18.dp,
+                    hazeState = hazeState,
+                    appleHazeMaterial = NetvioGlassTokens.AppleHazeMaterial.THIN,
+                    isAmoled = isAmoled
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1852,45 +1935,82 @@ fun FrostedMuteButton(
  * - Over hero artwork: backdrop blur 16-20px, black ~36% luminance anchor + white ~6%, 1dp hairline with vertical gradient (white 32% top, 10% 1/3, 6% 2/3, 16% bottom).
  * - On plain black page: very subtle faint surface (white ~7%) with 0.5px hairline.
  */
+@Composable
 fun Modifier.mediaDetailsGlassSurface(
-    shape: Shape = RoundedCornerShape(12.dp),
+    shape: Shape = ShapeM,
     hazeState: HazeState? = null,
     isOverArtwork: Boolean = false,
     alphaFill: Float = 0.07f
 ): Modifier {
+    val context = LocalContext.current
+    val isAmoled = LocalAmoledMode.current
+    val uiBlurEnabled = LocalUiBlurEnabled.current
+    val canBlur = uiBlurEnabled &&
+        !context.isLowEndHardware() &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        isOverArtwork &&
+        hazeState != null
+
     val hairlineGradient = Brush.verticalGradient(
         0.0f to Color.White.copy(alpha = 0.32f),
         0.33f to Color.White.copy(alpha = 0.10f),
         0.66f to Color.White.copy(alpha = 0.06f),
         1.0f to Color.White.copy(alpha = 0.16f)
     )
-    val standardHairline = Color.White.copy(alpha = 0.16f)
+
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
 
     return this
         .clip(shape)
         .then(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isOverArtwork && hazeState != null) {
-                Modifier.hazeEffect(state = hazeState) {
-                    blurRadius = 18.dp
-                    tints = listOf(
-                        HazeTint(Color(0xFF0B0D13).copy(alpha = 0.36f)),
-                        HazeTint(Color.White.copy(alpha = 0.06f))
-                    )
-                    fallbackTint = HazeTint(Color(0xFF0F101A).copy(alpha = 0.70f))
+            if (canBlur) {
+                Modifier.hazeEffect(state = hazeState!!) {
+                    backgroundColor = NetvioGlassTokens.backdropBaseColor(isAmoled)
+                    blurRadius = if (isLiquidGlass) {
+                        EuthopiarLiquidGlassTokens.CrystalBlurRadius
+                    } else {
+                        NetvioGlassTokens.AppleFrostBlurRadius
+                    }
+                    tints = if (isLiquidGlass) {
+                        EuthopiarLiquidGlassTokens.crystalHazeTints(
+                            isAmoled = isAmoled,
+                            variant = LiquidGlassVariant.DARK_CRYSTAL
+                        )
+                    } else {
+                        NetvioGlassTokens.appleDarkTints(
+                            material = NetvioGlassTokens.AppleHazeMaterial.ULTRA_THIN,
+                            isAmoled = isAmoled
+                        )
+                    }
+                    noiseFactor = if (isLiquidGlass) 0f else NetvioGlassTokens.AppleFrostNoiseFactor
+                    fallbackTint = HazeTint(NetvioGlassTokens.fallbackFill(isAmoled))
                 }
             } else {
                 Modifier.background(
-                    if (isOverArtwork) Color(0xFF0B0D13).copy(alpha = 0.50f)
-                    else Color.White.copy(alpha = alphaFill),
+                    when {
+                        isOverArtwork && isAmoled -> NetvioColors.GlassFallbackAmoled
+                        isOverArtwork -> Color(0xFF0B0D13).copy(alpha = 0.56f)
+                        isLiquidGlass && isAmoled -> EuthopiarLiquidGlassTokens.GlazeAmoled.copy(alpha = 0.44f)
+                        isLiquidGlass -> EuthopiarLiquidGlassTokens.GlazeDark.copy(alpha = 0.38f)
+                        isAmoled -> NetvioColors.SurfaceLow.copy(alpha = (alphaFill + 0.04f).coerceAtMost(0.9f))
+                        else -> Color.White.copy(alpha = alphaFill)
+                    },
                     shape
                 )
             }
         )
         .then(
-            if (isOverArtwork) {
-                Modifier.border(1.dp, hairlineGradient, shape)
+            if (isLiquidGlass) {
+                Modifier.liquidGlassButtonEdgeOverlay(shape = shape, isAmoled = isAmoled)
             } else {
-                Modifier.border(0.5.dp, standardHairline, shape)
+                Modifier.appleFrostedEdgeIllumination(
+                    shape = shape,
+                    isAmoled = isAmoled,
+                    borderWidth = if (isOverArtwork) 0.85.dp else NetvioGlassTokens.HairlineWidth,
+                    borderColorOverride = if (isOverArtwork) null else NetvioGlassTokens.HairlineBorder,
+                    showBodySheen = canBlur,
+                    showInnerTopGlow = canBlur && isOverArtwork
+                )
             }
         )
 }
@@ -1910,11 +2030,11 @@ fun MediaDetailsGlassChip(
         modifier = modifier
             .height(24.dp)
             .mediaDetailsGlassSurface(
-                shape = RoundedCornerShape(8.dp),
+                shape = ShapeS,
                 hazeState = hazeState,
                 alphaFill = 0.07f
             )
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = Dimens.spacing8),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -1923,16 +2043,16 @@ fun MediaDetailsGlassChip(
                 fontFamily = AppFontFamily,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color.White
-            ),
-            maxLines = 1
+                color = TextPrimary
+            ).tabularNumbers(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 /**
- * Glass Square Back / Close Button (Fix 1, Fix 3):
- * 36x36 dp (12 dp radius) when scrolled in top bar, or 40x40 dp (14 dp radius) when floating unscrolled.
+ * Header circle Back / Close button aligned to Home Header glass tokens.
  */
 @Composable
 fun MediaDetailsGlassIconButton(
@@ -1940,54 +2060,36 @@ fun MediaDetailsGlassIconButton(
     contentDescription: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 36.dp,
-    radius: Dp = 12.dp,
-    iconSize: Dp = 18.dp,
+    size: Dp = 40.dp,
+    radius: Dp = 20.dp,
+    iconSize: Dp = 20.dp,
     hazeState: HazeState? = null,
     isOverArtwork: Boolean = false
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
     val reduceMotion = LocalReduceMotion.current
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && !reduceMotion) 0.95f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
-        label = "glassBtnScale"
-    )
-
-    Box(
-        modifier = modifier
-            .size(48.dp)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClickLabel = contentDescription,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
+    HeaderGlassActionButton(
+        onClickLabel = contentDescription ?: "Action",
+        onClick = onClick,
+        modifier = modifier,
+        floatingOverArtwork = isOverArtwork,
+        hazeState = hazeState,
+        reduceMotion = reduceMotion,
+        size = size,
+        cornerRadius = radius
+    ) { pressProgress ->
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = Color.White.copy(alpha = 0.96f),
             modifier = Modifier
-                .size(size)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .mediaDetailsGlassSurface(
-                    shape = RoundedCornerShape(radius),
-                    hazeState = hazeState,
-                    isOverArtwork = isOverArtwork
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = Color.White.copy(alpha = 0.95f),
-                modifier = Modifier.size(iconSize)
-            )
-        }
+                .size(iconSize)
+                .liquidButtonIconMotion(
+                    pressProgress = pressProgress,
+                    nudgeX = if (contentDescription == "Back") (-2).dp else 0.dp,
+                    scaleBoost = 0.16f,
+                    reduceMotion = reduceMotion
+                )
+        )
     }
 }
 
@@ -2020,6 +2122,8 @@ private fun DetailsBackdropHero(
         (configuration.screenHeightDp * 0.38f).coerceIn(240f, 340f).dp
     }
 
+    val heroArtworkHazeState = remember { HazeState() }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -2035,48 +2139,55 @@ private fun DetailsBackdropHero(
                 } else Modifier
             )
     ) {
-        // Static backdrop image (always present at base to ensure seamless backing)
-        AppAsyncImage(
-            model = backdropUrl,
-            contentDescription = title,
-            contentScale = ContentScale.Crop,
-            titleForFallback = title,
-            modifier = Modifier.fillMaxSize()
-        )
-
-        // Ambient Backdrop Trailer Player
-        if (!trailerUrl.isNullOrBlank() && !hasFailed) {
-            AmbientBackdropPlayer(
-                trailerUrl = trailerUrl,
-                canPlay = canPlayTrailer,
-                isMuted = isMuted,
-                onPlaybackActive = onPlaybackActive,
-                onPlaybackError = onPlaybackError,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
-        // Gradient dissolve into Black + top HUD scrim inside the blurred layer (Fix 3)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color.Black.copy(alpha = 0.55f),
-                            0.25f to Color.Transparent,
-                            0.60f to Color.Black.copy(alpha = 0.65f),
-                            1.0f to Color.Black
+                .hazeSource(state = heroArtworkHazeState)
+        ) {
+            // Static backdrop image (always present at base to ensure seamless backing)
+            AppAsyncImage(
+                model = backdropUrl,
+                contentDescription = title,
+                contentScale = ContentScale.Crop,
+                titleForFallback = title,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // Ambient Backdrop Trailer Player
+            if (!trailerUrl.isNullOrBlank() && !hasFailed) {
+                AmbientBackdropPlayer(
+                    trailerUrl = trailerUrl,
+                    canPlay = canPlayTrailer,
+                    isMuted = isMuted,
+                    onPlaybackActive = onPlaybackActive,
+                    onPlaybackError = onPlaybackError,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // Gradient dissolve into Black + top HUD scrim inside the blurred layer (Fix 3)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Black.copy(alpha = 0.55f),
+                                0.25f to Color.Transparent,
+                                0.60f to Color.Black.copy(alpha = 0.65f),
+                                1.0f to Color.Black
+                            )
                         )
                     )
-                )
-        )
+            )
+        }
 
-        // Frosted Mute Button overlay (if visible)
+        // Frosted / Liquid Mute Button overlay (if visible)
+        val muteReduceMotion = LocalReduceMotion.current
         AnimatedVisibility(
             visible = showMuteButton,
-            enter = fadeIn(tween(300)),
-            exit = fadeOut(tween(300)),
+            enter = if (muteReduceMotion) fadeIn(snap()) else fadeIn(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)),
+            exit = if (muteReduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationExit, easing = Motion.DrawerCurve)),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .adaptiveHorizontalSafePadding(baseEnd = Dimens.spacing16, includeRailClearance = false)
@@ -2084,18 +2195,16 @@ private fun DetailsBackdropHero(
         ) {
             FrostedMuteButton(
                 isMuted = isMuted,
-                onToggle = onToggleMute
+                onToggle = onToggleMute,
+                hazeState = heroArtworkHazeState
             )
         }
     }
 }
 
 /**
- * Euthopiar's details loading screen, exactly as in the upstream repo
- * Netvio was forked from (TheARCreactorGUY/Euthopiar): a dimmed poster
- * backdrop with a vertical gradient scrim, and the show logo breathing
- * gently in the center (1400ms alpha + scale). No spinner, no back
- * button, no text while loading; empty if the logo is not available.
+ * Cinematic loading view with content logo (or clean title + calm progress fallback),
+ * motion-safe breathing animation, atmospheric backdrop, and escapable back button.
  */
 @Composable
 private fun MediaDetailsLoadingView(
@@ -2103,37 +2212,53 @@ private fun MediaDetailsLoadingView(
     posterUrl: String?,
     logoUrl: String?,
     screenBg: Color,
+    onBack: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val reduceMotion = LocalReduceMotion.current
     val cleanTitle = remember(title) { title?.let { sanitizeTitle(it) }.orEmpty() }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "LoadingBreathe")
-    val breatheAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.82f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1400, easing = EaseInOutCubic),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "BreatheAlpha"
-    )
-    val breatheScale by infiniteTransition.animateFloat(
-        initialValue = 0.985f,
-        targetValue = 1.015f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1400, easing = EaseInOutCubic),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "BreatheScale"
-    )
+    val breatheAlpha: Float
+    val breatheScale: Float
+    if (reduceMotion) {
+        breatheAlpha = 1f
+        breatheScale = 1f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "LoadingBreathe")
+        breatheAlpha = infiniteTransition.animateFloat(
+            initialValue = 0.82f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = EaseInOutCubic),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "BreatheAlpha"
+        ).value
+        breatheScale = infiniteTransition.animateFloat(
+            initialValue = 0.985f,
+            targetValue = 1.015f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = EaseInOutCubic),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "BreatheScale"
+        ).value
+    }
+
+    val loadingBackdropHaze = remember { HazeState() }
 
     Box(
         modifier = modifier
-            .fillMaxSize()
-            .background(screenBg),
+            .fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .hazeSource(state = loadingBackdropHaze)
+                .background(screenBg)
+        ) {
         // 1. Atmospheric Ambient Backdrop (Dimmed & Scrimmed)
         if (!posterUrl.isNullOrBlank()) {
             AsyncImage(
@@ -2161,13 +2286,14 @@ private fun MediaDetailsLoadingView(
                     )
             )
         }
+        }
 
-        // 2. Optical Center Breathing Content Custom Logo (NO back button on loading screen)
+        // 2. Optical Center Breathing Content Custom Logo (with title/spinner fallback)
         var isLogoFailed by remember(logoUrl) { mutableStateOf(false) }
 
         Box(
             modifier = Modifier
-                .padding(horizontal = 32.dp)
+                .padding(horizontal = Dimens.spacing32)
                 .graphicsLayer {
                     scaleX = breatheScale
                     scaleY = breatheScale
@@ -2175,9 +2301,7 @@ private fun MediaDetailsLoadingView(
                 },
             contentAlignment = Alignment.Center
         ) {
-            // Keep empty while logo resolves (no text flicker). Only render when logo is present.
             if (!logoUrl.isNullOrBlank() && !isLogoFailed) {
-                // Soft radial ambient backlight (Peter Bakaus color science)
                 Box(
                     modifier = Modifier
                         .size(width = 300.dp, height = 130.dp)
@@ -2205,7 +2329,50 @@ private fun MediaDetailsLoadingView(
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.Center
                 )
+            } else {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing16)
+                ) {
+                    if (cleanTitle.isNotBlank()) {
+                        Text(
+                            text = cleanTitle,
+                            style = AppTypography.headlineMedium,
+                            color = TextPrimary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.dp,
+                        color = TextWhite72,
+                        trackColor = Color.White.copy(alpha = 0.14f)
+                    )
+                }
             }
+        }
+
+        // 3. Persistent escapable Back Button during slow metadata/provider loads
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(top = Dimens.spacing8)
+                .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing16, includeRailClearance = false)
+                .zIndex(10f)
+        ) {
+            MediaDetailsGlassIconButton(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                onClick = onBack,
+                hazeState = loadingBackdropHaze,
+                size = 40.dp,
+                radius = 14.dp,
+                iconSize = 20.dp,
+                isOverArtwork = true
+            )
         }
     }
 }
@@ -2327,7 +2494,7 @@ private fun DetailsMetaBlock(
     val metaTextItems = remember(detail, isLiveTv) {
         buildList {
             if (isLiveTv) {
-                add("LIVE CHANNEL")
+                add("Live TV")
             } else {
                 detail.year?.let { if (it > 0) add("$it") }
                 val durationOrSeasons = if (isTv && detail.episodes.isNotEmpty()) {
@@ -2360,8 +2527,8 @@ private fun DetailsMetaBlock(
     Column(modifier = Modifier.fillMaxWidth()) {
         // Line 1: Metadata line
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
+            verticalArrangement = Arrangement.spacedBy(Dimens.spacing4),
             modifier = Modifier.fillMaxWidth()
         ) {
             metaTextItems.forEachIndexed { index, item ->
@@ -2369,14 +2536,16 @@ private fun DetailsMetaBlock(
                     Text(
                         text = "·",
                         style = AppTypography.labelSmall,
-                        color = Color.White.copy(alpha = 0.60f),
+                        color = TextWhite54,
                         modifier = Modifier.align(Alignment.CenterVertically)
                     )
                 }
                 Text(
                     text = item,
-                    style = AppTypography.labelSmall,
-                    color = Color.White.copy(alpha = 0.60f),
+                    style = AppTypography.labelSmall.tabularNumbers(),
+                    color = TextWhite54,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.align(Alignment.CenterVertically)
                 )
             }
@@ -2634,78 +2803,137 @@ private fun DetailsActionBlock(
         val watchlistIcon = if (isInWatchlist) Icons.Outlined.Check else LucideIcons.Bookmark
 
         // Action Buttons Row: 5 equal columns, glass rounded squares (up to 46x46dp, 15dp radius)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            // Watchlist Action
-            ActionButtonItem(
-                icon = watchlistIcon,
-                label = watchlistLabel,
-                onClick = onWatchlist,
-                isActive = isInWatchlist,
-                hazeState = hazeState,
-                modifier = Modifier.weight(1f)
-            )
-
-            // Playlist Action
-            if (onPlaylist != null) {
-                ActionButtonItem(
-                    icon = Icons.Outlined.PlaylistAdd,
-                    label = "Playlist",
-                    onClick = onPlaylist,
-                    showDot = isInPlaylist,
-                    isActive = isInPlaylist,
-                    hazeState = hazeState,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            // Download Action
-            ActionButtonItem(
-                icon = downloadIcon,
-                label = downloadLabel,
-                onClick = handleDownloadClick,
-                isActive = isDownloaded || isDownloading || isPaused,
-                isDownloading = isDownloading,
-                isPaused = isPaused,
-                downloadProgress = resolvedProgressFraction,
-                hazeState = hazeState,
-                modifier = Modifier.weight(1f)
-            )
-
-            // Share Action
-            ActionButtonItem(
-                icon = Icons.Outlined.Share,
-                label = "Share",
-                onClick = onShare,
-                hazeState = hazeState,
-                modifier = Modifier.weight(1f)
-            )
-
-            // Play on TV Action
-            if (onPlayOnTv != null) {
-                ActionButtonItem(
-                    icon = if (isTvConnected) Icons.Outlined.CastConnected else Icons.Outlined.Tv,
-                    label = "TV",
-                    onClick = onPlayOnTv,
-                    isActive = isTvConnected,
-                    showDot = isTvConnected,
-                    hazeState = hazeState,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            // Trailer Action
-            if (onTrailer != null) {
-                ActionButtonItem(
-                    icon = Icons.Outlined.Movie,
-                    label = "Trailer",
-                    onClick = onTrailer,
-                    hazeState = hazeState,
-                    modifier = Modifier.weight(1f)
-                )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val isTightActionRow = maxWidth < 310.dp
+            if (isTightActionRow) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+                ) {
+                    val tightModifier = Modifier.widthIn(min = 56.dp, max = 72.dp)
+                    ActionButtonItem(
+                        icon = watchlistIcon,
+                        label = watchlistLabel,
+                        onClick = onWatchlist,
+                        isActive = isInWatchlist,
+                        hazeState = hazeState,
+                        modifier = tightModifier
+                    )
+                    if (onPlaylist != null) {
+                        ActionButtonItem(
+                            icon = Icons.Outlined.PlaylistAdd,
+                            label = "Playlist",
+                            onClick = onPlaylist,
+                            showDot = isInPlaylist,
+                            isActive = isInPlaylist,
+                            hazeState = hazeState,
+                            modifier = tightModifier
+                        )
+                    }
+                    ActionButtonItem(
+                        icon = downloadIcon,
+                        label = downloadLabel,
+                        onClick = handleDownloadClick,
+                        isActive = isDownloaded || isDownloading || isPaused,
+                        isDownloading = isDownloading,
+                        isPaused = isPaused,
+                        downloadProgress = resolvedProgressFraction,
+                        hazeState = hazeState,
+                        modifier = tightModifier
+                    )
+                    ActionButtonItem(
+                        icon = Icons.Outlined.Share,
+                        label = "Share",
+                        onClick = onShare,
+                        hazeState = hazeState,
+                        modifier = tightModifier
+                    )
+                    if (onPlayOnTv != null) {
+                        ActionButtonItem(
+                            icon = if (isTvConnected) Icons.Outlined.CastConnected else Icons.Outlined.Tv,
+                            label = if (isTvConnected) "On TV" else "TV",
+                            onClick = onPlayOnTv,
+                            isActive = isTvConnected,
+                            showDot = isTvConnected,
+                            hazeState = hazeState,
+                            modifier = tightModifier
+                        )
+                    }
+                    if (onTrailer != null) {
+                        ActionButtonItem(
+                            icon = Icons.Outlined.Movie,
+                            label = "Trailer",
+                            onClick = onTrailer,
+                            hazeState = hazeState,
+                            modifier = tightModifier
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
+                ) {
+                    ActionButtonItem(
+                        icon = watchlistIcon,
+                        label = watchlistLabel,
+                        onClick = onWatchlist,
+                        isActive = isInWatchlist,
+                        hazeState = hazeState,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (onPlaylist != null) {
+                        ActionButtonItem(
+                            icon = Icons.Outlined.PlaylistAdd,
+                            label = "Playlist",
+                            onClick = onPlaylist,
+                            showDot = isInPlaylist,
+                            isActive = isInPlaylist,
+                            hazeState = hazeState,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    ActionButtonItem(
+                        icon = downloadIcon,
+                        label = downloadLabel,
+                        onClick = handleDownloadClick,
+                        isActive = isDownloaded || isDownloading || isPaused,
+                        isDownloading = isDownloading,
+                        isPaused = isPaused,
+                        downloadProgress = resolvedProgressFraction,
+                        hazeState = hazeState,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ActionButtonItem(
+                        icon = Icons.Outlined.Share,
+                        label = "Share",
+                        onClick = onShare,
+                        hazeState = hazeState,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (onPlayOnTv != null) {
+                        ActionButtonItem(
+                            icon = if (isTvConnected) Icons.Outlined.CastConnected else Icons.Outlined.Tv,
+                            label = if (isTvConnected) "On TV" else "TV",
+                            onClick = onPlayOnTv,
+                            isActive = isTvConnected,
+                            showDot = isTvConnected,
+                            hazeState = hazeState,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (onTrailer != null) {
+                        ActionButtonItem(
+                            icon = Icons.Outlined.Movie,
+                            label = "Trailer",
+                            onClick = onTrailer,
+                            hazeState = hazeState,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         }
     }
@@ -2731,20 +2959,17 @@ private fun ActionButtonItem(
 
     val scaleAnim by animateFloatAsState(
         targetValue = if (isPressed && !reduceMotion) 0.96f else 1f,
-        animationSpec = if (reduceMotion) snap() else spring(
-            dampingRatio = 0.76f,
-            stiffness = 500f
-        ),
+        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
         label = "actionBtnScale"
     )
 
     val animatedProgress by animateFloatAsState(
         targetValue = downloadProgress.coerceIn(0f, 1f),
-        animationSpec = if (reduceMotion) tween(0) else tween(300),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationEnter, easing = Motion.EaseOutQuint),
         label = "actionDownloadProgress"
     )
 
-    val tileShape = RoundedCornerShape(15.dp)
+    val tileShape = ShapeCard
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -2842,10 +3067,14 @@ private fun ActionButtonItem(
                     targetState = icon,
                     transitionSpec = {
                         if (reduceMotion) {
-                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            fadeIn(snap()) togetherWith fadeOut(snap())
                         } else {
-                            (scaleIn(tween(160), initialScale = 0.95f) + fadeIn(tween(160)))
-                                .togetherWith(scaleOut(tween(140), targetScale = 0.95f) + fadeOut(tween(140)))
+                            (scaleIn(tween(Motion.DurationFast, easing = Motion.EaseOutQuint), initialScale = 0.95f) +
+                                fadeIn(tween(Motion.DurationFast)))
+                                .togetherWith(
+                                    scaleOut(tween(Motion.DurationExit, easing = Motion.DrawerCurve), targetScale = 0.95f) +
+                                        fadeOut(tween(Motion.DurationExit))
+                                )
                         }
                     },
                     label = "actionIconAnim"
@@ -2894,6 +3123,7 @@ private fun ActionButtonItem(
 @Composable
 private fun ExpandableOverview(overview: String?) {
     if (overview.isNullOrBlank()) return
+    val reduceMotion = LocalReduceMotion.current
     var expanded by remember(overview) { mutableStateOf(false) }
     var canExpand by remember(overview) { mutableStateOf(false) }
 
@@ -2901,7 +3131,7 @@ private fun ExpandableOverview(overview: String?) {
         Text(
             text = overview,
             style = AppTypography.bodyLarge,
-            color = Color.White.copy(alpha = 0.70f),
+            color = TextWhite72,
             maxLines = if (expanded) Int.MAX_VALUE else 3,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { textLayoutResult ->
@@ -2909,19 +3139,24 @@ private fun ExpandableOverview(overview: String?) {
                     canExpand = textLayoutResult.hasVisualOverflow || textLayoutResult.lineCount > 3
                 }
             },
-            modifier = Modifier.animateContentSize(spring(dampingRatio = 0.82f, stiffness = 380f))
+            modifier = Modifier.animateContentSize(
+                animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringAccordionSize
+            )
         )
         if (canExpand) {
-            Spacer(modifier = Modifier.height(Dimens.spacing4))
-            Text(
-                text = if (expanded) "Less" else "More",
-                style = AppTypography.labelLarge,
-                fontWeight = FontWeight.Medium,
-                color = Color.White,
+            Box(
                 modifier = Modifier
-                    .pressable { expanded = !expanded }
-                    .padding(vertical = Dimens.spacing4)
-            )
+                    .heightIn(min = Dimens.minTouchTarget)
+                    .pressable { expanded = !expanded },
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    text = if (expanded) "Less" else "More",
+                    style = AppTypography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = TextPrimary
+                )
+            }
         }
     }
 }
@@ -2945,6 +3180,9 @@ private fun DetailsTabsContent(
     onNavigateToMedia: ((MediaItem) -> Unit)?,
     onAddToPlaylistEpisode: (EpisodeItem) -> Unit = {},
     onAddToPlaylistMedia: ((MediaItem) -> Unit)? = null,
+    isTvConnected: Boolean = false,
+    connectedTvName: String? = null,
+    onPlayOnTvEpisode: ((EpisodeItem) -> Unit)? = null,
     selectedTabIndex: Int,
     onTabSelected: (Int) -> Unit,
     hazeState: HazeState? = null,
@@ -3079,6 +3317,9 @@ private fun DetailsTabsContent(
                                             onDownloadClick = { onDownloadEpisode(episode) },
                                             onToggleWatched = { onToggleWatched(episode) },
                                             onAddToPlaylist = { onAddToPlaylistEpisode(episode) },
+                                            isTvConnected = isTvConnected,
+                                            connectedTvName = connectedTvName,
+                                            onPlayOnTvEpisode = onPlayOnTvEpisode?.let { handler -> { handler(episode) } },
                                             onShowMessage = { tabSnackbarController.show(it) }
                                         )
                                         Box(
@@ -3179,16 +3420,13 @@ private fun EpisodesTabContent(
                 val dropdownHaptic = LocalHapticFeedback.current
                 val dropdownScale by animateFloatAsState(
                     targetValue = if (isDropdownPressed && !reduceMotion) 0.96f else 1f,
-                    animationSpec = if (reduceMotion) snap() else spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    ),
+                    animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
                     label = "dropdownScale"
                 )
 
                 Box(
                     modifier = Modifier
-                        .height(48.dp)
+                        .height(Dimens.minTouchTarget)
                         .graphicsLayer {
                             scaleX = dropdownScale
                             scaleY = dropdownScale
@@ -3211,20 +3449,23 @@ private fun EpisodesTabContent(
                         modifier = Modifier
                             .height(34.dp)
                             .mediaDetailsGlassSurface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = ShapeM,
                                 hazeState = hazeState,
                                 alphaFill = 0.08f
                             )
-                            .padding(horizontal = 12.dp),
+                            .padding(horizontal = Dimens.spacing12),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                         ) {
                             AnimatedContent(
                                 targetState = selectedSeason,
-                                transitionSpec = { fadeIn(tween(120)) togetherWith fadeOut(tween(120)) },
+                                transitionSpec = {
+                                    if (reduceMotion) fadeIn(snap()) togetherWith fadeOut(snap())
+                                    else fadeIn(tween(Motion.DurationFast)) togetherWith fadeOut(tween(Motion.DurationFast))
+                                },
                                 label = "seasonLabelCrossfade"
                             ) { s ->
                                 Text(
@@ -3233,15 +3474,17 @@ private fun EpisodesTabContent(
                                         fontFamily = AppFontFamily,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = Color.White
-                                    )
+                                        color = TextPrimary
+                                    ).tabularNumbers(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
                             Icon(
                                 imageVector = Icons.Outlined.KeyboardArrowDown,
                                 contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.85f),
+                                tint = TextPrimary.copy(alpha = 0.85f),
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -3250,7 +3493,10 @@ private fun EpisodesTabContent(
 
                 AnimatedContent(
                     targetState = episodeCount,
-                    transitionSpec = { fadeIn(tween(120)) togetherWith fadeOut(tween(120)) },
+                    transitionSpec = {
+                        if (reduceMotion) fadeIn(snap()) togetherWith fadeOut(snap())
+                        else fadeIn(tween(Motion.DurationFast)) togetherWith fadeOut(tween(Motion.DurationFast))
+                    },
                     label = "epCountCrossfade"
                 ) { count ->
                     Text(
@@ -3263,9 +3509,10 @@ private fun EpisodesTabContent(
                             fontFamily = AppFontFamily,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Normal,
-                            fontFeatureSettings = "tnum",
-                            color = Color.White.copy(alpha = 0.60f)
-                        )
+                            color = TextWhite54
+                        ).tabularNumbers(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -3276,16 +3523,13 @@ private fun EpisodesTabContent(
                 val batchHaptic = LocalHapticFeedback.current
                 val batchScale by animateFloatAsState(
                     targetValue = if (isBatchPressed && !reduceMotion) 0.96f else 1f,
-                    animationSpec = if (reduceMotion) snap() else spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    ),
+                    animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
                     label = "batchDownloadScale"
                 )
 
                 Box(
                     modifier = Modifier
-                        .height(48.dp)
+                        .height(Dimens.minTouchTarget)
                         .graphicsLayer {
                             scaleX = batchScale
                             scaleY = batchScale
@@ -3308,29 +3552,29 @@ private fun EpisodesTabContent(
                         modifier = Modifier
                             .height(34.dp)
                             .mediaDetailsGlassSurface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = ShapeM,
                                 hazeState = hazeState,
                                 alphaFill = 0.08f
                             )
-                            .padding(horizontal = 10.dp),
+                            .padding(horizontal = Dimens.spacing12),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                         ) {
                             if (batchDownloadState.isRunning) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(13.dp),
                                     strokeWidth = 1.75.dp,
-                                    color = Color.White,
+                                    color = TextPrimary,
                                     trackColor = Color.White.copy(alpha = 0.2f)
                                 )
                             } else {
                                 Icon(
                                     imageVector = Icons.Outlined.Download,
                                     contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.90f),
+                                    tint = TextPrimary.copy(alpha = 0.90f),
                                     modifier = Modifier.size(15.dp)
                                 )
                             }
@@ -3351,8 +3595,8 @@ private fun EpisodesTabContent(
                                     fontFamily = AppFontFamily,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color.White
-                                )
+                                    color = TextPrimary
+                                ).tabularNumbers()
                             )
                         }
                     }
@@ -3362,12 +3606,12 @@ private fun EpisodesTabContent(
 
         // Frosted range pills for seasons with > 20 episodes
         if (chunkCount > 1) {
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing4))
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(vertical = Dimens.spacing4),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
             ) {
                 items(chunkCount) { chunkIdx ->
                     val startEp = chunkIdx * chunkSize + 1
@@ -3377,30 +3621,30 @@ private fun EpisodesTabContent(
 
                     Box(
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = Dimens.minTouchTarget)
                             .mediaDetailsGlassSurface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = ShapeM,
                                 hazeState = hazeState,
                                 alphaFill = if (isSelected) 0.22f else 0.08f
                             )
                             .then(
                                 if (isSelected) {
                                     Modifier.border(
-                                        width = 1.dp,
+                                        width = Dimens.HairlineWidth,
                                         brush = Brush.verticalGradient(
                                             listOf(
                                                 Color.White.copy(alpha = 0.60f),
                                                 Color.White.copy(alpha = 0.20f)
                                             )
                                         ),
-                                        shape = RoundedCornerShape(12.dp)
+                                        shape = ShapeM
                                     )
                                 } else Modifier
                             )
                             .pressable {
                                 onSelectChunk(chunkIdx)
                             }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                            .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing8),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -3409,20 +3653,22 @@ private fun EpisodesTabContent(
                                 fontFamily = AppFontFamily,
                                 fontSize = 12.sp,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.70f)
-                            )
+                                color = if (isSelected) TextPrimary else TextWhite72
+                            ).tabularNumbers(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
         }
 
-        // Hairline under season control row (0.5px, white 14%)
+        // Hairline under season control row (0.5dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(0.5.dp)
-                .background(Color.White.copy(alpha = 0.14f))
+                .height(Dimens.HairlineWidth)
+                .background(NetvioGlassTokens.HairlineDivider)
         )
 
         Spacer(modifier = Modifier.height(4.dp))
@@ -3455,9 +3701,9 @@ internal fun EpisodesPaginationButtons(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    .height(Dimens.minTouchTarget)
                     .mediaDetailsGlassSurface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = ShapeM,
                         hazeState = hazeState,
                         alphaFill = 0.08f
                     )
@@ -3465,17 +3711,17 @@ internal fun EpisodesPaginationButtons(
                         onSelectChunk(safeChunkIndex - 1)
                         onScrolled()
                     }
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = Dimens.spacing12),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = TextPrimary,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
@@ -3484,8 +3730,8 @@ internal fun EpisodesPaginationButtons(
                             fontFamily = AppFontFamily,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color.White
-                        ),
+                            color = TextPrimary
+                        ).tabularNumbers(),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -3499,32 +3745,32 @@ internal fun EpisodesPaginationButtons(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    .height(Dimens.minTouchTarget)
                     .mediaDetailsGlassSurface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = ShapeM,
                         hazeState = hazeState,
                         alphaFill = 0.12f
                     )
                     .border(
-                        width = 0.5.dp,
+                        width = Dimens.HairlineWidth,
                         brush = Brush.verticalGradient(
                             listOf(
                                 Color.White.copy(alpha = 0.45f),
                                 Color.White.copy(alpha = 0.15f)
                             )
                         ),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = ShapeM
                     )
                     .pressable {
                         onSelectChunk(safeChunkIndex + 1)
                         onScrolled()
                     }
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = Dimens.spacing12),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
                     Text(
                         text = "Episodes $nextStart–$nextEnd",
@@ -3532,15 +3778,15 @@ internal fun EpisodesPaginationButtons(
                             fontFamily = AppFontFamily,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White
-                        ),
+                            color = TextPrimary
+                        ).tabularNumbers(),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = TextPrimary,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -3565,6 +3811,9 @@ private fun EpisodeRowItem(
     onDownloadClick: () -> Unit,
     onToggleWatched: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    isTvConnected: Boolean = false,
+    connectedTvName: String? = null,
+    onPlayOnTvEpisode: (() -> Unit)? = null,
     onShowMessage: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -3574,7 +3823,7 @@ private fun EpisodeRowItem(
 
     val rowScale by animateFloatAsState(
         targetValue = if (isRowPressed && !reduceMotion) 0.96f else 1f,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.76f, stiffness = 450f),
+        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
         label = "epRowScale"
     )
 
@@ -3584,8 +3833,8 @@ private fun EpisodeRowItem(
     val enterAnimProgress = remember { Animatable(if (reduceMotion) 1f else 0f) }
     LaunchedEffect(episode.id) {
         if (!reduceMotion && staggerIndex < 8) {
-            delay(staggerIndex * 40L)
-            enterAnimProgress.animateTo(1f, animationSpec = tween(220, easing = FastOutSlowInEasing))
+            delay(staggerIndex * Motion.DurationStaggerStep.toLong())
+            enterAnimProgress.animateTo(1f, animationSpec = tween(Motion.DurationEnter, easing = Motion.EaseOutQuint))
         } else {
             enterAnimProgress.snapTo(1f)
         }
@@ -3597,11 +3846,15 @@ private fun EpisodeRowItem(
     // 80ms delayed fade for expanded description
     val descFadeAlpha by animateFloatAsState(
         targetValue = if (isExpanded) 1f else 0.85f,
-        animationSpec = tween(
-            durationMillis = if (isExpanded) 160 else 140,
-            delayMillis = if (isExpanded && !reduceMotion) 80 else 0,
-            easing = FastOutSlowInEasing
-        ),
+        animationSpec = if (reduceMotion) {
+            snap()
+        } else {
+            tween(
+                durationMillis = if (isExpanded) Motion.DurationFast else Motion.DurationExit,
+                delayMillis = if (isExpanded) 80 else 0,
+                easing = Motion.EaseOutQuint
+            )
+        },
         label = "descFadeAnim"
     )
 
@@ -3617,7 +3870,7 @@ private fun EpisodeRowItem(
 
     val animatedEpProgress by animateFloatAsState(
         targetValue = epDownloadProgress,
-        animationSpec = if (reduceMotion) tween(0) else tween(300),
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationEnter, easing = Motion.EaseOutQuint),
         label = "epProgress"
     )
 
@@ -3658,12 +3911,12 @@ private fun EpisodeRowItem(
     ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val isNarrowRow = maxWidth < 360.dp
-        val thumbWidth = if (isNarrowRow) 90.dp else 104.dp
-        val thumbHeight = if (isNarrowRow) 52.dp else 60.dp
-        val thumbGap = if (isNarrowRow) 10.dp else 12.dp
-        val actionsGap = if (isNarrowRow) 6.dp else 8.dp
-        val downloadTapWidth = if (isNarrowRow) 40.dp else 48.dp
-        val overflowTapWidth = if (isNarrowRow) 36.dp else 48.dp
+        val thumbWidth = if (isNarrowRow) 84.dp else 104.dp
+        val thumbHeight = if (isNarrowRow) 48.dp else 60.dp
+        val thumbGap = if (isNarrowRow) Dimens.spacing8 else Dimens.spacing12
+        val actionsGap = if (isNarrowRow) Dimens.spacing2 else Dimens.spacing4
+        val downloadTapWidth = Dimens.minTouchTarget
+        val overflowTapWidth = Dimens.minTouchTarget
 
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -3674,6 +3927,7 @@ private fun EpisodeRowItem(
                 // Long-press opens the stream picker for this episode; tap still plays.
                 // No conflict with the options dropdown: it is opened by its own
                 // more-options button, not by a long-press gesture.
+                val thumbHazeState = remember { HazeState() }
                 Box(
                     modifier = Modifier
                         .size(width = thumbWidth, height = thumbHeight)
@@ -3692,7 +3946,9 @@ private fun EpisodeRowItem(
                         contentDescription = episode.title,
                         contentScale = ContentScale.Crop,
                         titleForFallback = "E${episode.episodeNumber}",
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .hazeSource(state = thumbHazeState)
                     )
 
                     // 2 dp white progress line runs along bottom edge
@@ -3706,7 +3962,7 @@ private fun EpisodeRowItem(
                         )
                     }
 
-                    // Watched indicator: tiny outline check on a glass chip at thumbnail corner
+                    // Watched indicator: tiny outline check on a frosted/liquid chip at thumbnail corner
                     if (isWatched) {
                         Box(
                             modifier = Modifier
@@ -3715,7 +3971,8 @@ private fun EpisodeRowItem(
                                 .size(18.dp)
                                 .mediaDetailsGlassSurface(
                                     shape = RoundedCornerShape(6.dp),
-                                    hazeState = hazeState,
+                                    hazeState = thumbHazeState,
+                                    isOverArtwork = true,
                                     alphaFill = 0.20f
                                 ),
                             contentAlignment = Alignment.Center
@@ -3742,8 +3999,8 @@ private fun EpisodeRowItem(
                             fontFamily = AppFontFamily,
                             fontSize = if (isNarrowRow) 14.sp else 15.sp,
                             fontWeight = FontWeight.Medium,
-                            color = if (isWatched) Color.White.copy(alpha = 0.70f) else Color.White
-                        ),
+                            color = if (isWatched) TextWhite72 else TextPrimary
+                        ).tabularNumbers(),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -3758,7 +4015,9 @@ private fun EpisodeRowItem(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Normal,
                                 color = Color.White.copy(alpha = if (isWatched) 0.50f else 0.60f)
-                            )
+                            ).tabularNumbers(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -3784,6 +4043,39 @@ private fun EpisodeRowItem(
                 }
 
                 Spacer(modifier = Modifier.width(actionsGap))
+
+                if (isTvConnected && onPlayOnTvEpisode != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 40.dp, height = 48.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Button,
+                                onClickLabel = "Play episode on ${connectedTvName ?: "Netvio TV"}",
+                                onClick = onPlayOnTvEpisode
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .mediaDetailsGlassSurface(
+                                    shape = RoundedCornerShape(11.dp),
+                                    hazeState = hazeState,
+                                    alphaFill = 0.12f
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CastConnected,
+                                contentDescription = "Play on TV",
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
 
                 // Right side: glass download tile (32 by 32 dp, 11 dp radius, outline icon at 16 dp)
                 val handleEpDownloadClick: () -> Unit = {
@@ -3896,9 +4188,13 @@ private fun EpisodeRowItem(
                 }
 
                 // Overflow menu icon as a small outline three-dot button with accessible tap area
+                var overflowBounds by remember { mutableStateOf<Rect?>(null) }
+                val isAmoledOptions = LocalAmoledMode.current
+                val densityOptions = LocalDensity.current
                 Box(
                     modifier = Modifier
                         .size(width = overflowTapWidth, height = 48.dp)
+                        .onGloballyPositioned { overflowBounds = it.boundsInRoot() }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -3915,53 +4211,103 @@ private fun EpisodeRowItem(
                         modifier = Modifier.size(18.dp)
                     )
 
-                    DropdownMenu(
-                        expanded = showOptions,
-                        onDismissRequest = { showOptions = false },
-                        shape = RoundedCornerShape(14.dp),
-                        containerColor = Color(0xFF12131A).copy(alpha = 0.96f),
-                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.16f))
-                    ) {
-                        DropdownMenuItem(
-                            text = {
+                    AnchoredInWindowGlassPopup(
+                        overlayKey = "episode_options_${episode.id}",
+                        visible = showOptions,
+                        triggerBoundsInRoot = overflowBounds,
+                        alignment = Alignment.TopEnd,
+                        verticalOffsetPx = with(densityOptions) { Dimens.spacing40.roundToPx() },
+                        onDismissRequest = { showOptions = false }
+                    ) { inWindowHaze ->
+                        Column(
+                            modifier = Modifier
+                                .width(IntrinsicSize.Max)
+                                .widthIn(min = 196.dp, max = 260.dp)
+                                .euthopiarGlassCard(
+                                    shape = RoundedCornerShape(14.dp),
+                                    hazeState = inWindowHaze,
+                                    isAmoled = isAmoledOptions,
+                                    useSpecularBrush = true
+                                )
+                                .padding(vertical = Dimens.spacing4)
+                        ) {
+                            if (onPlayOnTvEpisode != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                        .pressable(scaleDown = 0.98f, role = Role.Button) {
+                                            showOptions = false
+                                            onPlayOnTvEpisode()
+                                        }
+                                        .padding(horizontal = Dimens.spacing16),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CastConnected,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(Dimens.iconM)
+                                    )
+                                    Text(
+                                        text = "Play on ${connectedTvName ?: "TV"}",
+                                        style = AppTypography.bodyMedium,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                    .pressable(scaleDown = 0.98f, role = Role.Button) {
+                                        showOptions = false
+                                        onToggleWatched()
+                                    }
+                                    .padding(horizontal = Dimens.spacing16),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+                            ) {
+                                Icon(
+                                    imageVector = if (isWatched) Icons.Filled.CheckCircleOutline else Icons.Filled.CheckCircle,
+                                    contentDescription = null,
+                                    tint = if (isWatched) Color.White.copy(alpha = 0.70f) else Color.White,
+                                    modifier = Modifier.size(Dimens.iconM)
+                                )
                                 Text(
                                     text = if (isWatched) "Mark as unwatched" else "Mark as watched",
                                     style = AppTypography.bodyMedium,
                                     color = Color.White
                                 )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = if (isWatched) Icons.Filled.CheckCircleOutline else Icons.Filled.CheckCircle,
-                                    contentDescription = null,
-                                    tint = if (isWatched) Color.White.copy(alpha = 0.70f) else Color.White
-                                )
-                            },
-                            onClick = {
-                                showOptions = false
-                                onToggleWatched()
                             }
-                        )
-                        DropdownMenuItem(
-                            text = {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                    .pressable(scaleDown = 0.98f, role = Role.Button) {
+                                        showOptions = false
+                                        onAddToPlaylist()
+                                    }
+                                    .padding(horizontal = Dimens.spacing16),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.PlaylistAdd,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(Dimens.iconM)
+                                )
                                 Text(
                                     text = "Add to playlist\u2026",
                                     style = AppTypography.bodyMedium,
                                     color = Color.White
                                 )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.PlaylistAdd,
-                                    contentDescription = null,
-                                    tint = Color.White
-                                )
-                            },
-                            onClick = {
-                                showOptions = false
-                                onAddToPlaylist()
                             }
-                        )
+                        }
                     }
                 }
             }
@@ -4003,8 +4349,10 @@ private fun EpisodeRowItem(
                                     fontFamily = AppFontFamily,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color.White
-                                )
+                                    color = TextPrimary
+                                ).tabularNumbers(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -4146,10 +4494,20 @@ private fun MetaRow(label: String, value: String) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = Dimens.spacing4),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing16),
+        verticalAlignment = Alignment.Top
     ) {
         Text(text = label, style = AppTypography.bodyMedium, color = TextTertiary)
-        Text(text = value, style = AppTypography.bodyMedium, color = TextPrimary)
+        Spacer(modifier = Modifier.weight(1f))
+        Text(
+            text = value,
+            style = AppTypography.bodyMedium.tabularNumbers(),
+            color = TextPrimary,
+            textAlign = TextAlign.End,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
     }
 }
 

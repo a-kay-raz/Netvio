@@ -1,11 +1,8 @@
 package com.netvio.ui.profile
 
-import android.os.Build
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,33 +28,35 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.netvio.data.profile.UserProfile
 import com.netvio.data.profile.hashPin
-import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.AppGlassTypography
+import com.netvio.ui.theme.ApplyWindowBlurEffect
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
-import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeDialog
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.netvioGlassCard
 import com.netvio.ui.theme.rememberWindowDimensions
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.launch
 
 /**
- * Profile Unlock PIN Dialog matching Netvio frosted glass design language.
+ * Profile Unlock PIN Dialog using canonical frosted glass & GPU motion tokens.
  */
 @Composable
 fun DetroitProfileUnlockDialog(
@@ -72,18 +70,17 @@ fun DetroitProfileUnlockDialog(
     var isError by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val haptic = LocalHapticFeedback.current
-    val isAmoled = LocalAmoledMode.current
 
     val reduceMotion = LocalReduceMotion.current
     val coroutineScope = rememberCoroutineScope()
-    val dialogAnim = remember { Animatable(0f) }
+    val dialogAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
     var isClosing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (!reduceMotion) {
             dialogAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 550f)
+                animationSpec = NetvioMotionTokens.SpringDialogScale
             )
         } else {
             dialogAnim.snapTo(1f)
@@ -95,7 +92,7 @@ fun DetroitProfileUnlockDialog(
         isClosing = true
         coroutineScope.launch {
             if (!reduceMotion) {
-                dialogAnim.animateTo(0f, tween(180))
+                dialogAnim.animateTo(0f, tween(Motion.DurationExit, easing = Motion.EaseOutQuint))
             }
             action()
         }
@@ -127,8 +124,10 @@ fun DetroitProfileUnlockDialog(
                     errorMessage = "Wrong PIN. Try again."
                     enteredPin = ""
                     try {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    } catch (_: Exception) {}
+                        haptic.performHapticFeedback(HapticFeedbackType.Reject)
+                    } catch (_: Exception) {
+                        try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
+                    }
                 }
             }
         }
@@ -144,13 +143,10 @@ fun DetroitProfileUnlockDialog(
         }
     }
 
-    val cardShape = RoundedCornerShape(NetvioGlassTokens.RadiusDialog)
-    val cardFill = NetvioGlassTokens.cardFill(isAmoled)
-    val fallbackColor = NetvioGlassTokens.fallbackFill(isAmoled)
     val animVal = dialogAnim.value
     val scrimAlpha = if (reduceMotion) NetvioGlassTokens.ScrimAlpha else (NetvioGlassTokens.ScrimAlpha * animVal).coerceIn(0f, NetvioGlassTokens.ScrimAlpha)
-    val cardScale = if (reduceMotion) 1f else 0.94f + 0.06f * animVal
-    val cardTranslationY = if (reduceMotion) 0f else (1f - animVal) * 30f
+    val cardScale = if (reduceMotion) 1f else NetvioMotionTokens.DialogInitialScale + (1f - NetvioMotionTokens.DialogInitialScale) * animVal
+    val cardTranslationY = if (reduceMotion) 0f else (1f - animVal) * 24f
 
     Dialog(
         onDismissRequest = { animateDismiss(onDismissRequest) },
@@ -160,6 +156,7 @@ fun DetroitProfileUnlockDialog(
             usePlatformDefaultWidth = false,
         ),
     ) {
+        ApplyWindowBlurEffect()
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -174,39 +171,26 @@ fun DetroitProfileUnlockDialog(
             val windowDims = rememberWindowDimensions()
             Box(
                 modifier = Modifier
-                    .adaptiveHorizontalSafePadding(baseStart = 16.dp, baseEnd = 16.dp, includeRailClearance = false)
+                    .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing16, baseEnd = Dimens.spacing16, includeRailClearance = false)
                     .widthIn(max = if (windowDims.isCompactHeight) 560.dp else Dimens.maxDialogWidth)
                     .fillMaxWidth()
                     .heightIn(max = windowDims.dialogMaxHeight())
                     .graphicsLayer {
-                        alpha = animVal
+                        alpha = animVal.coerceIn(0f, 1f)
                         scaleX = cardScale
                         scaleY = cardScale
                         translationY = cardTranslationY
                     }
-                    .clip(cardShape)
-                    .then(
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                            Modifier.hazeEffect(state = hazeState) {
-                                blurRadius = NetvioGlassTokens.BlurRadius
-                                tints = listOf(HazeTint(cardFill))
-                                fallbackTint = HazeTint(fallbackColor)
-                            }
-                        } else {
-                            Modifier.background(fallbackColor)
-                        }
-                    )
-                    .border(
-                        width = NetvioGlassTokens.HairlineWidth,
-                        color = NetvioGlassTokens.HairlineBorder,
-                        shape = cardShape
+                    .netvioGlassCard(
+                        shape = ShapeDialog,
+                        hazeState = hazeState
                     )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = {} // block click through
+                        onClick = {}
                     )
-                    .padding(if (windowDims.isCompactHeight) 18.dp else 24.dp),
+                    .padding(if (windowDims.isCompactHeight) Dimens.spacing16 else Dimens.spacing24),
             ) {
                 if (windowDims.isCompactHeight) {
                     Row(
@@ -214,7 +198,7 @@ fun DetroitProfileUnlockDialog(
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(20.dp)
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing20)
                     ) {
                         Column(
                             modifier = Modifier.weight(0.95f),
@@ -222,41 +206,45 @@ fun DetroitProfileUnlockDialog(
                         ) {
                             AvatarWithThinRing(
                                 avatarId = profile.avatarId,
-                                avatarSize = 52.dp,
-                                ringGap = 4.dp,
-                                ringBorderWidth = 0.5.dp,
+                                avatarSize = Dimens.spacing48,
+                                ringGap = Dimens.spacing4,
+                                ringBorderWidth = NetvioGlassTokens.HairlineWidth,
                                 ringColor = Color.White.copy(alpha = 0.20f)
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(Dimens.spacing8))
                             Text(
                                 text = profile.name,
-                                style = NetvioGlassTokens.HeaderTitle,
+                                style = AppGlassTypography.sheetTitle,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Spacer(modifier = Modifier.height(Dimens.spacing4))
                             Text(
-                                text = "Enter 4-digit PIN to access",
-                                style = NetvioGlassTokens.HeaderSubtitle,
+                                text = "Enter 4-digit PIN",
+                                style = AppGlassTypography.sheetSubtitle,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(Dimens.spacing12))
                             PinDots(
                                 pinLength = enteredPin.length,
                                 isError = isError
                             )
                             if (errorMessage != null) {
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(Dimens.spacing8))
                                 Text(
                                     text = errorMessage ?: "",
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontWeight = FontWeight.Normal,
-                                        fontSize = 12.sp,
-                                        color = Color.White,
-                                    )
+                                    style = AppGlassTypography.caption.copy(color = NetvioColors.DestructiveText),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(Dimens.spacing12))
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 if (onSwitchProfileClick != null) {
@@ -269,7 +257,7 @@ fun DetroitProfileUnlockDialog(
                                 }
                                 ProfileGlassPill(
                                     text = "Cancel",
-                                    onClick = onDismissRequest,
+                                    onClick = { animateDismiss(onDismissRequest) },
                                     visualHeight = 36.dp,
                                     fontSize = 12
                                 )
@@ -279,89 +267,93 @@ fun DetroitProfileUnlockDialog(
                         PinKeypad(
                             onDigitClick = ::onDigitPress,
                             onBackspaceClick = ::onBackspacePress,
-                            buttonSize = 50.dp,
+                            buttonSize = Dimens.spacing48,
                             modifier = Modifier.weight(1.05f)
                         )
                     }
                 } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    // Profile Avatar with thin white hairline ring
-                    AvatarWithThinRing(
-                        avatarId = profile.avatarId,
-                        avatarSize = 64.dp,
-                        ringGap = 4.dp,
-                        ringBorderWidth = 0.5.dp,
-                        ringColor = Color.White.copy(alpha = 0.20f)
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Text(
-                        text = profile.name,
-                        style = NetvioGlassTokens.HeaderTitle,
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = "Enter 4-digit PIN to access",
-                        style = NetvioGlassTokens.HeaderSubtitle,
-                    )
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    PinDots(
-                        pinLength = enteredPin.length,
-                        isError = isError
-                    )
-
-                    if (errorMessage != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = errorMessage ?: "",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 12.sp,
-                                color = Color.White,
-                            )
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(24.dp))
-
-                    PinKeypad(
-                        onDigitClick = ::onDigitPress,
-                        onBackspaceClick = ::onBackspacePress
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        if (onSwitchProfileClick != null) {
+                        AvatarWithThinRing(
+                            avatarId = profile.avatarId,
+                            avatarSize = Dimens.spacing64,
+                            ringGap = Dimens.spacing4,
+                            ringBorderWidth = NetvioGlassTokens.HairlineWidth,
+                            ringColor = Color.White.copy(alpha = 0.20f)
+                        )
+
+                        Spacer(modifier = Modifier.height(Dimens.spacing12))
+
+                        Text(
+                            text = profile.name,
+                            style = AppGlassTypography.sheetTitle,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Spacer(modifier = Modifier.height(Dimens.spacing4))
+
+                        Text(
+                            text = "Enter 4-digit PIN to access",
+                            style = AppGlassTypography.sheetSubtitle,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Spacer(modifier = Modifier.height(Dimens.spacing20))
+
+                        PinDots(
+                            pinLength = enteredPin.length,
+                            isError = isError
+                        )
+
+                        if (errorMessage != null) {
+                            Spacer(modifier = Modifier.height(Dimens.spacing8))
+                            Text(
+                                text = errorMessage ?: "",
+                                style = AppGlassTypography.caption.copy(color = NetvioColors.DestructiveText),
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(Dimens.spacing24))
+
+                        PinKeypad(
+                            onDigitClick = ::onDigitPress,
+                            onBackspaceClick = ::onBackspacePress,
+                            buttonSize = Dimens.spacing64
+                        )
+
+                        Spacer(modifier = Modifier.height(Dimens.spacing16))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (onSwitchProfileClick != null) {
+                                ProfileGlassPill(
+                                    text = "Switch Profile",
+                                    onClick = onSwitchProfileClick,
+                                    visualHeight = Dimens.spacing40,
+                                    fontSize = 13
+                                )
+                            }
                             ProfileGlassPill(
-                                text = "Switch Profile",
-                                onClick = onSwitchProfileClick,
-                                visualHeight = 40.dp,
+                                text = "Cancel",
+                                onClick = { animateDismiss(onDismissRequest) },
+                                visualHeight = Dimens.spacing40,
                                 fontSize = 13
                             )
                         }
-                        ProfileGlassPill(
-                            text = "Cancel",
-                            onClick = onDismissRequest,
-                            visualHeight = 40.dp,
-                            fontSize = 13
-                        )
                     }
-                }
                 }
             }
         }

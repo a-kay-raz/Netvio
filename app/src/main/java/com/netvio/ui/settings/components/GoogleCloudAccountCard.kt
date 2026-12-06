@@ -1,20 +1,31 @@
 package com.netvio.ui.settings.components
 
 import android.app.Activity
-import android.widget.Toast
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -25,13 +36,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,12 +54,19 @@ import com.netvio.R
 import com.netvio.data.preferences.PreferencesRepository
 import com.netvio.data.sync.supabase.SupabaseSyncManager
 import com.netvio.data.sync.supabase.SyncStatus
-import com.netvio.ui.components.AppSwitch
 import com.netvio.ui.components.NetvioGlassDialog
-import com.netvio.ui.profile.ProfileGlassTokens
-import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.components.LocalSnackbarController
+import com.netvio.ui.theme.AppGlassTypography
+import com.netvio.ui.theme.AppTypography
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeL
+import com.netvio.ui.theme.tabularNumbers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
@@ -59,6 +77,7 @@ fun GoogleCloudAccountCard(
     val context = LocalContext.current
     val activity = context as? Activity
     val haptic = LocalHapticFeedback.current
+    val snackbarController = LocalSnackbarController.current
     val scope = rememberCoroutineScope()
     val isAmoled = LocalAmoledMode.current
     val reduceMotion = LocalReduceMotion.current
@@ -81,64 +100,70 @@ fun GoogleCloudAccountCard(
     var isExpanded by remember { mutableStateOf(false) }
     var showDisconnectDialog by remember { mutableStateOf(false) }
 
-    // Manual sync rotating icon animation
-    val infiniteTransition = rememberInfiniteTransition(label = "pulseSync")
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.40f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseAlpha"
-    )
+    // Only run pulse transition while actively syncing and motion is enabled (zero idle GPU work)
+    val pulseAlpha = if (syncStatus == SyncStatus.SYNCING && !reduceMotion) {
+        val infiniteTransition = rememberInfiniteTransition(label = "pulseSync")
+        val anim by infiniteTransition.animateFloat(
+            initialValue = 0.40f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900, easing = Motion.EaseOutQuint),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulseAlpha"
+        )
+        anim
+    } else {
+        1f
+    }
 
-    val syncRotation by animateFloatAsState(
-        targetValue = if (syncStatus == SyncStatus.SYNCING) 360f else 0f,
-        animationSpec = if (syncStatus == SyncStatus.SYNCING) {
-            infiniteRepeatable(
-                animation = tween(1000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            )
+    // Smooth Animatable rotation that spins only while SYNCING and settles cleanly
+    val syncRotation = remember { Animatable(0f) }
+    LaunchedEffect(syncStatus, reduceMotion) {
+        if (syncStatus == SyncStatus.SYNCING && !reduceMotion) {
+            while (isActive) {
+                syncRotation.animateTo(
+                    targetValue = syncRotation.value + 360f,
+                    animationSpec = tween(durationMillis = 900, easing = LinearEasing)
+                )
+            }
         } else {
-            spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
-        },
-        label = "syncRotation"
-    )
+            syncRotation.snapTo(0f)
+        }
+    }
 
     val surfaceBg = if (isAmoled) {
-        Color(0xFF070709)
+        NetvioColors.GlassAmoledBase.copy(alpha = 0.92f)
     } else {
-        Color(0xFF13141A).copy(alpha = 0.75f)
+        NetvioColors.SurfaceLow.copy(alpha = 0.80f)
     }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(ShapeL)
             .background(surfaceBg)
             .border(
-                width = 0.5.dp,
-                color = Color.White.copy(alpha = 0.12f),
-                shape = RoundedCornerShape(20.dp)
+                width = Dimens.HairlineWidth,
+                color = NetvioColors.HairlineBorder,
+                shape = ShapeL
             )
-            .padding(18.dp)
+            .padding(Dimens.spacing16)
     ) {
         if (session == null) {
-            // UNLINKED STATE: Connect Google Account Card
+            // Unlinked State: Connect Google Account Card
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Left Tile: 46x46dp frosted glass tile with Google 'G' icon
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(Dimens.spacing48)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
+                        .background(NetvioColors.SurfaceSubtle)
                         .border(
-                            width = 0.5.dp,
-                            color = Color.White.copy(alpha = 0.14f),
+                            width = Dimens.HairlineWidth,
+                            color = NetvioColors.HairlineBorder,
                             shape = RoundedCornerShape(14.dp)
                         ),
                     contentAlignment = Alignment.Center
@@ -146,118 +171,97 @@ fun GoogleCloudAccountCard(
                     Image(
                         painter = painterResource(id = R.drawable.ic_google_logo),
                         contentDescription = "Google",
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(Dimens.iconL)
                     )
                 }
 
-                Spacer(modifier = Modifier.width(14.dp))
+                Spacer(modifier = Modifier.width(Dimens.spacing12))
 
-                // Middle: Title and description
                 Column(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         text = "Google Cloud Sync",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
+                        style = AppTypography.titleSmall.copy(
                             fontWeight = FontWeight.Medium,
-                            fontSize = 16.sp,
-                            lineHeight = 20.sp,
-                            color = Color.White
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = "Sync continue watching, watchlist, playlists & settings across all devices",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = ProfileGlassTokens.TextMuted50
+                            color = NetvioColors.TextWhite96
                         ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(Dimens.spacing4))
+                    Text(
+                        text = "Sync continue watching, watchlist, playlists & settings",
+                        style = AppGlassTypography.caption,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                Spacer(modifier = Modifier.width(12.dp))
-
-                // Right: Solid White Pill Button (tactile press scale 0.96f)
-                val btnInteraction = remember { MutableInteractionSource() }
-                val btnPressed by btnInteraction.collectIsPressedAsState()
-                val btnScale by animateFloatAsState(
-                    targetValue = if (btnPressed) 0.96f else 1f,
-                    animationSpec = spring(dampingRatio = 0.8f, stiffness = 600f),
-                    label = "btnScale"
-                )
+                Spacer(modifier = Modifier.width(Dimens.spacing12))
 
                 Box(
                     modifier = Modifier
-                        .height(38.dp)
-                        .graphicsLayer {
-                            scaleX = btnScale
-                            scaleY = btnScale
-                        }
-                        .clip(CircleShape)
-                        .background(if (isConnecting) Color.White.copy(alpha = 0.70f) else Color.White)
-                        .clickable(
-                            interactionSource = btnInteraction,
-                            indication = null,
+                        .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                        .settingsPressable(
                             enabled = !isConnecting,
-                            role = Role.Button
-                        ) {
-                            if (activity == null) return@clickable
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            isConnecting = true
-                            scope.launch {
-                                val res = syncManager.signInWithGoogle(activity)
-                                isConnecting = false
-                                if (res.isFailure) {
-                                    val err = res.exceptionOrNull()?.message ?: "Sign in failed"
-                                    Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                            scaleDown = NetvioMotionTokens.PressScaleLarge,
+                            onClick = {
+                                if (activity == null) return@settingsPressable
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                isConnecting = true
+                                scope.launch {
+                                    val res = syncManager.signInWithGoogle(activity)
+                                    isConnecting = false
+                                    if (res.isFailure) {
+                                        val err = res.exceptionOrNull()?.message ?: "Sign in failed"
+                                        snackbarController.show(err)
+                                    }
                                 }
                             }
-                        }
-                        .padding(horizontal = 16.dp),
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (isConnecting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            color = Color(0xFF0B0B0F),
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Text(
-                            text = "Connect",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                color = Color(0xFF0B0B0F)
+                    Box(
+                        modifier = Modifier
+                            .height(Dimens.chipHeight)
+                            .clip(CircleShape)
+                            .background(if (isConnecting) Color.White.copy(alpha = 0.70f) else Color.White)
+                            .padding(horizontal = Dimens.spacing16),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isConnecting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(Dimens.iconS),
+                                color = NetvioColors.TextDark,
+                                strokeWidth = 2.dp
                             )
-                        )
+                        } else {
+                            Text(
+                                text = "Connect",
+                                style = AppGlassTypography.primaryButton.copy(fontSize = 13.sp),
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
         } else {
-            // LINKED STATE: Connected Google Account Card + Granular Sync Controls
+            // Linked State: Connected Google Account Card + Granular Sync Controls
             val currentSession = session!!
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Avatar with subtle glow ring
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
+                            .size(Dimens.spacing48)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.10f))
+                            .background(NetvioColors.SurfaceElevated)
                             .border(
-                                width = 0.5.dp,
-                                color = Color.White.copy(alpha = 0.20f),
+                                width = Dimens.HairlineWidth,
+                                color = NetvioColors.HairlineBorder,
                                 shape = CircleShape
                             ),
                         contentAlignment = Alignment.Center
@@ -266,7 +270,7 @@ fun GoogleCloudAccountCard(
                             AsyncImage(
                                 model = ImageRequest.Builder(context)
                                     .data(currentSession.avatarUrl)
-                                    .crossfade(true)
+                                    .crossfade(!reduceMotion)
                                     .build(),
                                 contentDescription = currentSession.displayName ?: "User Avatar",
                                 modifier = Modifier
@@ -278,81 +282,63 @@ fun GoogleCloudAccountCard(
                                 .take(1).uppercase()
                             Text(
                                 text = initials,
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 18.sp,
-                                    color = Color.White
-                                )
+                                style = AppTypography.titleMedium.copy(color = Color.White)
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(14.dp))
+                    Spacer(modifier = Modifier.width(Dimens.spacing12))
 
-                    // Account info & live sync status
                     Column(
                         modifier = Modifier.weight(1f)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                         ) {
                             Text(
                                 text = currentSession.displayName ?: currentSession.email?.substringBefore("@") ?: "Google Account",
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
+                                style = AppTypography.titleSmall.copy(
                                     fontWeight = FontWeight.Medium,
-                                    fontSize = 16.sp,
-                                    lineHeight = 20.sp,
-                                    color = Color.White
+                                    color = NetvioColors.TextWhite96
                                 ),
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
 
-                            // Google small badge icon
                             Image(
                                 painter = painterResource(id = R.drawable.ic_google_logo),
                                 contentDescription = null,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(Dimens.iconS)
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing2))
 
                         Text(
                             text = currentSession.email ?: "Cloud sync active",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
-                                color = ProfileGlassTokens.TextMuted50
-                            ),
+                            style = AppGlassTypography.caption,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        Spacer(modifier = Modifier.height(5.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing4))
 
-                        // Pulse indicator + Live sync status
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                         ) {
                             val pulseColor = when (syncStatus) {
-                                SyncStatus.SYNCING -> Color(0xFFFFB300) // Amber
-                                SyncStatus.ERROR -> Color(0xFFFF5252)   // Red
-                                else -> Color(0xFF00E676)              // Emerald Green
+                                SyncStatus.SYNCING -> NetvioColors.Warning
+                                SyncStatus.ERROR -> NetvioColors.Error
+                                else -> NetvioColors.Success
                             }
 
                             Box(
                                 modifier = Modifier
                                     .size(6.dp)
-                                    .graphicsLayer {
-                                        alpha = if (syncStatus == SyncStatus.SYNCING) pulseAlpha else 1f
-                                    }
+                                    .graphicsLayer { alpha = pulseAlpha }
                                     .clip(CircleShape)
                                     .background(pulseColor)
                             )
@@ -363,28 +349,23 @@ fun GoogleCloudAccountCard(
                                 else -> formatRelativeTime(lastSyncTs)
                             }
 
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)) {
                                 Text(
                                     text = statusText,
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontWeight = FontWeight.Normal,
-                                        fontSize = 11.sp,
-                                        lineHeight = 14.sp,
-                                        color = if (syncStatus == SyncStatus.ERROR) Color(0xFFFF8A80) else Color.White.copy(alpha = 0.65f)
-                                    )
+                                    style = AppTypography.labelSmall.tabularNumbers().copy(
+                                        color = if (syncStatus == SyncStatus.ERROR) NetvioColors.DestructiveText else NetvioColors.TextWhite72
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 if (syncStatus == SyncStatus.ERROR && !syncErrorMessage.isNullOrBlank()) {
                                     Text(
                                         text = syncErrorMessage.orEmpty(),
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
-                                        style = TextStyle(
-                                            fontFamily = AppFontFamily,
-                                            fontWeight = FontWeight.Normal,
+                                        style = AppTypography.labelSmall.copy(
                                             fontSize = 10.sp,
-                                            lineHeight = 13.sp,
-                                            color = Color(0xFFFF8A80).copy(alpha = 0.85f)
+                                            color = NetvioColors.DestructiveText.copy(alpha = 0.85f)
                                         )
                                     )
                                 }
@@ -392,149 +373,133 @@ fun GoogleCloudAccountCard(
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(Dimens.spacing8))
 
-                    // Actions: Manual Sync Button & Manage Accordion Pill
+                    // Actions: Manual Sync Button & Manage Accordion Pill (48dp touch wrappers)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                     ) {
-                        // Manual Sync Icon Pill
-                        val syncBtnInteraction = remember { MutableInteractionSource() }
-                        val syncBtnPressed by syncBtnInteraction.collectIsPressedAsState()
-                        val syncBtnScale by animateFloatAsState(
-                            targetValue = if (syncBtnPressed) 0.92f else 1f,
-                            animationSpec = spring(dampingRatio = 0.8f, stiffness = 600f),
-                            label = "syncBtnScale"
-                        )
-
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .graphicsLayer {
-                                    scaleX = syncBtnScale
-                                    scaleY = syncBtnScale
-                                }
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .border(
-                                    width = 0.5.dp,
-                                    color = Color.White.copy(alpha = 0.14f),
-                                    shape = CircleShape
-                                )
-                                .clickable(
-                                    interactionSource = syncBtnInteraction,
-                                    indication = null,
-                                    enabled = syncStatus != SyncStatus.SYNCING
-                                ) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    scope.launch {
-                                        syncManager.syncAll(forceFull = true)
+                                .size(Dimens.minTouchTarget)
+                                .settingsPressable(
+                                    enabled = syncStatus != SyncStatus.SYNCING,
+                                    scaleDown = NetvioMotionTokens.PressScaleCompact,
+                                    onClickLabel = "Sync now",
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        scope.launch {
+                                            syncManager.syncAll(forceFull = true)
+                                        }
                                     }
-                                },
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Sync,
-                                contentDescription = "Sync now",
-                                tint = Color.White.copy(alpha = 0.85f),
+                            Box(
                                 modifier = Modifier
-                                    .size(18.dp)
-                                    .graphicsLayer {
-                                        rotationZ = syncRotation
-                                    }
-                            )
+                                    .size(Dimens.chipHeight)
+                                    .clip(CircleShape)
+                                    .background(NetvioColors.SurfaceSubtle)
+                                    .border(
+                                        width = Dimens.HairlineWidth,
+                                        color = NetvioColors.HairlineBorder,
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Sync,
+                                    contentDescription = "Sync now",
+                                    tint = NetvioColors.TextWhite88,
+                                    modifier = Modifier
+                                        .size(Dimens.iconM)
+                                        .graphicsLayer { rotationZ = syncRotation.value }
+                                )
+                            }
                         }
 
-                        // Manage Accordion Pill
-                        val manageInteraction = remember { MutableInteractionSource() }
-                        val managePressed by manageInteraction.collectIsPressedAsState()
-                        val manageScale by animateFloatAsState(
-                            targetValue = if (managePressed) 0.94f else 1f,
-                            animationSpec = spring(dampingRatio = 0.8f, stiffness = 600f),
-                            label = "manageScale"
-                        )
-
                         Box(
                             modifier = Modifier
-                                .height(36.dp)
-                                .graphicsLayer {
-                                    scaleX = manageScale
-                                    scaleY = manageScale
-                                }
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(if (isExpanded) Color.White.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.06f))
-                                .border(
-                                    width = 0.5.dp,
-                                    color = if (isExpanded) Color.White.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.12f),
-                                    shape = RoundedCornerShape(18.dp)
-                                )
-                                .clickable(
-                                    interactionSource = manageInteraction,
-                                    indication = null
-                                ) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    isExpanded = !isExpanded
-                                }
-                                .padding(horizontal = 12.dp),
+                                .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                .settingsPressable(
+                                    scaleDown = NetvioMotionTokens.PressScaleCompact,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        isExpanded = !isExpanded
+                                    }
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = if (isExpanded) "Close" else "Manage",
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 12.sp,
-                                        color = Color.White.copy(alpha = 0.90f)
+                            Box(
+                                modifier = Modifier
+                                    .height(Dimens.chipHeight)
+                                    .clip(CircleShape)
+                                    .background(if (isExpanded) NetvioColors.SurfaceSelected else NetvioColors.SurfaceSubtle)
+                                    .border(
+                                        width = Dimens.HairlineWidth,
+                                        color = if (isExpanded) NetvioColors.HairlineBorderActive else NetvioColors.HairlineBorder,
+                                        shape = CircleShape
                                     )
-                                )
-                                Icon(
-                                    imageVector = if (isExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.75f),
-                                    modifier = Modifier.size(16.dp)
-                                )
+                                    .padding(horizontal = Dimens.spacing12),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
+                                ) {
+                                    Text(
+                                        text = if (isExpanded) "Close" else "Manage",
+                                        style = AppTypography.labelMedium.copy(color = NetvioColors.TextWhite96),
+                                        maxLines = 1
+                                    )
+                                    Icon(
+                                        imageVector = if (isExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = NetvioColors.TextWhite72,
+                                        modifier = Modifier.size(Dimens.iconS)
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                // EXPANDABLE GRANULAR SYNC PREFERENCES
+                // Expandable Granular Sync Preferences (hairline-divided, zero nested cards)
                 AnimatedVisibility(
                     visible = isExpanded,
-                    enter = expandVertically(animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                    exit = shrinkVertically(animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)) + fadeOut()
+                    enter = if (reduceMotion) {
+                        fadeIn(snap())
+                    } else {
+                        expandVertically(spring(dampingRatio = 0.84f, stiffness = 400f)) +
+                            fadeIn(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint))
+                    },
+                    exit = if (reduceMotion) {
+                        fadeOut(snap())
+                    } else {
+                        shrinkVertically(spring(dampingRatio = 0.90f, stiffness = 460f)) +
+                            fadeOut(tween(Motion.DurationExit, easing = Motion.EaseOutQuint))
+                    }
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 18.dp)
+                            .padding(top = Dimens.spacing16)
                     ) {
                         HorizontalDivider(
-                            color = Color.White.copy(alpha = 0.08f),
-                            thickness = 0.5.dp
+                            color = NetvioColors.HairlineDividerSubtle,
+                            thickness = Dimens.HairlineWidth
                         )
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing12))
 
                         Text(
-                            text = "SYNC CATEGORIES",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.sp,
-                                color = ProfileGlassTokens.TextMuted50
-                            )
+                            text = "Sync categories",
+                            style = AppGlassTypography.sectionLabel
                         )
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing8))
 
-                        // 1. Playback & Continue Watching Toggle
                         SyncPreferenceRow(
                             title = "Playback & Progress",
                             subtitle = "Sync continue watching position and watch history",
@@ -546,10 +511,8 @@ fun GoogleCloudAccountCard(
                                 }
                             }
                         )
+                        HorizontalDivider(color = NetvioColors.HairlineDividerSubtle, thickness = Dimens.HairlineWidth)
 
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // 2. Watchlist & Bookmarks Toggle
                         SyncPreferenceRow(
                             title = "Watchlist & Bookmarks",
                             subtitle = "Sync saved titles and custom status across devices",
@@ -561,10 +524,8 @@ fun GoogleCloudAccountCard(
                                 }
                             }
                         )
+                        HorizontalDivider(color = NetvioColors.HairlineDividerSubtle, thickness = Dimens.HairlineWidth)
 
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // 3. Custom Playlists Toggle
                         SyncPreferenceRow(
                             title = "Playlists & Collections",
                             subtitle = "Sync user-created custom playlists and collections",
@@ -576,10 +537,8 @@ fun GoogleCloudAccountCard(
                                 }
                             }
                         )
+                        HorizontalDivider(color = NetvioColors.HairlineDividerSubtle, thickness = Dimens.HairlineWidth)
 
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // 4. App Preferences Toggle
                         SyncPreferenceRow(
                             title = "Settings & Preferences",
                             subtitle = "Sync subtitle styling, player gestures & theme settings",
@@ -591,10 +550,8 @@ fun GoogleCloudAccountCard(
                                 }
                             }
                         )
+                        HorizontalDivider(color = NetvioColors.HairlineDividerSubtle, thickness = Dimens.HairlineWidth)
 
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // 5. Plugins & Stremio Add-ons Toggle
                         SyncPreferenceRow(
                             title = "Plugins & Add-ons",
                             subtitle = "Sync installed provider scrapers, repos & Stremio add-ons",
@@ -607,56 +564,41 @@ fun GoogleCloudAccountCard(
                             }
                         )
 
-                        Spacer(modifier = Modifier.height(14.dp))
-
                         HorizontalDivider(
-                            color = Color.White.copy(alpha = 0.08f),
-                            thickness = 0.5.dp
+                            color = NetvioColors.HairlineDividerSubtle,
+                            thickness = Dimens.HairlineWidth
                         )
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(Dimens.spacing8))
 
-                        // Disconnect Button Row
-                        val disconnectInteraction = remember { MutableInteractionSource() }
-                        val disconnectPressed by disconnectInteraction.collectIsPressedAsState()
-                        val disconnectScale by animateFloatAsState(
-                            targetValue = if (disconnectPressed) 0.97f else 1f,
-                            animationSpec = spring(dampingRatio = 0.8f, stiffness = 600f),
-                            label = "disconnectScale"
-                        )
-
+                        // Disconnect Button Row (>= 48dp touch target)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .graphicsLayer {
-                                    scaleX = disconnectScale
-                                    scaleY = disconnectScale
-                                }
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable(
-                                    interactionSource = disconnectInteraction,
-                                    indication = null
-                                ) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    showDisconnectDialog = true
-                                }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                                .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                .settingsPressable(
+                                    scaleDown = NetvioMotionTokens.PressScaleCard,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        showDisconnectDialog = true
+                                    }
+                                )
+                                .padding(horizontal = Dimens.spacing4),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.CloudOff,
                                 contentDescription = null,
-                                tint = Color(0xFFFF5252),
-                                modifier = Modifier.size(18.dp)
+                                tint = NetvioColors.DestructiveText,
+                                modifier = Modifier.size(Dimens.iconM)
                             )
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Spacer(modifier = Modifier.width(Dimens.spacing12))
                             Text(
                                 text = "Disconnect Google Account",
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.Medium,
+                                style = AppTypography.labelLarge.copy(
                                     fontSize = 13.sp,
-                                    color = Color(0xFFFF5252)
+                                    fontWeight = FontWeight.Medium,
+                                    color = NetvioColors.DestructiveText
                                 )
                             )
                         }
@@ -666,7 +608,6 @@ fun GoogleCloudAccountCard(
         }
     }
 
-    // Confirmation Dialog for Disconnecting / Managing Account
     if (showDisconnectDialog) {
         val email = session?.email ?: "this Google account"
         NetvioGlassDialog(
@@ -679,7 +620,7 @@ fun GoogleCloudAccountCard(
                 showDisconnectDialog = false
                 scope.launch {
                     syncManager.signOut()
-                    Toast.makeText(context, "Google account disconnected", Toast.LENGTH_SHORT).show()
+                    snackbarController.show("Google account disconnected")
                 }
             },
             onDismiss = {
@@ -699,45 +640,40 @@ private fun SyncPreferenceRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.03f))
-            .border(
-                width = 0.5.dp,
-                color = Color.White.copy(alpha = 0.06f),
-                shape = RoundedCornerShape(12.dp)
+            .defaultMinSize(minHeight = Dimens.minTouchTarget)
+            .semantics(mergeDescendants = true) { role = Role.Switch }
+            .settingsPressable(
+                scaleDown = NetvioMotionTokens.PressScaleCard,
+                role = Role.Switch,
+                onClick = { onCheckedChange(!checked) }
             )
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(vertical = Dimens.spacing12),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
+                style = AppTypography.bodyMedium.copy(
                     fontWeight = FontWeight.Medium,
-                    fontSize = 14.sp,
-                    color = Color.White
-                )
+                    color = NetvioColors.TextWhite96
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing2))
             Text(
                 text = subtitle,
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                    color = ProfileGlassTokens.TextMuted50
-                )
+                style = AppGlassTypography.caption,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(Dimens.spacing12))
 
-        AppSwitch(
+        CustomGlassToggle(
             checked = checked,
-            onCheckedChange = onCheckedChange,
-            useWhiteStyle = true
+            onCheckedChange = onCheckedChange
         )
     }
 }

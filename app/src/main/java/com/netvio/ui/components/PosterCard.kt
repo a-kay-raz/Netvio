@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.netvio.ui.library.sanitizeTitle
 import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.SurfaceLow
 import com.netvio.ui.theme.pressable
 
@@ -83,7 +84,7 @@ fun PosterCard(
                 .aspectRatio(Dimens.posterAspectRatio)
                 .clip(cardShape)
                 .background(SurfaceLow)
-                .border(0.5.dp, Color.White.copy(alpha = 0.08f), cardShape)
+                .border(Dimens.HairlineWidth, NetvioColors.HairlineDividerSubtle, cardShape)
         ) {
             AppAsyncImage(
                 model = posterUrl,
@@ -98,7 +99,7 @@ fun PosterCard(
                 releaseDate = releaseDate,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(9.dp)
+                    .padding(Dimens.spacing8)
             )
 
             // Optional bottom progress bar for continue-watching items

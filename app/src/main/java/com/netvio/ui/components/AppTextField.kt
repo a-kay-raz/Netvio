@@ -6,9 +6,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -19,10 +16,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
+import com.netvio.ui.icons.LucideIcons
 import com.netvio.ui.theme.*
 
 /**
@@ -52,7 +48,7 @@ fun AppTextField(
     val borderColor = when {
         isError -> Error
         isFocused -> TextSecondary
-        else -> Outline
+        else -> NetvioColors.HairlineBorder
     }
 
     Column(modifier = modifier) {
@@ -62,8 +58,8 @@ fun AppTextField(
                 .height(Dimens.buttonHeight)
                 .clip(ShapeM)
                 .background(SurfaceMid)
-                .border(HairlineWidth, borderColor, ShapeM)
-                .tvFocusable(shape = ShapeM)
+                .border(Dimens.HairlineWidth, borderColor, ShapeM)
+                .tvFocusable(shape = ShapeM, focusedScale = 1.0f)
                 .padding(horizontal = Dimens.spacing12),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -73,8 +69,8 @@ fun AppTextField(
                     contentDescription = null, // decorative - input field purpose conveyed by placeholder/label
                     tint = TextSecondary,
                     modifier = Modifier
-                        .size(Dimens.iconM)
                         .padding(end = Dimens.spacing8)
+                        .size(Dimens.iconM)
                 )
             }
 
@@ -88,7 +84,9 @@ fun AppTextField(
                     Text(
                         text = placeholder,
                         style = AppTypography.bodyMedium,
-                        color = TextTertiary
+                        color = TextTertiary,
+                        maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -110,7 +108,7 @@ fun AppTextField(
 
             if (showClearButton && value.isNotEmpty()) {
                 AppIconButton(
-                    imageVector = Icons.Filled.Clear,
+                    imageVector = LucideIcons.Close,
                     contentDescription = "Clear text",
                     onClick = { onValueChange("") },
                     modifier = Modifier.size(Dimens.buttonHeight),
@@ -121,7 +119,7 @@ fun AppTextField(
 
             if (showPasteButton) {
                 AppIconButton(
-                    imageVector = Icons.Filled.ContentPaste,
+                    imageVector = LucideIcons.Clipboard,
                     contentDescription = "Paste from clipboard",
                     onClick = {
                         val clipText = clipboardManager.getText()?.text

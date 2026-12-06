@@ -26,33 +26,37 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.outlined.Close
+import com.netvio.ui.components.AnchoredInWindowGlassPopup
 import com.netvio.ui.components.AppAsyncImage
 import com.netvio.core.model.EpisodeItem
 import com.netvio.data.local.PlaybackHistoryEntity
-import com.netvio.ui.components.Dot
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.HairlineWidth
+import com.netvio.ui.theme.ShapeS
+import com.netvio.ui.theme.originPopoverReveal
 import com.netvio.ui.components.tvFocusable
 
 /**
- * Top HUD Trigger Pill for Series Playback ("S1 · E3 ▾")
- * Styled with Video-Overlay Glass and standardized 98% press scale.
+ * Top HUD Trigger Pill for Series Playback ("S1 E3").
+ * Compact 36dp visual capsule wrapped in a 48dp accessible hit target.
  */
 @Composable
 fun EpisodeSelectorPill(
@@ -74,42 +78,50 @@ fun EpisodeSelectorPill(
 
     Box(
         modifier = modifier
-            .height(36.dp)
-            .videoOverlayGlass(PlayerTokens.RadiusPill)
+            .heightIn(min = Dimens.minTouchTarget)
             .tvFocusable(shape = PlayerTokens.RadiusPill)
             .playerPressable(
                 role = Role.Button,
                 onClickLabel = if (isOpen) "Close Episode Selector" else "Open Episode Selector",
                 onClick = onClick
-            )
-            .padding(horizontal = 12.dp),
+            ),
         contentAlignment = Alignment.Center
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+        Box(
+            modifier = Modifier
+                .height(Dimens.chipHeight)
+                .videoOverlayGlass(PlayerTokens.RadiusPill)
+                .padding(horizontal = Dimens.spacing12),
+            contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = "S$s · E$e",
-                color = Color.White,
-                style = PlayerTokens.PillText
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Icon(
-                imageVector = Icons.Outlined.KeyboardArrowDown,
-                contentDescription = if (isOpen) "Close Episode Selector" else "Open Episode Selector",
-                tint = Color.White,
-                modifier = Modifier
-                    .size(16.dp)
-                    .rotate(chevronRotation)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = "S$s E$e",
+                    color = Color.White,
+                    style = PlayerTokens.PillText,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Spacer(modifier = Modifier.width(Dimens.spacing4))
+                Icon(
+                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = if (isOpen) "Close Episode Selector" else "Open Episode Selector",
+                    tint = Color.White,
+                    modifier = Modifier
+                        .size(Dimens.iconS)
+                        .graphicsLayer { rotationZ = chevronRotation }
+                )
+            }
         }
     }
 }
 
 /**
- * Top HUD Playback Speed Pill ("1x")
- * Styled with Video-Overlay Glass, 4dp solid white dot for active state, and no red accent.
+ * Top HUD Playback Speed Pill ("1x").
+ * Compact 36dp visual capsule wrapped in a 48dp accessible hit target.
  */
 @Composable
 fun TopBarSpeedPill(
@@ -122,35 +134,43 @@ fun TopBarSpeedPill(
 
     Box(
         modifier = modifier
-            .height(36.dp)
-            .videoOverlayGlass(PlayerTokens.RadiusPill)
+            .heightIn(min = Dimens.minTouchTarget)
             .tvFocusable(shape = PlayerTokens.RadiusPill)
             .playerPressable(
                 role = Role.Button,
                 onClickLabel = "Playback Speed: $speedLabel",
                 onClick = onClick
-            )
-            .padding(horizontal = 12.dp),
+            ),
         contentAlignment = Alignment.Center
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+        Box(
+            modifier = Modifier
+                .height(Dimens.chipHeight)
+                .videoOverlayGlass(PlayerTokens.RadiusPill)
+                .padding(horizontal = Dimens.spacing12),
+            contentAlignment = Alignment.Center
         ) {
-            if (isCustomSpeed) {
-                Box(
-                    modifier = Modifier
-                        .size(PlayerTokens.SizeActiveDot)
-                        .clip(PlayerTokens.RadiusCircle)
-                        .background(Color.White)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                if (isCustomSpeed) {
+                    Box(
+                        modifier = Modifier
+                            .size(PlayerTokens.SizeActiveDot)
+                            .clip(PlayerTokens.RadiusCircle)
+                            .background(Color.White)
+                    )
+                    Spacer(modifier = Modifier.width(Dimens.spacing8))
+                }
+                Text(
+                    text = speedLabel,
+                    color = Color.White,
+                    style = PlayerTokens.PillText,
+                    maxLines = 1,
+                    softWrap = false
                 )
-                Spacer(modifier = Modifier.width(6.dp))
             }
-            Text(
-                text = speedLabel,
-                color = Color.White,
-                style = PlayerTokens.PillText
-            )
         }
     }
 }
@@ -179,6 +199,7 @@ fun EpisodeSelectorPanel(
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val haptic = LocalHapticFeedback.current
+    val reduceMotion = LocalReduceMotion.current
 
     BackHandler(enabled = isOpen) {
         onDismiss()
@@ -189,7 +210,7 @@ fun EpisodeSelectorPanel(
             .fillMaxSize()
             .zIndex(15f)
     ) {
-        // Video dimming scrim (30% black per PlayerTokens.SidePanelScrim)
+        // Video dimming scrim (30% black)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -203,21 +224,33 @@ fun EpisodeSelectorPanel(
 
         AnimatedVisibility(
             visible = isOpen,
-            enter = fadeIn(animationSpec = tween(PlayerTokens.SidePanelEnterMs, easing = PlayerTokens.EaseOut)) +
+            enter = if (reduceMotion) {
+                fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
+            } else {
+                fadeIn(animationSpec = tween(PlayerTokens.SidePanelEnterMs, easing = PlayerTokens.EaseOut)) +
                     scaleIn(
-                        initialScale = 0.98f,
+                        initialScale = 0.96f,
                         animationSpec = tween(PlayerTokens.SidePanelEnterMs, easing = PlayerTokens.EaseOut)
-                    ),
-            exit = fadeOut(animationSpec = tween(PlayerTokens.SidePanelExitMs, easing = PlayerTokens.EaseIn)) +
+                    )
+            },
+            exit = if (reduceMotion) {
+                fadeOut(tween(PlayerTokens.ReduceMotionFadeOutMs))
+            } else {
+                fadeOut(animationSpec = tween(PlayerTokens.SidePanelExitMs, easing = PlayerTokens.EaseIn)) +
                     scaleOut(
-                        targetScale = 0.98f,
+                        targetScale = 0.96f,
                         animationSpec = tween(PlayerTokens.SidePanelExitMs, easing = PlayerTokens.EaseIn)
-                    ),
+                    )
+            },
             modifier = Modifier
-                .align(Alignment.TopEnd)
+                .align(if (isLandscape) Alignment.TopEnd else Alignment.TopCenter)
                 .statusBarsPadding()
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                .padding(top = 58.dp, end = 24.dp)
+                .padding(
+                    top = Dimens.spacing64,
+                    start = if (isLandscape) 0.dp else Dimens.spacing16,
+                    end = if (isLandscape) Dimens.spacing24 else Dimens.spacing16
+                )
         ) {
             val maxHeight = (configuration.screenHeightDp * 0.65f).dp
 
@@ -227,9 +260,7 @@ fun EpisodeSelectorPanel(
                         if (isLandscape) {
                             Modifier.width(400.dp)
                         } else {
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
+                            Modifier.fillMaxWidth()
                         }
                     )
                     .heightIn(max = maxHeight)
@@ -239,16 +270,16 @@ fun EpisodeSelectorPanel(
                             onInteraction()
                         }
                     }
-                    .padding(16.dp)
+                    .padding(Dimens.spacing16)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    // Top: Season Selector Bar with Search-Style Glass Dropdown
+                    // Top: Season Selector Bar with Glass Dropdown
                     val seasonsList = if (availableSeasons.isNotEmpty()) availableSeasons else listOf(1)
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 12.dp),
+                            .padding(bottom = Dimens.spacing12),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -256,7 +287,12 @@ fun EpisodeSelectorPanel(
                             Text(
                                 text = "Season ${seasonsList.firstOrNull() ?: 1}",
                                 color = Color.White,
-                                style = PlayerTokens.SheetHeadline.copy(fontSize = 18.sp, lineHeight = 22.sp)
+                                style = PlayerTokens.SheetHeadline.copy(fontSize = 18.sp, lineHeight = 22.sp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = Dimens.spacing8)
                             )
                         } else {
                             SeasonGlassDropdown(
@@ -268,11 +304,10 @@ fun EpisodeSelectorPanel(
                             )
                         }
 
-                        // Close button on top-right of panel
+                        // Close button on top-right of panel (48dp touch target)
                         Box(
                             modifier = Modifier
                                 .size(PlayerTokens.TouchTargetMin)
-                                .videoOverlayGlass(shape = PlayerTokens.RadiusCircle)
                                 .tvFocusable(shape = PlayerTokens.RadiusCircle)
                                 .playerPressable(
                                     role = Role.Button,
@@ -281,22 +316,33 @@ fun EpisodeSelectorPanel(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "Close",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(Dimens.chipHeight)
+                                    .videoOverlayGlass(shape = PlayerTokens.RadiusCircle),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Close",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(Dimens.iconM)
+                                )
+                            }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing4))
 
                     // Episodes Content with cross-fade animation
                     AnimatedContent(
                         targetState = selectedSeasonInPanel,
                         transitionSpec = {
-                            fadeIn(tween(150)) togetherWith fadeOut(tween(150))
+                            if (reduceMotion) {
+                                fadeIn(snap()) togetherWith fadeOut(snap())
+                            } else {
+                                fadeIn(tween(150)) togetherWith fadeOut(tween(150))
+                            }
                         },
                         label = "episodesListCrossfade",
                         modifier = Modifier.weight(1f, fill = false)
@@ -316,7 +362,7 @@ fun EpisodeSelectorPanel(
                             ) {
                                 Text(
                                     text = "No episodes available",
-                                    color = Color.White.copy(alpha = 0.50f),
+                                    color = NetvioColors.TextWhite72,
                                     style = PlayerTokens.SheetSubtitle
                                 )
                             }
@@ -334,7 +380,7 @@ fun EpisodeSelectorPanel(
 
                             LazyColumn(
                                 state = listState,
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(Dimens.spacing8),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 items(
@@ -376,8 +422,7 @@ fun EpisodeSelectorPanel(
 }
 
 /**
- * 74dp tall episode row with 16:9 thumbnail, progress, and metadata.
- * Restyled with Sheet Glass, solid white check circle for completed, and no red accent.
+ * Episode row with 16:9 thumbnail (128x72dp), progress bar, and metadata.
  */
 @Composable
 private fun EpisodeSelectorRow(
@@ -393,7 +438,7 @@ private fun EpisodeSelectorRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 74.dp)
+            .defaultMinSize(minHeight = 80.dp)
             .clip(PlayerTokens.RadiusSmall)
             .background(rowBg)
             .tvFocusable(shape = PlayerTokens.RadiusSmall)
@@ -404,20 +449,20 @@ private fun EpisodeSelectorRow(
                 onScrollInteraction()
                 onClick()
             }
-            .padding(6.dp),
+            .padding(Dimens.spacing8),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left: 16:9 Thumbnail (120dp wide, RadiusSmall corners)
+        // Left: 16:9 Thumbnail (128dp x 72dp, concentric ShapeS 8dp inside 12dp row + 8dp pad)
         Box(
             modifier = Modifier
-                .width(120.dp)
-                .height(67.5.dp)
-                .clip(PlayerTokens.RadiusSmall)
+                .width(128.dp)
+                .height(Dimens.spacing72)
+                .clip(ShapeS)
                 .background(Color.White.copy(alpha = 0.05f))
                 .border(
-                    width = if (isNowPlaying) 1.5.dp else HairlineWidth,
+                    width = if (isNowPlaying) Dimens.StrokeWidthEmphasized else HairlineWidth,
                     color = if (isNowPlaying) Color.White else PlayerTokens.StandardGlassBorder,
-                    shape = PlayerTokens.RadiusSmall
+                    shape = ShapeS
                 )
         ) {
             AppAsyncImage(
@@ -428,12 +473,11 @@ private fun EpisodeSelectorRow(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Completed badge: 20dp solid white circle with dark outline check
             if (isCompleted) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(4.dp)
+                        .padding(Dimens.spacing4)
                         .size(PlayerTokens.SizeCheckCircle)
                         .clip(PlayerTokens.RadiusCircle)
                         .background(Color.White),
@@ -448,14 +492,13 @@ private fun EpisodeSelectorRow(
                 }
             }
 
-            // Partially watched: white progress bar along bottom of thumbnail (no red Accent)
             if (!isCompleted && watchProgress > 0.03f) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(3.dp)
+                        .height(Dimens.spacing4)
                         .align(Alignment.BottomStart)
-                        .background(Color.Black.copy(alpha = 0.5f))
+                        .background(Color.Black.copy(alpha = 0.55f))
                 ) {
                     Box(
                         modifier = Modifier
@@ -467,13 +510,13 @@ private fun EpisodeSelectorRow(
             }
         }
 
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(Dimens.spacing12))
 
         // Right Metadata Column
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(vertical = 2.dp),
+                .padding(vertical = Dimens.spacing2),
             verticalArrangement = Arrangement.Center
         ) {
             Text(
@@ -484,46 +527,34 @@ private fun EpisodeSelectorRow(
                 overflow = TextOverflow.Ellipsis
             )
 
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing2))
 
             if (isNowPlaying) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(PlayerTokens.SizeActiveDot)
-                            .clip(PlayerTokens.RadiusCircle)
-                            .background(Color.White)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "NOW PLAYING",
-                        color = Color.White,
-                        style = PlayerTokens.SectionLabel.copy(color = Color.White)
-                    )
-                }
+                Text(
+                    text = "Now playing",
+                    color = NetvioColors.TextWhite96,
+                    style = PlayerTokens.RowMeta.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             } else {
-                val dur = episode.duration?.ifBlank { null } ?: "45m"
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "E${episode.episodeNumber}",
-                        color = Color.White.copy(alpha = 0.70f),
-                        style = PlayerTokens.RowMeta
-                    )
-                    Dot()
-                    Text(
-                        text = dur,
-                        color = Color.White.copy(alpha = 0.70f),
-                        style = PlayerTokens.RowMeta
-                    )
-                }
+                val dur = episode.duration?.ifBlank { null }
+                val metaLine = if (dur != null) "Episode ${episode.episodeNumber} — $dur" else "Episode ${episode.episodeNumber}"
+                Text(
+                    text = metaLine,
+                    color = NetvioColors.TextWhite72,
+                    style = PlayerTokens.RowMeta,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             val epDesc = episode.description
             if (!epDesc.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(Dimens.spacing4))
                 Text(
                     text = epDesc.trim(),
-                    color = Color.White.copy(alpha = 0.45f),
+                    color = NetvioColors.TextWhite72,
                     style = PlayerTokens.RowMeta.copy(fontSize = 11.sp, lineHeight = 15.sp),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -534,43 +565,43 @@ private fun EpisodeSelectorRow(
 }
 
 /**
- * Shimmer skeleton loading state for episode rows
+ * Skeleton loading state for episode rows.
  */
 @Composable
 private fun EpisodeListSkeleton() {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacing8)) {
         repeat(3) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(74.dp)
+                    .height(80.dp)
                     .clip(PlayerTokens.RadiusSmall)
                     .background(Color.White.copy(alpha = 0.05f))
-                    .padding(6.dp),
+                    .padding(Dimens.spacing8),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .width(120.dp)
-                        .height(60.dp)
-                        .clip(PlayerTokens.RadiusSmall)
+                        .width(128.dp)
+                        .height(Dimens.spacing64)
+                        .clip(ShapeS)
                         .background(Color.White.copy(alpha = 0.08f))
                 )
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(Dimens.spacing12))
                 Column(modifier = Modifier.weight(1f)) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(0.7f)
                             .height(14.dp)
-                            .clip(PlayerTokens.RadiusSmall)
+                            .clip(ShapeS)
                             .background(Color.White.copy(alpha = 0.08f))
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(Dimens.spacing8))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(0.4f)
-                            .height(11.dp)
-                            .clip(PlayerTokens.RadiusSmall)
+                            .height(12.dp)
+                            .clip(ShapeS)
                             .background(Color.White.copy(alpha = 0.08f))
                     )
                 }
@@ -580,7 +611,7 @@ private fun EpisodeListSkeleton() {
 }
 
 /**
- * Frosted Glass Season Dropdown matching Search Page filter dropdown style.
+ * Frosted Glass Season Dropdown with 48dp touch targets and origin-aware popover reveal.
  */
 @Composable
 private fun SeasonGlassDropdown(
@@ -591,6 +622,9 @@ private fun SeasonGlassDropdown(
     modifier: Modifier = Modifier
 ) {
     var isExpanded by remember { mutableStateOf(false) }
+    var triggerBounds by remember { mutableStateOf<Rect?>(null) }
+    val playerHaze = LocalPlayerHazeState.current
+    val density = LocalDensity.current
     val reduceMotion = LocalReduceMotion.current
     val chevronAngle by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
@@ -598,12 +632,12 @@ private fun SeasonGlassDropdown(
         label = "seasonChevronAngle"
     )
 
-    Box(modifier = modifier) {
-        // Dropdown Trigger Pill
+    Box(
+        modifier = modifier.onGloballyPositioned { triggerBounds = it.boundsInRoot() }
+    ) {
         Box(
             modifier = Modifier
-                .height(36.dp)
-                .videoOverlayGlass(shape = PlayerTokens.RadiusSmall)
+                .heightIn(min = Dimens.minTouchTarget)
                 .tvFocusable(shape = PlayerTokens.RadiusSmall)
                 .playerPressable(
                     role = Role.DropdownList,
@@ -612,91 +646,106 @@ private fun SeasonGlassDropdown(
                         onInteraction()
                         isExpanded = !isExpanded
                     }
-                )
-                .padding(horizontal = 14.dp),
+                ),
             contentAlignment = Alignment.CenterStart
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
+            Box(
+                modifier = Modifier
+                    .height(Dimens.chipHeight)
+                    .videoOverlayGlass(shape = PlayerTokens.RadiusSmall)
+                    .padding(horizontal = Dimens.spacing12),
+                contentAlignment = Alignment.CenterStart
             ) {
-                Text(
-                    text = "Season $selectedSeason",
-                    color = Color.White,
-                    style = PlayerTokens.PillText.copy(fontSize = 13.sp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier
-                        .size(16.dp)
-                        .rotate(chevronAngle)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Season $selectedSeason",
+                        color = Color.White,
+                        style = PlayerTokens.PillText.copy(fontSize = 13.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(Dimens.spacing8))
+                    Icon(
+                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier
+                            .size(Dimens.iconS)
+                            .graphicsLayer { rotationZ = chevronAngle }
+                    )
+                }
             }
         }
 
-        // Dropdown Menu Popover
-        if (isExpanded) {
-            val density = LocalDensity.current
-            Popup(
-                alignment = Alignment.TopStart,
-                offset = IntOffset(0, with(density) { 42.dp.roundToPx() }),
-                onDismissRequest = { isExpanded = false },
-                properties = PopupProperties(focusable = true)
+        AnchoredInWindowGlassPopup(
+            overlayKey = "player_season_dropdown",
+            visible = isExpanded,
+            triggerBoundsInRoot = triggerBounds,
+            alignment = Alignment.TopStart,
+            verticalOffsetPx = with(density) { Dimens.spacing48.roundToPx() },
+            onDismissRequest = { isExpanded = false }
+        ) { inWindowHaze ->
+            val resolvedHaze = playerHaze ?: inWindowHaze
+            Box(
+                modifier = Modifier
+                    .originPopoverReveal(visible = true, pivotFractionX = 0f, pivotFractionY = 0f)
+                    .widthIn(min = 160.dp, max = 220.dp)
+                    .sheetGlass(PlayerTokens.RadiusMedium, hazeStateOverride = resolvedHaze)
+                    .padding(Dimens.spacing8)
             ) {
-                Box(
-                    modifier = Modifier
-                        .widthIn(min = 160.dp, max = 220.dp)
-                        .sheetGlass(PlayerTokens.RadiusMedium)
-                        .padding(6.dp)
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 240.dp),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                 ) {
-                    LazyColumn(
-                        modifier = Modifier.heightIn(max = 240.dp)
-                    ) {
-                        items(seasons, key = { it }) { seasonNum ->
-                            val isSelected = seasonNum == selectedSeason
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(40.dp)
-                                    .clip(PlayerTokens.RadiusSmall)
-                                    .background(if (isSelected) Color.White.copy(alpha = 0.12f) else Color.Transparent)
-                                    .tvFocusable(shape = PlayerTokens.RadiusSmall)
-                                    .playerPressable(
-                                        role = Role.Button,
-                                        onClickLabel = "Select Season $seasonNum"
-                                    ) {
-                                        onInteraction()
-                                        onSeasonSelect(seasonNum)
-                                        isExpanded = false
-                                    }
-                                    .padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "Season $seasonNum",
-                                    color = Color.White,
-                                    style = PlayerTokens.RowTitle.copy(fontSize = 13.sp)
-                                )
-                                if (isSelected) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(PlayerTokens.SizeCheckCircle)
-                                            .clip(PlayerTokens.RadiusCircle)
-                                            .background(Color.White),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Check,
-                                            contentDescription = "Selected",
-                                            tint = PlayerTokens.LabelDark,
-                                            modifier = Modifier.size(PlayerTokens.IconCheck)
-                                        )
-                                    }
+                    items(seasons, key = { it }) { seasonNum ->
+                        val isSelected = seasonNum == selectedSeason
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = Dimens.minTouchTarget)
+                                .clip(PlayerTokens.RadiusSmall)
+                                .background(if (isSelected) NetvioColors.SurfacePressed else Color.Transparent)
+                                .tvFocusable(shape = PlayerTokens.RadiusSmall)
+                                .playerPressable(
+                                    role = Role.Button,
+                                    onClickLabel = "Select Season $seasonNum"
+                                ) {
+                                    onInteraction()
+                                    onSeasonSelect(seasonNum)
+                                    isExpanded = false
+                                }
+                                .padding(horizontal = Dimens.spacing12),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Season $seasonNum",
+                                color = Color.White,
+                                style = PlayerTokens.RowTitle.copy(fontSize = 13.sp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isSelected) {
+                                Spacer(modifier = Modifier.width(Dimens.spacing8))
+                                Box(
+                                    modifier = Modifier
+                                        .size(PlayerTokens.SizeCheckCircle)
+                                        .clip(PlayerTokens.RadiusCircle)
+                                        .background(Color.White),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = "Selected",
+                                        tint = PlayerTokens.LabelDark,
+                                        modifier = Modifier.size(PlayerTokens.IconCheck)
+                                    )
                                 }
                             }
                         }
