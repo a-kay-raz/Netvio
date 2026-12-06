@@ -1,5 +1,6 @@
 package com.netvio.ui.profile
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -57,6 +58,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Profile Unlock PIN Dialog using canonical frosted glass & GPU motion tokens.
+ * Supports inline hosting so cold-start ignition never gets occluded by a separate OS Dialog window.
  */
 @Composable
 fun DetroitProfileUnlockDialog(
@@ -65,6 +67,8 @@ fun DetroitProfileUnlockDialog(
     onUnlocked: () -> Unit,
     onSwitchProfileClick: (() -> Unit)? = null,
     hazeState: HazeState? = null,
+    inlineHost: Boolean = false,
+    revealReady: Boolean = true,
 ) {
     var enteredPin by remember { mutableStateOf("") }
     var isError by remember { mutableStateOf(false) }
@@ -76,7 +80,11 @@ fun DetroitProfileUnlockDialog(
     val dialogAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
     var isClosing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(revealReady, reduceMotion) {
+        if (!revealReady) {
+            if (reduceMotion) dialogAnim.snapTo(1f)
+            return@LaunchedEffect
+        }
         if (!reduceMotion) {
             dialogAnim.animateTo(
                 targetValue = 1f,
@@ -148,23 +156,15 @@ fun DetroitProfileUnlockDialog(
     val cardScale = if (reduceMotion) 1f else NetvioMotionTokens.DialogInitialScale + (1f - NetvioMotionTokens.DialogInitialScale) * animVal
     val cardTranslationY = if (reduceMotion) 0f else (1f - animVal) * 24f
 
-    Dialog(
-        onDismissRequest = { animateDismiss(onDismissRequest) },
-        properties = DialogProperties(
-            dismissOnBackPress = true,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-        ),
-    ) {
-        ApplyWindowBlurEffect()
+    val content: @Composable () -> Unit = {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = scrimAlpha))
+                .background(if (inlineHost) Color.Transparent else Color.Black.copy(alpha = scrimAlpha))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = { animateDismiss(onDismissRequest) }
+                    onClick = { if (!inlineHost) animateDismiss(onDismissRequest) }
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -356,6 +356,25 @@ fun DetroitProfileUnlockDialog(
                     }
                 }
             }
+        }
+    }
+
+    if (inlineHost) {
+        BackHandler(enabled = revealReady && !isClosing) {
+            animateDismiss(onDismissRequest)
+        }
+        content()
+    } else {
+        Dialog(
+            onDismissRequest = { animateDismiss(onDismissRequest) },
+            properties = DialogProperties(
+                dismissOnBackPress = true,
+                dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false,
+            ),
+        ) {
+            ApplyWindowBlurEffect(dismissing = isClosing)
+            content()
         }
     }
 }

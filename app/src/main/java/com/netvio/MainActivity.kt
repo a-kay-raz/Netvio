@@ -116,7 +116,17 @@ class MainActivity : ComponentActivity() {
                     Manifest.permission.POST_NOTIFICATIONS
                 ) != PackageManager.PERMISSION_GRANTED
             ) {
-                requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                lifecycleScope.launch {
+                    var waitedMs = 0L
+                    while (com.netvio.ui.splash.AppLaunchCoordinator.isIgnitionActive.value && waitedMs < 6_000L) {
+                        kotlinx.coroutines.delay(50L)
+                        waitedMs += 50L
+                    }
+                    kotlinx.coroutines.delay(350L)
+                    runCatching {
+                        requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
             }
         }
 
@@ -135,6 +145,11 @@ class MainActivity : ComponentActivity() {
         val isWarmStart = savedInstanceState != null || hasShownSplashInProcess
         if (!isWarmStart) {
             com.netvio.ui.splash.AppLaunchCoordinator.reset()
+        } else {
+            // Guarantees Home/PIN/Onboarding are immediately visible after process-restored starts
+            // where savedInstanceState != null skips AppIgnitionSequence.
+            hasShownSplashInProcess = true
+            com.netvio.ui.splash.AppLaunchCoordinator.notifyIgnitionFinished()
         }
 
         // Ordered startup reconciliation for Trakt, Simkl & Supabase Cloud.
@@ -145,6 +160,9 @@ class MainActivity : ComponentActivity() {
         // a warm start ignition is already finished and this runs at once.
         // Ordered: Google Cloud pulls tombstones first, then Trakt & Simkl sync.
         lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                PreferencesRepository.getInstance(applicationContext).ensureLiquidGlassDefaultV170()
+            } catch (_: Exception) {}
             withTimeoutOrNull(5_000L) {
                 com.netvio.ui.splash.AppLaunchCoordinator.isHomeDataReady.first { it }
             }
@@ -164,6 +182,19 @@ class MainActivity : ComponentActivity() {
         setContent {
             NetvioTheme {
                 var showSplash by rememberSaveable { mutableStateOf(!isWarmStart) }
+
+                androidx.compose.runtime.LaunchedEffect(showSplash) {
+                    if (!showSplash) {
+                        hasShownSplashInProcess = true
+                        com.netvio.ui.splash.AppLaunchCoordinator.notifyIgnitionFinished()
+                    } else {
+                        // Safety watchdog prevents any OS frame/animator stall from holding a black splash curtain.
+                        delay(com.netvio.ui.splash.AppIgnitionTokens.OpticalHoldSafetyCeilingMs + 2_500L)
+                        hasShownSplashInProcess = true
+                        com.netvio.ui.splash.AppLaunchCoordinator.notifyIgnitionFinished()
+                        showSplash = false
+                    }
+                }
 
                 Box(
                     modifier = Modifier
@@ -190,6 +221,10 @@ class MainActivity : ComponentActivity() {
         PipController.onRequestPip = { enterPipMode() }
         com.netvio.data.tv.TvCompanionManager.getInstance(applicationContext).onAppForegrounded()
         lifecycleScope.launch(Dispatchers.IO) {
+            if (com.netvio.ui.splash.AppLaunchCoordinator.isIgnitionActive.value) {
+                com.netvio.ui.splash.AppLaunchCoordinator.isIgnitionActive.first { !it }
+                delay(250L)
+            }
             com.netvio.data.sync.supabase.SupabaseSyncManager.getInstance(applicationContext).syncAll()
         }
     }

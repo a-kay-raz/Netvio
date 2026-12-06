@@ -91,6 +91,7 @@ class ConfigurationBackupManager(private val context: Context) {
             "active_debrid_provider" to KeyType.STRING,
             "trakt_username" to KeyType.STRING,
             "last_app_version" to KeyType.STRING,
+            "glass_style" to KeyType.STRING,
 
             // Boolean preferences
             "auto_play_next_episode" to KeyType.BOOLEAN,
@@ -109,6 +110,8 @@ class ConfigurationBackupManager(private val context: Context) {
             "external_subtitles_enabled" to KeyType.BOOLEAN,
             "hardware_acceleration_enabled" to KeyType.BOOLEAN,
             "amoled_mode" to KeyType.BOOLEAN,
+            "ui_blur_enabled" to KeyType.BOOLEAN,
+            "liquid_glass_default_v170_migrated" to KeyType.BOOLEAN,
             "smart_failover_enabled" to KeyType.BOOLEAN,
             "audio_passthrough_enabled" to KeyType.BOOLEAN,
 
@@ -123,7 +126,8 @@ class ConfigurationBackupManager(private val context: Context) {
 
             // StringSet preferences
             "repository_urls" to KeyType.STRING_SET,
-            "disabled_plugins" to KeyType.STRING_SET
+            "disabled_plugins" to KeyType.STRING_SET,
+            "hidden_default_avatar_ids" to KeyType.STRING_SET
         )
 
         fun isSensitiveKey(key: String): Boolean {
@@ -486,6 +490,14 @@ class ConfigurationBackupManager(private val context: Context) {
                     // Enforce safe credentials consistency for external scrobbler
                     prefsMap.remove(stringPreferencesKey("trakt_username"))
                     prefsMap[booleanPreferencesKey("trakt_scrobble_enabled")] = false
+
+                    // Promote pre-1.7.0 backups to Liquid Glass + blur ON defaults once
+                    if (!jsonPrefs.optBoolean("liquid_glass_default_v170_migrated", false)) {
+                        prefsMap[stringPreferencesKey("glass_style")] =
+                            com.netvio.data.preferences.GlassStyle.LIQUID.id
+                        prefsMap[booleanPreferencesKey("ui_blur_enabled")] = true
+                        prefsMap[booleanPreferencesKey("liquid_glass_default_v170_migrated")] = true
+                    }
                 }
             }
 

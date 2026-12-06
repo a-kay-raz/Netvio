@@ -28,6 +28,9 @@ object EuthopiarRadii {
         RoundedCornerShape(concentric(outerRadius, inset))
 }
 
+/** Netvio alias for [EuthopiarRadii] (same pattern as NetvioGlassTokens/NetvioMotionTokens). */
+typealias NetvioRadii = EuthopiarRadii
+
 val ShapeXS = RoundedCornerShape(EuthopiarRadii.xs)
 val ShapeS = RoundedCornerShape(EuthopiarRadii.s)        // Posters, thumbnails, chip inners
 val ShapeM = RoundedCornerShape(EuthopiarRadii.m)        // Cards, dropdowns, inputs

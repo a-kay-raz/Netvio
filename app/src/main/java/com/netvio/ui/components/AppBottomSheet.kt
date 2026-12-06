@@ -26,6 +26,7 @@ import com.netvio.ui.theme.OverlayScrim
 import com.netvio.ui.theme.ShapeL
 import com.netvio.ui.theme.TextSecondary
 import com.netvio.ui.theme.isLowEndHardware
+import com.netvio.ui.theme.rememberIsSheetDismissing
 
 /**
  * Standard Modal Bottom Sheet wrapping Material3 ModalBottomSheet with frosted/liquid glass window blur.
@@ -67,8 +68,11 @@ fun AppBottomSheet(
             )
         },
         content = {
-            ApplyWindowBlurEffect(enabled = effectiveBlur)
-            content()
+            IsolateSeparateWindowOverlayLocals {
+                val isDismissingSheet = rememberIsSheetDismissing(sheetState)
+                ApplyWindowBlurEffect(enabled = effectiveBlur, dismissing = isDismissingSheet)
+                content()
+            }
         }
     )
 }

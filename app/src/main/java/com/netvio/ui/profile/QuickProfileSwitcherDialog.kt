@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.netvio.data.preferences.GlassStyle
 import com.netvio.data.profile.ProfileRepository
 import com.netvio.data.profile.UserProfile
 import com.netvio.ui.components.tvFocusable
@@ -66,13 +67,17 @@ import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.EuthopiarLiquidGlassTokens
+import com.netvio.ui.theme.EuthopiarMotionTokens
+import com.netvio.ui.theme.LocalGlassStyle
 import com.netvio.ui.theme.LocalReduceMotion
-import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.ShapeDialog
 import com.netvio.ui.theme.ShapeM
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
-import com.netvio.ui.theme.netvioGlassCard
+import com.netvio.ui.theme.euthopiarGlassCard
+import com.netvio.ui.theme.glassElevationShadow
 import com.netvio.ui.theme.pressable
 import com.netvio.ui.theme.rememberWindowDimensions
 import dev.chrisbanes.haze.HazeState
@@ -92,6 +97,7 @@ fun QuickProfileSwitcherDialog(
 
     var pendingUnlockProfile by remember { mutableStateOf<UserProfile?>(null) }
     val reduceMotion = LocalReduceMotion.current
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
     val coroutineScope = rememberCoroutineScope()
     val dialogAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
     var isClosing by remember { mutableStateOf(false) }
@@ -100,7 +106,11 @@ fun QuickProfileSwitcherDialog(
         if (!reduceMotion) {
             dialogAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = NetvioMotionTokens.SpringDialogScale
+                animationSpec = if (isLiquidGlass) {
+                    EuthopiarMotionTokens.SpringLiquidDialogEnter
+                } else {
+                    EuthopiarMotionTokens.SpringDialogScale
+                }
             )
         } else {
             dialogAnim.snapTo(1f)
@@ -119,19 +129,23 @@ fun QuickProfileSwitcherDialog(
     }
 
     val animVal = dialogAnim.value
-    val scrimAlpha = if (reduceMotion) NetvioGlassTokens.ScrimAlpha else (NetvioGlassTokens.ScrimAlpha * animVal).coerceIn(0f, NetvioGlassTokens.ScrimAlpha)
-    val cardScale = if (reduceMotion) 1f else NetvioMotionTokens.DialogInitialScale + (1f - NetvioMotionTokens.DialogInitialScale) * animVal
-    val cardTranslationY = if (reduceMotion) 0f else (1f - animVal) * 24f
+    val targetScrim = if (isLiquidGlass) EuthopiarLiquidGlassTokens.DialogScrimAlpha else EuthopiarGlassTokens.ScrimAlpha
+    val scrimTint = if (isLiquidGlass) EuthopiarLiquidGlassTokens.DialogScrimTint else Color.Black
+    val scrimAlpha = if (reduceMotion) targetScrim else (targetScrim * animVal).coerceIn(0f, targetScrim)
+    val initialScale = if (isLiquidGlass) EuthopiarMotionTokens.LiquidDialogInitialScale else EuthopiarMotionTokens.DialogInitialScale
+    val cardScale = if (reduceMotion) 1f else initialScale + (1f - initialScale) * animVal
+    val cardTranslationY = if (reduceMotion) 0f else (1f - animVal) * (if (isLiquidGlass) 28f else 24f)
 
     Dialog(
         onDismissRequest = { animateDismiss { onDismissRequest() } },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        ApplyWindowBlurEffect()
+        com.netvio.ui.components.RegisterSeparateOverlayWindow()
+        ApplyWindowBlurEffect(dismissing = isClosing)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = scrimAlpha))
+                .background(scrimTint.copy(alpha = scrimAlpha))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -152,7 +166,13 @@ fun QuickProfileSwitcherDialog(
                         scaleY = cardScale
                         translationY = cardTranslationY
                     }
-                    .netvioGlassCard(
+                    .glassElevationShadow(
+                        cornerRadius = EuthopiarGlassTokens.RadiusDialog,
+                        elevationAlpha = if (isLiquidGlass) 0.36f else 0.22f,
+                        ambientBlur = 20.dp,
+                        ambientDrop = 10.dp
+                    )
+                    .euthopiarGlassCard(
                         shape = ShapeDialog,
                         hazeState = hazeState
                     )

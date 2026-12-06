@@ -1,6 +1,5 @@
 package com.netvio.ui.profile
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -22,13 +21,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import com.netvio.data.profile.AvatarPreset
 import com.netvio.data.profile.CustomAvatarRepository
+import com.netvio.data.profile.DEFAULT_AVATAR_ID
+import com.netvio.data.profile.normalizeProfileAvatarId
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
@@ -49,30 +48,29 @@ fun ProfileAvatarImage(
 ) {
     val context = LocalContext.current
 
-    val legacyPresetRes = remember(avatarId) {
-        val matchingLegacy = AvatarPreset.entries.find { it.id.equals(avatarId, ignoreCase = true) }
-        matchingLegacy?.drawableRes
+    // Upstream avatar redesign: 8 default avatars (default1-8.webp). Gift avatars
+    // are dropped in Netvio, so a stale "gift:" id falls back to the default avatar.
+    val effectiveAvatarId = remember(avatarId) {
+        normalizeProfileAvatarId(avatarId).let { if (it.startsWith("gift:")) DEFAULT_AVATAR_ID else it }
     }
 
-    val imageModel: Any? = remember(avatarId, legacyPresetRes) {
-        if (legacyPresetRes != null) {
-            null
-        } else when {
-            avatarId.startsWith("custom:") -> {
-                val fileName = avatarId.removePrefix("custom:")
+    val imageModel: Any? = remember(effectiveAvatarId) {
+        when {
+            effectiveAvatarId.startsWith("custom:") -> {
+                val fileName = effectiveAvatarId.removePrefix("custom:")
                 val file = CustomAvatarRepository.getAvatarFile(context, fileName)
-                if (file.exists()) file else "file:///android_asset/profiles/avatar_1.png"
+                if (file.exists()) file else "file:///android_asset/profiles/default1.webp"
             }
-            avatarId.startsWith("file://") || avatarId.startsWith("content://") -> {
-                avatarId
+            effectiveAvatarId.startsWith("file://") || effectiveAvatarId.startsWith("content://") -> {
+                effectiveAvatarId
             }
-            avatarId.startsWith("/") -> {
-                val file = java.io.File(avatarId)
-                if (file.exists()) file else "file:///android_asset/profiles/avatar_1.png"
+            effectiveAvatarId.startsWith("/") -> {
+                val file = java.io.File(effectiveAvatarId)
+                if (file.exists()) file else "file:///android_asset/profiles/default1.webp"
             }
             else -> {
-                val normalizedId = avatarId.removeSuffix(".png").trim()
-                "file:///android_asset/profiles/$normalizedId.png"
+                val normalizedId = normalizeProfileAvatarId(effectiveAvatarId)
+                "file:///android_asset/profiles/$normalizedId.webp"
             }
         }
     }
@@ -94,13 +92,6 @@ fun ProfileAvatarImage(
     ) {
         if (avatarId.isBlank()) {
             AvatarPlaceholderBox(size = size, contentDescription = contentDescription)
-        } else if (legacyPresetRes != null) {
-            Image(
-                painter = painterResource(id = legacyPresetRes),
-                contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
         } else if (imageModel != null) {
             var isLoadError by remember(imageModel) { mutableStateOf(false) }
             if (isLoadError) {

@@ -59,8 +59,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.netvio.ui.components.NetvioStickyHeaderBar
 import com.netvio.ui.components.HeaderGlassActionButton
-import com.netvio.ui.components.LocalGlassOverlayHost
+import com.netvio.ui.components.IsolateSeparateWindowOverlayLocals
 import com.netvio.ui.components.RegisterInWindowGlassOverlay
+import com.netvio.ui.components.rememberWindowSafeGlassOverlayHost
 import com.netvio.ui.components.tvFocusable
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.data.preferences.GlassStyle
@@ -84,7 +85,7 @@ import com.netvio.ui.theme.liquidGlassButtonEdgeOverlay
 import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.ShapeL
 import com.netvio.ui.theme.ShapeM
-import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.euthopiarGlassCard
 import com.netvio.ui.theme.netvioGlassCard
 import com.netvio.ui.theme.isLowEndHardware
 import com.netvio.ui.theme.liquidBackdropSource
@@ -93,7 +94,6 @@ import com.netvio.ui.theme.originPopoverReveal
 import com.netvio.ui.theme.pressable
 import com.netvio.ui.theme.rememberActiveScreenLiquidBackdropController
 import com.netvio.ui.theme.rememberGpuToggleProgress
-import com.netvio.ui.theme.rememberWindowDimensions
 import com.netvio.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
@@ -1000,7 +1000,7 @@ fun <T> FrostedGlassDropdown(
     }
 
     // Origin-Aware Floating Popover Menu (renders in-window over real Haze when overlay host is present)
-    val overlayHost = LocalGlassOverlayHost.current
+    val overlayHost = rememberWindowSafeGlassOverlayHost()
     val popoverKey = remember { Any() }
 
     LaunchedEffect(expanded) {
@@ -1178,8 +1178,14 @@ fun <T> FrostedGlassDropdown(
                 usePlatformDefaultWidth = false
             )
         ) {
-            ApplyWindowBlurEffect(enabled = uiBlurEnabled, blurRadiusPx = 76)
-            renderPopoverContent(hazeState)
+            IsolateSeparateWindowOverlayLocals {
+                ApplyWindowBlurEffect(
+                    enabled = uiBlurEnabled,
+                    blurRadiusPx = 76,
+                    dismissing = !dialogVisible
+                )
+                renderPopoverContent(null)
+            }
         }
     }
 }

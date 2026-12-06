@@ -31,20 +31,43 @@ enum class ProfileType(val displayName: String, val description: String) {
 data class ProfileAvatarPreset(
     val id: String,
     val label: String,
-    val assetPath: String = "profiles/$id.png",
+    val assetPath: String = "profiles/$id.webp",
     val drawableRes: Int = R.drawable.avatar_retro_cinephile,
 )
 
+const val DEFAULT_AVATAR_ID = "default1"
+
 val defaultAvatarPresets = listOf(
-    ProfileAvatarPreset("avatar_1", "Avatar 1"),
-    ProfileAvatarPreset("avatar_2", "Avatar 2"),
-    ProfileAvatarPreset("avatar_3", "Avatar 3"),
-    ProfileAvatarPreset("avatar_4", "Avatar 4"),
-    ProfileAvatarPreset("avatar_5", "Avatar 5"),
-    ProfileAvatarPreset("avatar_6", "Avatar 6"),
-    ProfileAvatarPreset("avatar_7", "Avatar 7"),
-    ProfileAvatarPreset("avatar_8", "Avatar 8"),
+    ProfileAvatarPreset("default1", "Default 1"),
+    ProfileAvatarPreset("default2", "Default 2"),
+    ProfileAvatarPreset("default3", "Default 3"),
+    ProfileAvatarPreset("default4", "Default 4"),
+    ProfileAvatarPreset("default5", "Default 5"),
+    ProfileAvatarPreset("default6", "Default 6"),
+    ProfileAvatarPreset("default7", "Default 7"),
+    ProfileAvatarPreset("default8", "Default 8"),
 )
+
+private val VALID_DEFAULT_AVATAR_IDS = defaultAvatarPresets.map { it.id }.toSet()
+
+/**
+ * Normalizes a profile avatar ID onto the current `default1..default8` asset set.
+ * Preserves custom user photos (`custom:`, `file://`, `content://`, `/`).
+ * Switches removed previous default presets (`avatar_1..avatar_8`, legacy names, blank/unknown) cleanly to `default1`.
+ */
+fun normalizeProfileAvatarId(rawId: String?): String {
+    val trimmed = rawId?.trim().orEmpty()
+    if (trimmed.isEmpty()) return DEFAULT_AVATAR_ID
+    if (trimmed.startsWith("custom:") ||
+        trimmed.startsWith("file://") ||
+        trimmed.startsWith("content://") ||
+        trimmed.startsWith("/")
+    ) {
+        return trimmed
+    }
+    val lower = trimmed.removeSuffix(".png").removeSuffix(".webp").lowercase()
+    return if (lower in VALID_DEFAULT_AVATAR_IDS) lower else DEFAULT_AVATAR_ID
+}
 
 /**
  * Legacy avatar presets for backwards compatibility.
@@ -68,16 +91,16 @@ enum class AvatarPreset(val id: String, val title: String, val drawableRes: Int)
  * Avatar glow color helper mapping avatar preset IDs to vibrant ambient colors.
  */
 fun getAvatarGlowColor(avatarId: String): Color {
-    return when (avatarId) {
-        "avatar_1" -> Color(0xFFE50914) // Crimson
-        "avatar_2" -> Color(0xFF00E5FF) // Cyan
-        "avatar_3" -> Color(0xFFFF9100) // Amber
-        "avatar_4" -> Color(0xFFE040FB) // Neon Purple
-        "avatar_5" -> Color(0xFF00E676) // Emerald Green
-        "avatar_6" -> Color(0xFFFFD700) // Gold
-        "avatar_7" -> Color(0xFF3D5AFE) // Electric Blue
-        "avatar_8" -> Color(0xFFFF4081) // Hot Pink
-        else -> Color(0xFFD4AF37) // Custom photo ambient gold
+    return when (normalizeProfileAvatarId(avatarId)) {
+        "default1" -> Color(0xFFE50914) // Crimson
+        "default2" -> Color(0xFF00E5FF) // Cyan
+        "default3" -> Color(0xFFFF9100) // Amber
+        "default4" -> Color(0xFFE040FB) // Neon Purple
+        "default5" -> Color(0xFF00E676) // Emerald Green
+        "default6" -> Color(0xFFFFD700) // Gold
+        "default7" -> Color(0xFF3D5AFE) // Electric Blue
+        "default8" -> Color(0xFFFF4081) // Hot Pink
+        else -> Color(0xFFD4AF37) // Custom avatar ambient gold
     }
 }
 
@@ -101,8 +124,8 @@ data class UserProfile(
     val isLocked: Boolean = false,
     val pin: String? = null,
     val pinHash: String? = null,
-    val avatarId: String = "avatar_1",
-    val avatarPresetId: String = "avatar_1",
+    val avatarId: String = DEFAULT_AVATAR_ID,
+    val avatarPresetId: String = DEFAULT_AVATAR_ID,
     val avatarColorIndex: Int = 0,
     val isKids: Boolean = false,
 ) {
@@ -181,7 +204,7 @@ class ProfileManager private constructor(context: Context) {
     val profiles: StateFlow<List<UserProfile>> = _profiles.asStateFlow()
 
     private val _activeProfile = MutableStateFlow(
-        UserProfile(id = "default_user", name = "Primary", avatarId = "avatar_1", avatarPresetId = "avatar_1", type = ProfileType.ADMIN)
+        UserProfile(id = "default_user", name = "Primary", avatarId = DEFAULT_AVATAR_ID, avatarPresetId = DEFAULT_AVATAR_ID, type = ProfileType.ADMIN)
     )
     val activeProfile: StateFlow<UserProfile> = _activeProfile.asStateFlow()
 
@@ -211,7 +234,7 @@ class ProfileManager private constructor(context: Context) {
 
     private fun loadProfiles() {
         val storedJson = prefs.getString(KEY_PROFILES, null)
-        val list = if (!storedJson.isNullOrBlank()) {
+        val rawList = if (!storedJson.isNullOrBlank()) {
             try {
                 json.decodeFromString<List<UserProfile>>(storedJson)
             } catch (_: Exception) {
@@ -220,18 +243,30 @@ class ProfileManager private constructor(context: Context) {
         } else {
             defaultProfiles()
         }
-        val normalizedList = list.map { if (it.id == "primary_profile") it.copy(id = "default_user") else it }
-        _profiles.value = normalizedList
+        val normalizedList = rawList.map { prof ->
+            val normProfileId = if (prof.id == "primary_profile") "default_user" else prof.id
+            val normAvatar = normalizeProfileAvatarId(prof.avatarId.ifBlank { prof.avatarPresetId })
+            prof.copy(
+                id = normProfileId,
+                avatarId = normAvatar,
+                avatarPresetId = normAvatar,
+            )
+        }
+        if (normalizedList != rawList) {
+            saveProfiles(normalizedList)
+        } else {
+            _profiles.value = normalizedList
+        }
 
         val activeId = (prefs.getString(KEY_ACTIVE_ID, normalizedList.firstOrNull()?.id ?: "default_user") ?: "default_user").let { if (it == "primary_profile") "default_user" else it }
         _activeProfileId.value = activeId
-        _activeProfile.value = list.firstOrNull { it.id == activeId } ?: list.firstOrNull() ?: defaultProfiles().first()
+        _activeProfile.value = normalizedList.firstOrNull { it.id == activeId } ?: normalizedList.firstOrNull() ?: defaultProfiles().first()
     }
 
     private fun defaultProfiles(): List<UserProfile> {
         val defaults = listOf(
-            UserProfile(id = "default_user", name = "Primary", avatarId = "avatar_1", avatarPresetId = "avatar_1", type = ProfileType.ADMIN),
-            UserProfile(id = "cinema_user", name = "Cinema", avatarId = "avatar_2", avatarPresetId = "avatar_2", type = ProfileType.STANDARD)
+            UserProfile(id = "default_user", name = "Primary", avatarId = DEFAULT_AVATAR_ID, avatarPresetId = DEFAULT_AVATAR_ID, type = ProfileType.ADMIN),
+            UserProfile(id = "cinema_user", name = "Cinema", avatarId = "default2", avatarPresetId = "default2", type = ProfileType.STANDARD)
         )
         saveProfiles(defaults)
         return defaults
@@ -388,7 +423,10 @@ class ProfileManager private constructor(context: Context) {
     /**
      * Merges remote profiles pulled from Supabase Cloud Sync with local profiles.
      */
-    fun mergeRemoteProfiles(remoteProfiles: List<com.netvio.core.sync.supabase.CloudUserProfile>) {
+    fun mergeRemoteProfiles(
+        remoteProfiles: List<com.netvio.core.sync.supabase.CloudUserProfile>,
+        allowRemotePinClear: Boolean = false
+    ) {
         if (remoteProfiles.isEmpty()) return
         val currentMap = _profiles.value.associateBy { it.id }.toMutableMap()
         val pendingDeleted = getPendingDeletedProfileIds()
@@ -415,8 +453,12 @@ class ProfileManager private constructor(context: Context) {
             } catch (_: Exception) {
                 existing?.type ?: if (normId == "default_user") ProfileType.ADMIN else ProfileType.STANDARD
             }
-            val resolvedAvatarId = remote.avatarId.ifBlank { existing?.avatarId ?: "avatar_1" }
-            val resolvedPinHash = remote.pinHash?.takeIf { it.isNotBlank() } ?: existing?.pinHash
+            val resolvedAvatarId = normalizeProfileAvatarId(remote.avatarId.ifBlank { existing?.avatarId })
+            val resolvedPinHash = if (allowRemotePinClear) {
+                remote.pinHash?.takeIf { it.isNotBlank() }
+            } else {
+                remote.pinHash?.takeIf { it.isNotBlank() } ?: existing?.pinHash
+            }
             currentMap[normId] = UserProfile(
                 id = normId,
                 name = remote.name.ifBlank { existing?.name ?: "Primary" },
@@ -454,11 +496,15 @@ class ProfileManager private constructor(context: Context) {
      */
     fun restoreProfiles(list: List<UserProfile>, activeId: String? = null) {
         if (list.isEmpty()) return
-        saveProfiles(list)
-        val targetActive = if (activeId != null && list.any { it.id == activeId }) {
+        val normalized = list.map { prof ->
+            val normAvatar = normalizeProfileAvatarId(prof.avatarId.ifBlank { prof.avatarPresetId })
+            prof.copy(avatarId = normAvatar, avatarPresetId = normAvatar)
+        }
+        saveProfiles(normalized)
+        val targetActive = if (activeId != null && normalized.any { it.id == activeId }) {
             activeId
         } else {
-            list.first().id
+            normalized.first().id
         }
         switchProfile(targetActive)
     }
@@ -517,7 +563,7 @@ object ProfileRepository {
     private var manager: ProfileManager? = null
 
     private val fallbackProfiles = listOf(
-        UserProfile(id = "default_user", name = "Primary", avatarId = "avatar_1", avatarPresetId = "avatar_1")
+        UserProfile(id = "default_user", name = "Primary", avatarId = DEFAULT_AVATAR_ID, avatarPresetId = DEFAULT_AVATAR_ID)
     )
     private val _profiles = MutableStateFlow(fallbackProfiles)
     val profiles: StateFlow<List<UserProfile>>

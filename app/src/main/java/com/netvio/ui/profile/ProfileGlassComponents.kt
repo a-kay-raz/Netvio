@@ -89,6 +89,7 @@ import com.netvio.ui.theme.ShapeM
 import com.netvio.ui.theme.ShapeS
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
 import com.netvio.ui.theme.netvioGlassCard
+import com.netvio.ui.theme.euthopiarGlassCard
 import com.netvio.ui.theme.pressable
 import com.netvio.ui.theme.rememberGpuToggleProgress
 import dev.chrisbanes.haze.HazeState
@@ -680,59 +681,60 @@ fun GlassConfirmDialog(
         onDismissRequest = { animateDismiss(onDismiss) },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        ApplyWindowBlurEffect()
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = scrimAlpha))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = { animateDismiss(onDismiss) }
-                ),
-            contentAlignment = Alignment.Center
-        ) {
+        com.netvio.ui.components.IsolateSeparateWindowOverlayLocals {
+            ApplyWindowBlurEffect(dismissing = isClosing)
             Box(
                 modifier = Modifier
-                    .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing16, baseEnd = Dimens.spacing16, includeRailClearance = false)
-                    .widthIn(max = Dimens.maxDialogWidth)
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        alpha = animVal.coerceIn(0f, 1f)
-                        scaleX = cardScale
-                        scaleY = cardScale
-                        translationY = cardTranslationY
-                    }
-                    .netvioGlassCard(
-                        shape = ShapeDialog,
-                        hazeState = hazeState
-                    )
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = scrimAlpha))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = {}
-                    )
-                    .padding(Dimens.spacing24)
+                        onClick = { animateDismiss(onDismiss) }
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Box(
+                    modifier = Modifier
+                        .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing16, baseEnd = Dimens.spacing16, includeRailClearance = false)
+                        .widthIn(max = Dimens.maxDialogWidth)
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            alpha = animVal.coerceIn(0f, 1f)
+                            scaleX = cardScale
+                            scaleY = cardScale
+                            translationY = cardTranslationY
+                        }
+                        .euthopiarGlassCard(
+                            shape = ShapeDialog,
+                            hazeState = null
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        )
+                        .padding(Dimens.spacing24)
                 ) {
-                    Text(
-                        text = title,
-                        style = AppGlassTypography.sheetTitle,
-                        textAlign = TextAlign.Center
-                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = title,
+                            style = AppGlassTypography.sheetTitle,
+                            textAlign = TextAlign.Center
+                        )
 
-                    Spacer(modifier = Modifier.height(Dimens.spacing8))
+                        Spacer(modifier = Modifier.height(Dimens.spacing8))
 
-                    Text(
-                        text = message,
-                        style = AppGlassTypography.body,
-                        textAlign = TextAlign.Center
-                    )
+                        Text(
+                            text = message,
+                            style = AppGlassTypography.body,
+                            textAlign = TextAlign.Center
+                        )
 
-                    Spacer(modifier = Modifier.height(Dimens.spacing24))
+                        Spacer(modifier = Modifier.height(Dimens.spacing24))
 
                     if (isDestructive) {
                         Box(
@@ -771,14 +773,15 @@ fun GlassConfirmDialog(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(Dimens.spacing8))
+                        Spacer(modifier = Modifier.height(Dimens.spacing8))
 
-                    ProfileGlassPill(
-                        text = cancelText,
-                        onClick = { animateDismiss(onCancelAction ?: onDismiss) },
-                        visualHeight = Dimens.spacing40,
-                        fontSize = 14
-                    )
+                        ProfileGlassPill(
+                            text = cancelText,
+                            onClick = { animateDismiss(onCancelAction ?: onDismiss) },
+                            visualHeight = Dimens.spacing40,
+                            fontSize = 14
+                        )
+                    }
                 }
             }
         }

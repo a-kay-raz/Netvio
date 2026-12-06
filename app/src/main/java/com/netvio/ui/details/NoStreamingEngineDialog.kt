@@ -27,9 +27,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import com.netvio.data.preferences.GlassStyle
 import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.EuthopiarLiquidGlassTokens
+import com.netvio.ui.theme.EuthopiarMotionTokens
 import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalGlassStyle
 import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
 import com.netvio.ui.theme.rememberWindowDimensions
@@ -39,6 +44,7 @@ import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.ShapeFull
 import com.netvio.ui.theme.ShapeS
 import com.netvio.ui.theme.euthopiarGlassCard
+import com.netvio.ui.theme.glassElevationShadow
 import com.netvio.ui.theme.pressable
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
@@ -60,6 +66,7 @@ fun NoStreamingEngineDialog(
     val coroutineScope = rememberCoroutineScope()
     val reduceMotion = LocalReduceMotion.current
     val isAmoled = LocalAmoledMode.current
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
 
     val dialogProgress = remember { Animatable(0f) }
     var isDismissing by remember { mutableStateOf(false) }
@@ -70,7 +77,11 @@ fun NoStreamingEngineDialog(
         } else {
             dialogProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = NetvioMotionTokens.SpringDialogScale
+                animationSpec = if (isLiquidGlass) {
+                    EuthopiarMotionTokens.SpringLiquidDialogEnter
+                } else {
+                    EuthopiarMotionTokens.SpringDialogScale
+                }
             )
         }
     }
@@ -95,9 +106,12 @@ fun NoStreamingEngineDialog(
     BackHandler { dismissWithAnim() }
 
     val animValue = dialogProgress.value
-    val scrimAlpha = if (reduceMotion) NetvioGlassTokens.ScrimAlpha else (NetvioGlassTokens.ScrimAlpha * animValue).coerceIn(0f, NetvioGlassTokens.ScrimAlpha)
-    val cardScale = if (reduceMotion) 1f else NetvioMotionTokens.DialogInitialScale + (1f - NetvioMotionTokens.DialogInitialScale) * animValue
-    val cardTranslationY = if (reduceMotion) 0f else (1f - animValue) * 24f
+    val targetScrim = if (isLiquidGlass) EuthopiarLiquidGlassTokens.DialogScrimAlpha else EuthopiarGlassTokens.ScrimAlpha
+    val scrimTint = if (isLiquidGlass) EuthopiarLiquidGlassTokens.DialogScrimTint else Color.Black
+    val scrimAlpha = if (reduceMotion) targetScrim else (targetScrim * animValue).coerceIn(0f, targetScrim)
+    val initialScale = if (isLiquidGlass) EuthopiarMotionTokens.LiquidDialogInitialScale else EuthopiarMotionTokens.DialogInitialScale
+    val cardScale = if (reduceMotion) 1f else initialScale + (1f - initialScale) * animValue
+    val cardTranslationY = if (reduceMotion) 0f else (1f - animValue) * (if (isLiquidGlass) 28f else 24f)
     val cardAlpha = if (reduceMotion) 1f else animValue.coerceIn(0f, 1f)
 
     val cardShape = RoundedCornerShape(NetvioGlassTokens.RadiusDialog)
@@ -117,7 +131,7 @@ fun NoStreamingEngineDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = scrimAlpha))
+                .background(scrimTint.copy(alpha = scrimAlpha))
         )
 
         // Modal Dialog Card
@@ -138,6 +152,12 @@ fun NoStreamingEngineDialog(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = { /* prevent dismiss on card click */ }
+                )
+                .glassElevationShadow(
+                    cornerRadius = EuthopiarGlassTokens.RadiusDialog,
+                    elevationAlpha = if (isLiquidGlass) 0.36f else 0.22f,
+                    ambientBlur = 20.dp,
+                    ambientDrop = 10.dp
                 )
                 .euthopiarGlassCard(
                     shape = cardShape,

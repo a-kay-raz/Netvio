@@ -1,7 +1,11 @@
 package com.netvio.ui.components
 
 import android.os.Build
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -37,6 +41,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -184,6 +189,12 @@ fun BoxScope.EuthopiarHeaderBackdrop(
                                 Modifier.background(fallbackColor)
                             }
                         )
+                )
+            }
+            if (!canUseHeaderLiquidGpu) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
                         .headerBottomEdgeIllumination(
                             glowColor = EuthopiarHeaderHazeTokens.BottomGlowColor,
                             glowAlpha = EuthopiarHeaderHazeTokens.BottomGlowAlpha,
@@ -288,6 +299,39 @@ fun EuthopiarStickyHeaderBar(
 }
 
 /**
+ * Netvio alias for [EuthopiarStickyHeaderBar] (the v1.6.0 rename left call sites
+ * referencing this name with no definition; delegates 1:1).
+ */
+@Composable
+fun NetvioStickyHeaderBar(
+    modifier: Modifier = Modifier,
+    visible: Boolean = true,
+    glassFraction: () -> Float = { 1f },
+    hazeState: HazeState? = null,
+    liquidBackdropController: LiquidBackdropController? = null,
+    showArtworkScrim: Boolean = false,
+    horizontalBasePadding: Dp? = null,
+    includeRailClearance: Boolean = true,
+    maxContentWidth: Dp = Dp.Unspecified,
+    extraBottomContent: (@Composable () -> Unit)? = null,
+    content: @Composable BoxScope.(isFloatingOverArtwork: Boolean) -> Unit
+) {
+    EuthopiarStickyHeaderBar(
+        modifier = modifier,
+        visible = visible,
+        glassFraction = glassFraction,
+        hazeState = hazeState,
+        liquidBackdropController = liquidBackdropController,
+        showArtworkScrim = showArtworkScrim,
+        horizontalBasePadding = horizontalBasePadding,
+        includeRailClearance = includeRailClearance,
+        maxContentWidth = maxContentWidth,
+        extraBottomContent = extraBottomContent,
+        content = content
+    )
+}
+
+/**
  * Top Header Bar over the Home feed.
  */
 @Composable
@@ -300,14 +344,30 @@ fun TopHeaderBar(
     liquidBackdropController: LiquidBackdropController? = null
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val profileManager = remember { com.netvio.data.profile.ProfileManager.getInstance(context) }
     val activeProfile by profileManager.activeProfile.collectAsState()
     var showProfileSheet by remember { mutableStateOf(false) }
     val isIgnitionActive by AppLaunchCoordinator.isIgnitionActive.collectAsState()
-    val wordmarkAlpha = if (isIgnitionActive) 0f else 1f
+    val isHeaderRevealReady by AppLaunchCoordinator.isHeaderRevealReady.collectAsState()
 
     val isAmoled = LocalAmoledMode.current
     val reduceMotion = LocalReduceMotion.current
+    val headerRevealTarget = !isIgnitionActive || isHeaderRevealReady || reduceMotion
+    val headerRevealAnim = remember { Animatable(if (headerRevealTarget) 1f else 0f) }
+
+    LaunchedEffect(headerRevealTarget, reduceMotion) {
+        if (!headerRevealTarget) {
+            headerRevealAnim.snapTo(0f)
+        } else if (reduceMotion || !isIgnitionActive) {
+            headerRevealAnim.snapTo(1f)
+        } else {
+            headerRevealAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 190, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f))
+            )
+        }
+    }
 
     EuthopiarStickyHeaderBar(
         modifier = modifier,
@@ -340,13 +400,32 @@ fun TopHeaderBar(
                         AppLaunchCoordinator.reportWordmarkTarget(pos)
                     }
                     .graphicsLayer {
-                        alpha = wordmarkAlpha
+                        val hp = headerRevealAnim.value
+                        alpha = hp
+                        translationY = if (!reduceMotion && hp < 0.999f) {
+                            (1f - hp) * with(density) { -3.dp.toPx() }
+                        } else {
+                            0f
+                        }
                     }
             )
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
+                modifier = if (isIgnitionActive && !reduceMotion) {
+                    Modifier.graphicsLayer {
+                        val hp = headerRevealAnim.value
+                        alpha = hp
+                        translationY = if (hp < 0.999f) {
+                            (1f - hp) * with(density) { -3.dp.toPx() }
+                        } else {
+                            0f
+                        }
+                    }
+                } else {
+                    Modifier
+                }
             ) {
                 HeaderGlassActionButton(
                     onClickLabel = "Profile: ${activeProfile.name}",

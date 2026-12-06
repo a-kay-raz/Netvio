@@ -66,6 +66,7 @@ import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.ShapeL
 import com.netvio.ui.theme.tabularNumbers
+import com.netvio.ui.util.findActivity
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
@@ -75,7 +76,7 @@ fun GoogleCloudAccountCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val activity = context as? Activity
+    val activity = remember(context) { context.findActivity() }
     val haptic = LocalHapticFeedback.current
     val snackbarController = LocalSnackbarController.current
     val scope = rememberCoroutineScope()
@@ -84,6 +85,8 @@ fun GoogleCloudAccountCard(
 
     val prefs = remember { PreferencesRepository.getInstance(context) }
     val syncManager = remember { SupabaseSyncManager.getInstance(context) }
+    val profileManager = remember(context) { com.netvio.data.profile.ProfileManager.getInstance(context) }
+    val activeProfile by profileManager.activeProfile.collectAsState()
 
     val session by syncManager.sessionFlow.collectAsState()
     val syncStatus by syncManager.syncStatus.collectAsState()
@@ -148,9 +151,13 @@ fun GoogleCloudAccountCard(
                 color = NetvioColors.HairlineBorder,
                 shape = ShapeL
             )
-            .padding(Dimens.spacing16)
     ) {
-        if (session == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Dimens.spacing16)
+        ) {
+            if (session == null) {
             // Unlinked State: Connect Google Account Card
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -207,7 +214,10 @@ fun GoogleCloudAccountCard(
                             enabled = !isConnecting,
                             scaleDown = NetvioMotionTokens.PressScaleLarge,
                             onClick = {
-                                if (activity == null) return@settingsPressable
+                                if (activity == null) {
+                                    snackbarController.show("Unable to launch Google Sign-In here. Please try reopening Settings.")
+                                    return@settingsPressable
+                                }
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 isConnecting = true
                                 scope.launch {
@@ -605,6 +615,7 @@ fun GoogleCloudAccountCard(
                     }
                 }
             }
+        }
         }
     }
 

@@ -126,8 +126,9 @@ fun ProviderDetailSheet(
             }
         }
     ) {
-        CompositionLocalProvider(LocalActiveHazeState provides null) {
-        ApplyWindowBlurEffect(enabled = effectiveBlur)
+        com.netvio.ui.components.IsolateSeparateWindowOverlayLocals {
+        val isDismissingSheet = com.netvio.ui.theme.rememberIsSheetDismissing(sheetState)
+        ApplyWindowBlurEffect(enabled = effectiveBlur, dismissing = isDismissingSheet)
         Column(
             modifier = Modifier
                 .fillMaxWidth()

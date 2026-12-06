@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -89,11 +91,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.netvio.data.preferences.PreferencesRepository
 import com.netvio.data.profile.CustomAvatarRepository
 import com.netvio.data.profile.ProfileManager
 import com.netvio.data.profile.ProfileType
 import com.netvio.data.profile.UserProfile
 import com.netvio.data.profile.defaultAvatarPresets
+import com.netvio.data.profile.normalizeProfileAvatarId
 import com.netvio.data.profile.hashPin
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.AppGlassTypography
@@ -121,12 +125,13 @@ import kotlinx.coroutines.launch
  * - Clean sentence-case section labels, tabular counters, >=48dp touch targets
  * - GPU-only sheet slide/drag, origin-aware role dropdown, and [LocalReduceMotion] compliance
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileStudioSheet(
     existingProfile: UserProfile?,
     canDelete: Boolean,
     onDismiss: () -> Unit,
-    onSave: (name: String, avatarId: String, role: ProfileType, isKids: Boolean, pin: String?, pinHash: String?) -> Unit,
+    onSave: (name: String, avatarId: String, role: ProfileType, isKids: Boolean, pin: String?, pinHash: String?, pixelBannerKey: String?) -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -135,21 +140,29 @@ fun ProfileStudioSheet(
     val reduceMotion = LocalReduceMotion.current
 
     val profileManager = remember { ProfileManager.getInstance(context) }
+    val preferencesRepository = remember { PreferencesRepository.getInstance(context) }
     val existingProfiles by profileManager.profiles.collectAsState()
+    val hiddenDefaultAvatars by preferencesRepository.hiddenDefaultAvatarIds.collectAsState(initial = emptySet())
 
     val initialName = remember { existingProfile?.name ?: "" }
-    val initialAvatarId = remember { existingProfile?.avatarId ?: "avatar_1" }
+    val initialAvatarId = remember {
+        normalizeProfileAvatarId(existingProfile?.avatarId)
+    }
     val initialRole = remember { existingProfile?.type ?: ProfileType.STANDARD }
     val initialIsKids = remember { existingProfile?.isKidsProfile ?: false }
     val initialPinHash = remember { existingProfile?.pinHash }
     val initialPlainPin = remember { existingProfile?.pin }
+    // Pixel banners are gift cosmetics, dropped in Netvio: no banner is ever equipped.
+    val initialBannerKey: String? = null
 
     var name by remember { mutableStateOf(initialName) }
     var selectedAvatarId by remember { mutableStateOf(initialAvatarId) }
+    var selectedBannerKey by remember { mutableStateOf(initialBannerKey) }
     var selectedRole by remember { mutableStateOf(initialRole) }
     var isKids by remember { mutableStateOf(initialIsKids) }
     var pinHash by remember { mutableStateOf(initialPinHash) }
     var plainPin by remember { mutableStateOf(initialPlainPin) }
+    var customizeAvatarRow by remember { mutableStateOf(false) }
 
     val isPinSet = !pinHash.isNullOrBlank() || !plainPin.isNullOrBlank()
 
@@ -179,6 +192,7 @@ fun ProfileStudioSheet(
 
     val hasUnsavedChanges = name.trim() != initialName.trim() ||
         selectedAvatarId != initialAvatarId ||
+        selectedBannerKey != initialBannerKey ||
         selectedRole != initialRole ||
         isKids != initialIsKids ||
         pinHash != initialPinHash ||
@@ -284,7 +298,7 @@ fun ProfileStudioSheet(
         validationError = null
         isSaving = true
         animateDismiss {
-            onSave(trimmedName, selectedAvatarId, selectedRole, isKids, plainPin, pinHash)
+            onSave(trimmedName, selectedAvatarId, selectedRole, isKids, plainPin, pinHash, selectedBannerKey)
         }
     }
 
@@ -297,7 +311,8 @@ fun ProfileStudioSheet(
             dismissOnBackPress = true
         )
     ) {
-        ApplyWindowBlurEffect()
+        com.netvio.ui.components.RegisterSeparateOverlayWindow()
+        ApplyWindowBlurEffect(dismissing = isClosingSheet)
         BoxWithConstraints(
             modifier = Modifier.fillMaxSize()
         ) {
@@ -501,124 +516,140 @@ fun ProfileStudioSheet(
 
                             Spacer(modifier = Modifier.height(Dimens.spacing24))
 
-                            // 3. Avatar Section
-                            Text(
-                                text = "Avatar",
-                                style = AppGlassTypography.sectionLabel
-                            )
+                            // 3. Avatar Section (8 default presets hideable/resettable + custom photo)
+                            val visibleDefaults = remember(defaultAvatarPresets, hiddenDefaultAvatars, selectedAvatarId) {
+                                defaultAvatarPresets.filter { it.id !in hiddenDefaultAvatars || it.id == selectedAvatarId }
+                            }
+                            val isCustomAvatarSelected = selectedAvatarId.startsWith("custom:")
+                            val totalAvatarSlots = visibleDefaults.size
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Avatar ($totalAvatarSlots)",
+                                    style = AppGlassTypography.sectionLabel
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (hiddenDefaultAvatars.isNotEmpty()) {
+                                        ProfileGlassPill(
+                                            text = "Reset defaults",
+                                            onClick = {
+                                                coroutineScope.launch {
+                                                    preferencesRepository.resetHiddenDefaultAvatars()
+                                                }
+                                            },
+                                            visualHeight = 28.dp,
+                                            horizontalPadding = 10.dp,
+                                            fontSize = 11
+                                        )
+                                    }
+                                    ProfileGlassPill(
+                                        text = if (customizeAvatarRow) "Done" else "Hide defaults",
+                                        onClick = { customizeAvatarRow = !customizeAvatarRow },
+                                        visualHeight = 28.dp,
+                                        horizontalPadding = 10.dp,
+                                        fontSize = 11
+                                    )
+                                }
+                            }
 
                             Spacer(modifier = Modifier.height(Dimens.spacing8))
                             HairlineDivider()
                             Spacer(modifier = Modifier.height(Dimens.spacing16))
 
-                            val allAvatarItems = defaultAvatarPresets
-                            val isCustomAvatarSelected = selectedAvatarId.startsWith("custom:")
-
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(Dimens.spacing12),
-                                modifier = Modifier.fillMaxWidth()
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12),
+                                verticalArrangement = Arrangement.spacedBy(Dimens.spacing12)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    for (i in 0 until minOf(5, allAvatarItems.size)) {
-                                        val preset = allAvatarItems[i]
-                                        val isSelected = selectedAvatarId == preset.id
-                                        Box(
-                                            modifier = Modifier.size(52.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            AvatarWithThinRing(
-                                                avatarId = preset.id,
-                                                avatarSize = Dimens.spacing48,
-                                                ringGap = Dimens.spacing2,
-                                                isSelected = isSelected,
-                                                showSelectedCheck = true,
-                                                isAvatarOption = true,
-                                                onClick = {
+                                visibleDefaults.forEach { preset ->
+                                    val isSelected = selectedAvatarId == preset.id
+                                    val canHideThis = customizeAvatarRow && totalAvatarSlots > 1 && !isSelected
+                                    Box(
+                                        modifier = Modifier.size(56.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        AvatarWithThinRing(
+                                            avatarId = preset.id,
+                                            avatarSize = Dimens.spacing48,
+                                            ringGap = Dimens.spacing2,
+                                            isSelected = isSelected && !customizeAvatarRow,
+                                            showSelectedCheck = true,
+                                            isAvatarOption = true,
+                                            onClick = {
+                                                if (canHideThis) {
+                                                    coroutineScope.launch {
+                                                        preferencesRepository.setDefaultAvatarHidden(preset.id, true)
+                                                    }
+                                                } else {
                                                     selectedAvatarId = preset.id
                                                     validationError = null
                                                     avatarError = null
                                                 }
-                                            )
+                                            }
+                                        )
+                                        if (canHideThis) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .size(18.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFFD93848))
+                                                    .border(1.dp, Color.Black, CircleShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Close,
+                                                    contentDescription = "Hide avatar",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(11.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Box(
+                                    modifier = Modifier.size(56.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    for (i in 5 until allAvatarItems.size) {
-                                        val preset = allAvatarItems[i]
-                                        val isSelected = selectedAvatarId == preset.id
-                                        Box(
-                                            modifier = Modifier.size(52.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            AvatarWithThinRing(
-                                                avatarId = preset.id,
-                                                avatarSize = Dimens.spacing48,
-                                                ringGap = Dimens.spacing2,
-                                                isSelected = isSelected,
-                                                showSelectedCheck = true,
-                                                isAvatarOption = true,
-                                                onClick = {
-                                                    selectedAvatarId = preset.id
-                                                    validationError = null
-                                                    avatarError = null
-                                                }
-                                            )
-                                        }
+                                    if (isCustomAvatarSelected) {
+                                        AvatarWithThinRing(
+                                            avatarId = selectedAvatarId,
+                                            avatarSize = Dimens.spacing48,
+                                            ringGap = Dimens.spacing2,
+                                            isSelected = true,
+                                            showSelectedCheck = true,
+                                            isAvatarOption = true,
+                                            onClick = { galleryLauncher.launch("image/*") }
+                                        )
+                                    } else {
+                                        DashedCircleButton(
+                                            size = Dimens.spacing48,
+                                            iconSize = Dimens.iconM,
+                                            contentDescription = "Upload custom photo",
+                                            onClick = { galleryLauncher.launch("image/*") }
+                                        )
                                     }
+                                }
 
+                                if (isCustomAvatarSelected) {
                                     Box(
-                                        modifier = Modifier.size(52.dp),
+                                        modifier = Modifier.size(56.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (isCustomAvatarSelected) {
-                                            AvatarWithThinRing(
-                                                avatarId = selectedAvatarId,
-                                                avatarSize = Dimens.spacing48,
-                                                ringGap = Dimens.spacing2,
-                                                isSelected = true,
-                                                showSelectedCheck = true,
-                                                isAvatarOption = true,
-                                                onClick = {
-                                                    galleryLauncher.launch("image/*")
-                                                }
-                                            )
-                                        } else {
-                                            DashedCircleButton(
-                                                size = Dimens.spacing48,
-                                                iconSize = Dimens.iconM,
-                                                contentDescription = "Upload custom photo",
-                                                onClick = {
-                                                    galleryLauncher.launch("image/*")
-                                                }
-                                            )
-                                        }
-                                    }
-
-                                    Box(
-                                        modifier = Modifier.size(52.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (isCustomAvatarSelected) {
-                                            DashedCircleButton(
-                                                size = Dimens.spacing48,
-                                                iconSize = Dimens.iconM,
-                                                contentDescription = "Upload new custom photo",
-                                                onClick = {
-                                                    galleryLauncher.launch("image/*")
-                                                }
-                                            )
-                                        } else {
-                                            Spacer(modifier = Modifier.size(52.dp))
-                                        }
+                                        DashedCircleButton(
+                                            size = Dimens.spacing48,
+                                            iconSize = Dimens.iconM,
+                                            contentDescription = "Upload new custom photo",
+                                            onClick = { galleryLauncher.launch("image/*") }
+                                        )
                                     }
                                 }
                             }

@@ -95,6 +95,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.netvio.R
 import com.netvio.core.sync.simkl.SimklClient
 import com.netvio.core.sync.trakt.TraktClient
+import com.netvio.data.preferences.GlassStyle
 import com.netvio.data.preferences.PreferencesRepository
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.AppGlassTypography
@@ -105,12 +106,16 @@ import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.NetvioRadii
+import com.netvio.ui.theme.EuthopiarLiquidGlassTokens
 import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalGlassStyle
 import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.ShapeM
 import com.netvio.ui.theme.ShapeS
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.euthopiarGlassCard
+import com.netvio.ui.theme.glassElevationShadow
 import com.netvio.ui.theme.netvioGlassCard
 import com.netvio.ui.theme.pressable
 import dev.chrisbanes.haze.HazeState
@@ -361,14 +366,20 @@ private fun OAuthTrackerConnectDialog(
     var tokenInput by remember { mutableStateOf("") }
     var isInputFocused by remember { mutableStateOf(false) }
 
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
     var entered by remember { mutableStateOf(reduceMotion) }
     LaunchedEffect(Unit) {
         entered = true
     }
 
+    val initialScale = if (isLiquidGlass) EuthopiarMotionTokens.LiquidDialogInitialScale else EuthopiarMotionTokens.DialogInitialScale
     val cardScale by animateFloatAsState(
-        targetValue = if (entered) 1f else NetvioMotionTokens.DialogInitialScale,
-        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringDialogScale,
+        targetValue = if (entered) 1f else initialScale,
+        animationSpec = when {
+            reduceMotion -> snap()
+            isLiquidGlass -> EuthopiarMotionTokens.SpringLiquidDialogEnter
+            else -> EuthopiarMotionTokens.SpringDialogScale
+        },
         label = "oauthDialogScale"
     )
     val cardAlpha by animateFloatAsState(
@@ -422,7 +433,10 @@ private fun OAuthTrackerConnectDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = NetvioGlassTokens.ScrimAlpha))
+                .background(
+                    (if (isLiquidGlass) EuthopiarLiquidGlassTokens.DialogScrimTint else Color.Black)
+                        .copy(alpha = if (isLiquidGlass) EuthopiarLiquidGlassTokens.DialogScrimAlpha else EuthopiarGlassTokens.ScrimAlpha)
+                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -453,8 +467,14 @@ private fun OAuthTrackerConnectDialog(
                         indication = null,
                         onClick = {}
                     )
-                    .netvioGlassCard(
-                        shape = RoundedCornerShape(NetvioGlassTokens.RadiusDialog),
+                    .glassElevationShadow(
+                        cornerRadius = EuthopiarGlassTokens.RadiusDialog,
+                        elevationAlpha = if (isLiquidGlass) 0.36f else 0.22f,
+                        ambientBlur = 20.dp,
+                        ambientDrop = 10.dp
+                    )
+                    .euthopiarGlassCard(
+                        shape = RoundedCornerShape(EuthopiarGlassTokens.RadiusDialog),
                         hazeState = hazeState,
                         isAmoled = isAmoled,
                         borderWidth = NetvioGlassTokens.HairlineWidth,

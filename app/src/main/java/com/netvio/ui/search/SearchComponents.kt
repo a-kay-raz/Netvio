@@ -94,6 +94,7 @@ import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.NetvioLiquidGlassTokens
 import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.NetvioRadii
+import com.netvio.ui.theme.GlassSurfaceRole
 import com.netvio.ui.theme.ImdbGold
 import com.netvio.ui.theme.LiquidGlassVariant
 import com.netvio.ui.theme.LocalAmoledMode
@@ -1168,7 +1169,8 @@ fun SearchGlassToast(
                 .netvioGlassCard(
                     shape = ShapeCard,
                     hazeState = hazeState,
-                    useSpecularBrush = true
+                    useSpecularBrush = true,
+                    surfaceRole = GlassSurfaceRole.COMPACT_PILL
                 )
                 .padding(start = Dimens.spacing16, end = Dimens.spacing8, top = Dimens.spacing4, bottom = Dimens.spacing4)
         ) {

@@ -1291,11 +1291,13 @@ internal fun PlayerGlassModalSheet(
         }
     ) {
         CompositionLocalProvider(
-            LocalPlayerHazeState provides null,
-            LocalActiveHazeState provides null
+            LocalPlayerHazeState provides null
         ) {
-            ApplyWindowBlurEffect(enabled = effectiveBlur)
-            content()
+            com.netvio.ui.components.IsolateSeparateWindowOverlayLocals {
+                val isDismissingSheet = com.netvio.ui.theme.rememberIsSheetDismissing(sheetState)
+                ApplyWindowBlurEffect(enabled = effectiveBlur, dismissing = isDismissingSheet)
+                content()
+            }
         }
     }
 }

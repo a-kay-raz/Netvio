@@ -64,6 +64,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -89,20 +90,16 @@ import com.netvio.ui.library.tabs.DownloadsLedgerTab
 import com.netvio.ui.library.tabs.PlaylistDetailView
 import com.netvio.ui.library.tabs.PlaylistsTab
 import com.netvio.ui.library.tabs.SavedWallTab
-import com.netvio.data.preferences.GlassStyle
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioMotionTokens
-import com.netvio.ui.theme.LocalGlassStyle
-import com.netvio.ui.theme.LocalLiquidBackdropController
 import com.netvio.ui.theme.LocalReduceMotion
-import com.netvio.ui.theme.LocalUiBlurEnabled
 import com.netvio.ui.theme.LocalWindowDimensions
 import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.QuietRecedeMotionTokens
 import com.netvio.ui.theme.ShapeCard
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
-import com.netvio.ui.theme.isLiquidGlassCaptureSupported
-import com.netvio.ui.theme.liquidBackdropSource
+import com.netvio.ui.theme.performQuietRemovalHaptic
 import com.netvio.ui.theme.pressable
 import com.netvio.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
@@ -143,6 +140,7 @@ fun LibraryScreen(
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val hapticFeedback = LocalHapticFeedback.current
+    val view = LocalView.current
     val windowDimensions = LocalWindowDimensions.current
     val reduceMotion = LocalReduceMotion.current
     val snackbarController = LocalSnackbarController.current
@@ -154,6 +152,7 @@ fun LibraryScreen(
     val downloads by viewModel.downloads.collectAsState()
     val downloadsMap by viewModel.downloadsMap.collectAsState()
     val items by viewModel.items.collectAsState()
+    val savedRemovalStates by viewModel.savedRemovalStates.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
     val historyMap by viewModel.historyMap.collectAsState()
     val continueWatchingList by viewModel.continueWatching.collectAsState(initial = emptyList())
@@ -259,9 +258,6 @@ fun LibraryScreen(
         }
     }
 
-    val sharedLiquidController = LocalLiquidBackdropController.current
-    val captureLiquidBackdrop = isLiquidGlassCaptureSupported()
-
     CompositionLocalProvider(
         com.netvio.ui.longpress.LocalLongPressHazeState provides hazeState
     ) {
@@ -269,8 +265,6 @@ fun LibraryScreen(
         LibraryAmbientHazeBackground(
             tabIndex = pagerState.currentPage,
             hazeState = hazeState,
-            liquidController = sharedLiquidController,
-            captureLiquid = captureLiquidBackdrop && selectedPlaylistForDetail == null,
             modifier = Modifier.fillMaxSize()
         ) {
         AnimatedContent(
@@ -570,14 +564,29 @@ fun LibraryScreen(
 
                                     if (countForTab > 0) {
                                         Spacer(modifier = Modifier.width(Dimens.spacing8))
-                                        Text(
-                                            text = "$countForTab",
-                                            style = LibraryTypography.metadata11.copy(
-                                                fontSize = 11.sp,
-                                                color = countColor
-                                            ).tabularNumbers(),
-                                            maxLines = 1
-                                        )
+                                        AnimatedContent(
+                                            targetState = countForTab,
+                                            transitionSpec = {
+                                                if (reduceMotion) {
+                                                    fadeIn(snap()) togetherWith fadeOut(snap())
+                                                } else {
+                                                    (fadeIn(tween(QuietRecedeMotionTokens.CountBadgeDurationMs)) +
+                                                        slideInVertically(tween(QuietRecedeMotionTokens.CountBadgeDurationMs)) { -it / 2 }) togetherWith
+                                                    (fadeOut(tween(140)) +
+                                                        slideOutVertically(tween(140)) { it / 2 })
+                                                }
+                                            },
+                                            label = "libraryTabCount"
+                                        ) { animatedCount ->
+                                            Text(
+                                                text = "$animatedCount",
+                                                style = LibraryTypography.metadata11.copy(
+                                                    fontSize = 11.sp,
+                                                    color = countColor
+                                                ).tabularNumbers(),
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
 
                                     // Downloads tab: subtle 4dp live-state dot if any active download
@@ -739,6 +748,7 @@ fun LibraryScreen(
                             },
                             onExploreClick = onExploreClick,
                             gridState = savedGridState,
+                            removalStates = savedRemovalStates,
                             hazeState = hazeState
                         )
 
@@ -904,8 +914,16 @@ fun LibraryScreen(
                     viewModel.deleteSelectedDownloads()
                     snackbarController.show("Deleted $count download${if (count != 1) "s" else ""}")
                 } else {
+                    performQuietRemovalHaptic(view)
                     val toRemove = items.filter { it.id in selectedItemIds }
-                    viewModel.removeFromCurrentFilterWithUndo(toRemove) { undoAction ->
+                    val visibleIdsInOrder = savedGridState.layoutInfo.visibleItemsInfo
+                        .mapNotNull { it.key as? String }
+                    viewModel.exitSelectionMode()
+                    viewModel.requestRemoveFromCurrentFilterWithUndo(
+                        itemsToRemove = toRemove,
+                        visibleIdsInOrder = visibleIdsInOrder,
+                        reduceMotion = reduceMotion
+                    ) { undoAction ->
                         snackbarController.show(
                             message = "Removed $count title${if (count != 1) "s" else ""}",
                             actionLabel = "Undo",
@@ -914,7 +932,6 @@ fun LibraryScreen(
                             undoAction()
                         }
                     }
-                    viewModel.exitSelectionMode()
                 }
             },
             onDismiss = { showConfirmDeleteDialog = false }

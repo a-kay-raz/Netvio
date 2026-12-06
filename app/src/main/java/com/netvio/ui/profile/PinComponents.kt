@@ -374,7 +374,7 @@ fun PinChallengeDialog(
         onDismissRequest = { animateDismiss(onDismissRequest) },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        ApplyWindowBlurEffect()
+        ApplyWindowBlurEffect(dismissing = isClosing)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -667,7 +667,7 @@ fun PinCreatorDialog(
         onDismissRequest = { animateDismiss(onDismissRequest) },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        ApplyWindowBlurEffect()
+        ApplyWindowBlurEffect(dismissing = isClosing)
         Box(
             modifier = Modifier
                 .fillMaxSize()

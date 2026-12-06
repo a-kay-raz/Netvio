@@ -30,14 +30,16 @@ fun ManageProfileDialog(
         existingProfile = profile,
         canDelete = canDelete,
         onDismiss = onDismissRequest,
-        onSave = { name, avatarId, role, isKids, pin, pinHash ->
+        onSave = { name, avatarId, role, isKids, pin, pinHash, pixelBannerKey ->
             val updated = profile.copy(
                 name = name,
                 avatarId = avatarId,
+                avatarPresetId = avatarId,
                 type = role,
                 isKids = isKids,
                 pin = pin,
-                pinHash = pinHash
+                pinHash = pinHash,
+                isLocked = !pinHash.isNullOrBlank() || !pin.isNullOrBlank(),
             )
             profileManager.updateProfile(updated)
             onProfileUpdated(updated)
