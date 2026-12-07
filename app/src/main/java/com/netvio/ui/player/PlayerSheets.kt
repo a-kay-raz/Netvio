@@ -1254,7 +1254,6 @@ internal fun PlayerGlassModalSheet(
     LaunchedEffect(Unit) {
         com.netvio.core.p2p.P2pStreamingEngine.prewarmEngine(context)
     }
-    }
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
