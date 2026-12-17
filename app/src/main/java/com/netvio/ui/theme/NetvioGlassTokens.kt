@@ -83,7 +83,10 @@ fun Context.isLowEndHardware(): Boolean {
  * Gold-standard frosted glassmorphism tokens centralized as the sole source of truth for
  * floating navigation, player HUD overlays, modal sheets, dialogs, and popovers.
  */
-object EuthopiarGlassTokens {
+/** Upstream name kept as an alias so merged upstream call sites keep compiling. */
+typealias EuthopiarGlassTokens = NetvioGlassTokens
+
+object NetvioGlassTokens {
     val BlurRadius: Dp = 24.dp
     val BlurRadiusCompact: Dp = 18.dp
     val RadiusDialog: Dp = EuthopiarRadii.dialog
@@ -277,9 +280,6 @@ fun rememberIsSheetDismissing(sheetState: SheetState): Boolean {
  * clearing window blur immediately on [dismissing] or disposal so there is no post-dismiss lag.
  */
 @Composable
-/** Netvio name for the upstream glass tokens; kept so existing Netvio code (and NetvioGlassDialog) keeps compiling. */
-typealias NetvioGlassTokens = EuthopiarGlassTokens
-
 fun ApplyWindowBlurEffect(
     enabled: Boolean = LocalUiBlurEnabled.current,
     blurRadiusPx: Int = 76,
@@ -461,7 +461,7 @@ fun Modifier.euthopiarGlassCard(
                             pressProgress = pressProgress
                         )
                         else -> EuthopiarGlassTokens.appleDarkTints(
-                            material = EuthopiarGlassTokens.AppleHazeMaterial.REGULAR,
+                            material = NetvioGlassTokens.AppleHazeMaterial.REGULAR,
                             isAmoled = resolvedAmoled
                         )
                     }
@@ -511,30 +511,27 @@ fun Modifier.euthopiarGlassCard(
 fun Modifier.netvioGlassCard(
     shape: Shape = RoundedCornerShape(NetvioGlassTokens.RadiusDialog),
     hazeState: HazeState? = null,
-    isAmoled: Boolean = false,
+    isAmoled: Boolean? = null,
     borderWidth: Dp = NetvioGlassTokens.HairlineWidth,
-    borderColor: Color = NetvioGlassTokens.HairlineBorder
-): Modifier = composed {
-    val uiBlurEnabled = LocalUiBlurEnabled.current
-    val cardFill = NetvioGlassTokens.cardFill(isAmoled)
-    val fallback = NetvioGlassTokens.fallbackFill(isAmoled)
-
-    this
-        .clip(shape)
-        .then(
-            if (uiBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null) {
-                Modifier.hazeEffect(state = hazeState) {
-                    blurRadius = NetvioGlassTokens.BlurRadius
-                    tints = listOf(HazeTint(cardFill))
-                    fallbackTint = HazeTint(fallback)
-                }
-            } else {
-                Modifier.background(fallback, shape)
-            }
-        )
-        .border(
-            width = borderWidth,
-            color = borderColor,
-            shape = shape
-        )
-}
+    borderColor: Color = NetvioGlassTokens.HairlineBorder,
+    blurRadius: Dp = NetvioGlassTokens.AppleFrostBlurRadius,
+    useSpecularBrush: Boolean = false,
+    cornerRadius: Dp = NetvioGlassTokens.RadiusDialog,
+    useLiveRefraction: Boolean = false,
+    pressProgress: Float = 0f,
+    surfaceRole: GlassSurfaceRole = GlassSurfaceRole.MODAL_DIALOG,
+    useLocalActiveHaze: Boolean = true
+): Modifier = euthopiarGlassCard(
+    shape = shape,
+    hazeState = hazeState,
+    isAmoled = isAmoled,
+    borderWidth = borderWidth,
+    borderColor = borderColor,
+    blurRadius = blurRadius,
+    useSpecularBrush = useSpecularBrush,
+    cornerRadius = cornerRadius,
+    useLiveRefraction = useLiveRefraction,
+    pressProgress = pressProgress,
+    surfaceRole = surfaceRole,
+    useLocalActiveHaze = useLocalActiveHaze
+)

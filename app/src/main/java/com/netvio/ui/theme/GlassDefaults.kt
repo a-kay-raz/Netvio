@@ -28,12 +28,12 @@ object GlassDefaults {
      */
     fun appleNavbarTints(isAmoled: Boolean): List<dev.chrisbanes.haze.HazeTint> =
         EuthopiarGlassTokens.appleDarkTints(
-            material = EuthopiarGlassTokens.AppleHazeMaterial.THIN,
+            material = NetvioGlassTokens.AppleHazeMaterial.THIN,
             isAmoled = isAmoled
         )
 
     fun appleChromeTints(
-        material: EuthopiarGlassTokens.AppleHazeMaterial,
+        material: NetvioGlassTokens.AppleHazeMaterial,
         isAmoled: Boolean
     ): List<dev.chrisbanes.haze.HazeTint> =
         EuthopiarGlassTokens.appleDarkTints(material = material, isAmoled = isAmoled)

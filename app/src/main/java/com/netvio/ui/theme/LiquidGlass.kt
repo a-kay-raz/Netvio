@@ -1560,7 +1560,7 @@ fun Modifier.adaptiveGlassSurface(
     shape: Shape,
     cornerRadius: Dp,
     hazeState: HazeState?,
-    appleHazeMaterial: EuthopiarGlassTokens.AppleHazeMaterial = EuthopiarGlassTokens.AppleHazeMaterial.THIN,
+    appleHazeMaterial: NetvioGlassTokens.AppleHazeMaterial = NetvioGlassTokens.AppleHazeMaterial.THIN,
     pressProgress: Float = 0f,
     isAmoled: Boolean = LocalAmoledMode.current,
     variant: LiquidGlassVariant = LiquidGlassVariant.DARK_CRYSTAL,
