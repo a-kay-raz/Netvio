@@ -3,6 +3,7 @@ package com.netvio.core.model
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
+@Serializable
 enum class MediaType { MOVIE, TV_SERIES, ANIME, LIVE_TV }
 
 @Serializable
@@ -31,6 +32,7 @@ data class MediaItem(
     val genres: List<String> = emptyList(),
     val releaseDate: String? = null,
     val releaseStatus: ReleaseStatus? = null,
+    val episodeCount: Int? = null
 ) {
     fun withEnrichment(
         logoUrl: String? = this.logoUrl,
@@ -42,7 +44,8 @@ data class MediaItem(
         rottenTomatoesRating: String? = this.rottenTomatoesRating,
         genres: List<String> = this.genres,
         releaseDate: String? = this.releaseDate,
-        releaseStatus: ReleaseStatus? = this.releaseStatus
+        releaseStatus: ReleaseStatus? = this.releaseStatus,
+        episodeCount: Int? = this.episodeCount
     ): MediaItem {
         return this.copy(
             logoUrl = logoUrl ?: this.logoUrl,
@@ -54,7 +57,8 @@ data class MediaItem(
             rottenTomatoesRating = rottenTomatoesRating ?: this.rottenTomatoesRating,
             genres = if (genres.isNotEmpty()) genres else this.genres,
             releaseDate = releaseDate ?: this.releaseDate,
-            releaseStatus = releaseStatus ?: this.releaseStatus
+            releaseStatus = releaseStatus ?: this.releaseStatus,
+            episodeCount = episodeCount ?: this.episodeCount
         )
     }
 }

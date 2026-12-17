@@ -6,11 +6,15 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil3.imageLoader
 import coil3.request.ImageRequest
+import coil3.request.transformations
 import com.netvio.core.addons.AddonRepository
+import com.netvio.core.addons.CatalogMetadataMediator
 import com.netvio.core.model.CatalogRow
 import com.netvio.core.model.MediaItem
+import com.netvio.core.model.MediaType
 import com.netvio.core.repository.ProviderRepository
 import com.netvio.core.util.AppSessionManager
+import com.netvio.ui.util.TrimTransparentTransformation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -23,8 +27,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -44,12 +48,15 @@ import com.netvio.ui.util.UserError
 import com.netvio.ui.util.toUserError
 import kotlinx.coroutines.Job
 
-enum class HomeFilterTab(val label: String) {
-    ALL("All"),
-    MOVIES("Movies"),
-    TV_SHOWS("TV Shows"),
-    ANIME("Anime"),
-    TRENDING("Trending")
+enum class HomeFilterTab(
+    val label: String,
+    @androidx.annotation.StringRes val labelRes: Int
+) {
+    ALL("All", com.netvio.R.string.home_tab_all),
+    MOVIES("Movies", com.netvio.R.string.home_tab_movies),
+    TV_SHOWS("TV Shows", com.netvio.R.string.home_tab_tv_shows),
+    ANIME("Anime", com.netvio.R.string.home_tab_anime),
+    TRENDING("Trending", com.netvio.R.string.home_tab_trending)
 }
 
 sealed interface HomeUiState {
@@ -59,7 +66,8 @@ sealed interface HomeUiState {
         val catalogRows: List<CatalogRow>,
         val availableTabs: List<HomeFilterTab> = listOf(HomeFilterTab.ALL),
         val filteredRows: List<CatalogRow> = catalogRows,
-        val rowsByTab: Map<HomeFilterTab, List<CatalogRow>> = emptyMap()
+        val rowsByTab: Map<HomeFilterTab, List<CatalogRow>> = emptyMap(),
+        val heroItemsByTab: Map<HomeFilterTab, List<MediaItem>> = emptyMap()
     ) : HomeUiState
     data class Error(
         val error: UserError = UserError.Unknown,
@@ -118,12 +126,15 @@ class HomeViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     val universalTopTen: StateFlow<List<MediaItem>> =
         _selectedTab.flatMapLatest { tab ->
-            val mediaType = when (tab) {
-                HomeFilterTab.ANIME -> com.netvio.core.model.MediaType.ANIME
-                HomeFilterTab.TV_SHOWS -> com.netvio.core.model.MediaType.TV_SERIES
-                else -> com.netvio.core.model.MediaType.MOVIE
+            when (tab) {
+                HomeFilterTab.TRENDING -> topTenRepository.observeTopTen(MediaType.MOVIE)
+                    .map { items -> items.filter { isTopTenSafe(it) } }
+                HomeFilterTab.TV_SHOWS -> topTenRepository.observeTopTen(MediaType.TV_SERIES)
+                    .map { items -> items.filter { isTopTenSafe(it) } }
+                HomeFilterTab.ANIME -> topTenRepository.observeTopTen(MediaType.ANIME)
+                    .map { items -> items.filter { isTopTenSafe(it) } }
+                else -> topTenRepository.observeTopTen(MediaType.MOVIE)
             }
-            topTenRepository.observeTopTen(mediaType)
         }.stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5000),
@@ -241,11 +252,23 @@ class HomeViewModel(
 
     private var rawCatalogRows: List<CatalogRow> = emptyList()
     private var rawHeroItems: List<MediaItem> = emptyList()
+    private var rawHeroItemsByTab: Map<HomeFilterTab, List<MediaItem>> = emptyMap()
     private var computedTabs: List<HomeFilterTab> = listOf(HomeFilterTab.ALL)
     private var animeCatalogRows: List<CatalogRow> = emptyList()
+    private var lastHeroSeed: Long = 0L
+    private val resolvedHeroLogoCache = mutableMapOf<String, String>()
     private var animeLoadJob: kotlinx.coroutines.Job? = null
     private val _isAnimeLoading = MutableStateFlow(false)
     val isAnimeLoading: StateFlow<Boolean> = _isAnimeLoading.asStateFlow()
+
+    private fun isTopTenSafe(item: MediaItem): Boolean {
+        if ((item.episodeCount ?: 0) > MAX_HERO_EPISODE_COUNT) return false
+        if (item.genres.any { it.equals("Soap", ignoreCase = true) }) return false
+        if (item.type == MediaType.TV_SERIES &&
+            com.netvio.core.util.TmdbBridge.isIndianTvSerial(item)
+        ) return false
+        return true
+    }
 
     private fun deduplicateCatalogRows(rows: List<CatalogRow>): List<CatalogRow> {
         val seen = mutableSetOf<String>()
@@ -287,6 +310,30 @@ class HomeViewModel(
         }
     }
 
+    private fun buildHeroMap(
+        tabs: List<HomeFilterTab>,
+        rowsMap: Map<HomeFilterTab, List<CatalogRow>>,
+        allHeroes: List<MediaItem> = rawHeroItems
+    ): Map<HomeFilterTab, List<MediaItem>> {
+        val topTenFallback = universalTopTen.value
+        return tabs.associateWith { tab ->
+            val baseList = if (tab == HomeFilterTab.ALL && allHeroes.isNotEmpty()) {
+                allHeroes.filter { isHeroEligible(it) }.takeIf { it.isNotEmpty() }
+                    ?: buildHeroItemsForTab(tab, rowsMap[tab].orEmpty(), topTenFallback, lastHeroSeed)
+            } else {
+                buildHeroItemsForTab(tab, rowsMap[tab].orEmpty(), topTenFallback, lastHeroSeed)
+            }
+            baseList.map { item ->
+                if (!item.logoUrl.isNullOrBlank()) {
+                    item
+                } else {
+                    val backfilled = resolvedHeroLogoCache[item.id]
+                    if (!backfilled.isNullOrBlank()) item.copy(logoUrl = backfilled) else item
+                }
+            }
+        }
+    }
+
     fun selectTab(tab: HomeFilterTab) {
         _selectedTab.value = tab
         updateSuccessState()
@@ -318,13 +365,18 @@ class HomeViewModel(
     private fun updateSuccessState() {
         if (rawCatalogRows.isEmpty()) return
         val rowsMap = computedTabs.associateWith { tab -> filterRowsForTab(tab, rawCatalogRows) }
-        val filtered = rowsMap[_selectedTab.value] ?: filterRowsForTab(_selectedTab.value, rawCatalogRows)
+        val heroMap = buildHeroMap(computedTabs, rowsMap, rawHeroItems)
+        rawHeroItemsByTab = heroMap
+        val currentTab = _selectedTab.value
+        val filtered = rowsMap[currentTab] ?: filterRowsForTab(currentTab, rawCatalogRows)
+        val activeHeroes = heroMap[currentTab]?.takeIf { it.isNotEmpty() } ?: rawHeroItems
         _uiState.value = HomeUiState.Success(
-            heroItems = rawHeroItems,
+            heroItems = activeHeroes,
             catalogRows = rawCatalogRows,
             availableTabs = computedTabs,
             filteredRows = filtered,
-            rowsByTab = rowsMap
+            rowsByTab = rowsMap,
+            heroItemsByTab = heroMap
         )
     }
 
@@ -334,7 +386,9 @@ class HomeViewModel(
             HomeFilterTab.TRENDING -> {
                 val trendingRows = rows.filter { row ->
                     val t = row.title.lowercase()
-                    t.contains("trend") || t.contains("popular") || t.contains("featured") || t.contains("top")
+                    val eb = row.eyebrow?.lowercase().orEmpty()
+                    t.contains("trend") || t.contains("popular") || t.contains("featured") || t.contains("top") ||
+                        eb == "trending" || eb == "spotlight"
                 }
                 if (trendingRows.isNotEmpty()) trendingRows else rows.take(2)
             }
@@ -658,8 +712,10 @@ class HomeViewModel(
 
     private var loadCatalogJob: kotlinx.coroutines.Job? = null
     private var warmupJob: kotlinx.coroutines.Job? = null
+    private var heroLogoBackfillJob: kotlinx.coroutines.Job? = null
 
     fun loadCatalog() {
+        heroLogoBackfillJob?.cancel()
         val prevJob = loadCatalogJob
         loadCatalogJob = viewModelScope.launch {
             prevJob?.cancelAndJoin()
@@ -766,6 +822,7 @@ class HomeViewModel(
         val providerHash = currentProvider.hashCode().toLong()
         val sessionIdx = AppSessionManager.getSessionIndex().toLong()
         val combinedSeed = (providerHash * 37L) xor (sessionIdx * 10007L)
+        lastHeroSeed = combinedSeed
         val providerRandom = kotlin.random.Random(combinedSeed)
 
         // 3. Select hero candidates from the top visible TMDB rows so they never get diluted by Stremio rows.
@@ -782,7 +839,23 @@ class HomeViewModel(
 
         // Indian TV serials are filtered out of hero candidates: Netvio's
         // catalog is Indian-only, so this always applies (no region system).
-        val candidates = rawCandidates.filterNot { com.netvio.core.util.TmdbBridge.isIndianTvSerial(it) }
+        // Cached logos are hydrated up front so the carousel paints with
+        // wordmarks instead of waiting on the background resolver.
+        val candidates = rawCandidates
+            .filter { isHeroEligible(it) }
+            .map { item ->
+                if (!item.logoUrl.isNullOrBlank()) {
+                    item
+                } else {
+                    val isTv = item.type == MediaType.TV_SERIES || item.type == MediaType.ANIME
+                    val cachedLogo = com.netvio.core.util.TmdbBridge.getCachedLogo(item.id, isTv)
+                        ?: CatalogMetadataMediator.getCachedLogoUrl(item.id)
+                    if (!cachedLogo.isNullOrBlank()) item.copy(logoUrl = cachedLogo) else item
+                }
+            }
+
+        val skipVaultHeroCalls = com.netvio.core.util.TmdbBridge.isStaticCatalogReady() ||
+            com.netvio.core.util.TmdbBridge.isQuotaLimited()
 
         val candidatesWithLogos = candidates.filter { !it.logoUrl.isNullOrBlank() }.shuffled(providerRandom)
         val otherCandidates = candidates.filter { it.logoUrl.isNullOrBlank() }.shuffled(providerRandom)
@@ -821,18 +894,35 @@ class HomeViewModel(
             rows
         }
 
+        val resolvedLogosById = heroItems
+            .mapNotNull { h -> h.logoUrl?.takeIf { it.isNotBlank() }?.let { h.id to it } }
+            .toMap()
+        resolvedHeroLogoCache.putAll(resolvedLogosById)
+
         val enrichedRows = processedRows.map { row ->
-            val t = row.title.lowercase()
+            val hydratedItems = row.items.map { item ->
+                if (!item.logoUrl.isNullOrBlank()) {
+                    item
+                } else {
+                    val isTv = item.type == MediaType.TV_SERIES || item.type == MediaType.ANIME
+                    val cachedLogo = resolvedLogosById[item.id]
+                        ?: com.netvio.core.util.TmdbBridge.getCachedLogo(item.id, isTv)
+                        ?: CatalogMetadataMediator.getCachedLogoUrl(item.id)
+                    if (!cachedLogo.isNullOrBlank()) item.copy(logoUrl = cachedLogo) else item
+                }
+            }
+            val rowWithLogos = row.copy(items = hydratedItems)
+            val t = rowWithLogos.title.lowercase()
             when {
-                t.contains("trend") -> row.copy(
-                    subtitle = row.subtitle ?: "Based on recent views",
-                    eyebrow = row.eyebrow ?: "RIGHT NOW"
+                t.contains("trend") -> rowWithLogos.copy(
+                    subtitle = rowWithLogos.subtitle ?: "Based on recent views",
+                    eyebrow = rowWithLogos.eyebrow ?: "RIGHT NOW"
                 )
-                t.contains("popular") -> row.copy(
-                    subtitle = row.subtitle ?: "Most watched this week",
-                    eyebrow = row.eyebrow ?: "FEATURED"
+                t.contains("popular") -> rowWithLogos.copy(
+                    subtitle = rowWithLogos.subtitle ?: "Most watched this week",
+                    eyebrow = rowWithLogos.eyebrow ?: "FEATURED"
                 )
-                else -> row
+                else -> rowWithLogos
             }
         }
 
@@ -848,6 +938,8 @@ class HomeViewModel(
         }
 
         val rowsMap = computedTabs.associateWith { tab -> filterRowsForTab(tab, enrichedRows) }
+        val heroMap = buildHeroMap(computedTabs, rowsMap, heroItems)
+        rawHeroItemsByTab = heroMap
         val filtered = rowsMap[_selectedTab.value] ?: filterRowsForTab(_selectedTab.value, enrichedRows)
 
         if (!coroutineContext.isActive) return
@@ -857,25 +949,49 @@ class HomeViewModel(
             catalogRows = enrichedRows,
             availableTabs = computedTabs,
             filteredRows = filtered,
-            rowsByTab = rowsMap
+            rowsByTab = rowsMap,
+            heroItemsByTab = heroMap
         )
+
+        // Preload anime catalog quietly in background so swiping to Anime renders Hero + rows immediately
+        if (animeCatalogRows.isEmpty()) {
+            loadAnimeCatalogIfNeeded()
+        }
 
         // 5. Preload above-the-fold hero & first two rows gently without flooding Coil's network queue
         viewModelScope.launch(Dispatchers.IO) {
             val app = getApplication<Application>()
             val imageLoader = app.imageLoader
 
-            val heroUrls = heroItems.take(2).flatMap { item ->
-                listOfNotNull(item.backdropUrl, item.logoUrl)
-            }
+            val heroBackdropUrls = heroItems.take(2).mapNotNull { it.backdropUrl }
+            val heroLogoUrls = heroItems.take(4).mapNotNull { it.logoUrl }.distinct()
             val visiblePosterUrls = rows.take(2).flatMap { it.items.take(6) }
                 .mapNotNull { it.posterUrl }
 
-            val allPreloadUrls = (heroUrls + visiblePosterUrls).distinct()
-            for (url in allPreloadUrls) {
+            for (logoUrl in heroLogoUrls) {
+                try {
+                    val req = ImageRequest.Builder(app)
+                        .data(logoUrl)
+                        .size(600, 260)
+                        .transformations(TrimTransparentTransformation())
+                        .build()
+                    imageLoader.enqueue(req)
+                } catch (_: Exception) {}
+            }
+            for (url in heroBackdropUrls.distinct()) {
                 try {
                     val req = ImageRequest.Builder(app)
                         .data(url)
+                        .size(1080, 608)
+                        .build()
+                    imageLoader.enqueue(req)
+                } catch (_: Exception) {}
+            }
+            for (url in visiblePosterUrls.distinct()) {
+                try {
+                    val req = ImageRequest.Builder(app)
+                        .data(url)
+                        .size(342, 513)
                         .build()
                     imageLoader.enqueue(req)
                 } catch (_: Exception) {}
@@ -885,7 +1001,9 @@ class HomeViewModel(
         // Resolve hero logos in the background and refresh the hero
         // carousel when they arrive. The guard keeps a stale refresh
         // from overwriting a newer catalog load.
-        viewModelScope.launch(Dispatchers.IO) {
+        heroLogoBackfillJob?.cancel()
+        heroLogoBackfillJob = viewModelScope.launch(Dispatchers.IO) {
+            if (skipVaultHeroCalls) return@launch
             val resolved = coroutineScope {
                 heroItems.map { item ->
                     async {
@@ -904,6 +1022,9 @@ class HomeViewModel(
                 }.awaitAll()
             }
             if (!isActive) return@launch
+            resolvedHeroLogoCache.putAll(
+                resolved.mapNotNull { h -> h.logoUrl?.takeIf { it.isNotBlank() }?.let { h.id to it } }.toMap()
+            )
             if (rawHeroItems == heroItems && resolved != heroItems) {
                 rawHeroItems = resolved
                 updateSuccessState()
@@ -962,18 +1083,95 @@ internal fun classifyCatalogItem(item: MediaItem, rowTitle: String): HomeFilterT
     return HomeFilterTab.MOVIES
 }
 
+internal const val MAX_HERO_EPISODE_COUNT = 100
+
+internal fun isHeroEligible(
+    item: MediaItem,
+    isSoapCheck: (MediaItem) -> Boolean = { com.netvio.core.util.TmdbBridge.isIndianTvSerial(it) }
+): Boolean {
+    if (item.backdropUrl.isNullOrBlank() && item.posterUrl.isNullOrBlank()) return false
+    if ((item.episodeCount ?: 0) > MAX_HERO_EPISODE_COUNT) return false
+    if (item.genres.any { it.equals("Soap", ignoreCase = true) }) return false
+    if (item.type == MediaType.TV_SERIES && isSoapCheck(item)) return false
+    return true
+}
+
+internal fun buildHeroItemsForTab(
+    tab: HomeFilterTab,
+    tabRows: List<CatalogRow>,
+    topTenFallback: List<MediaItem>,
+    seed: Long,
+    isSoapCheck: (MediaItem) -> Boolean = { com.netvio.core.util.TmdbBridge.isIndianTvSerial(it) }
+): List<MediaItem> {
+    val cleanRows = tabRows.filterNot { row ->
+        val t = row.title.lowercase()
+        val eb = row.eyebrow?.lowercase().orEmpty()
+        t.contains("serial") || t.contains("soap") || eb.contains("serial")
+    }
+
+    val rawPool = when (tab) {
+        HomeFilterTab.MOVIES -> (cleanRows.flatMap { it.items } + topTenFallback)
+            .filter { it.type == MediaType.MOVIE }
+        HomeFilterTab.TV_SHOWS -> (cleanRows.flatMap { it.items } + topTenFallback)
+            .filter { it.type == MediaType.TV_SERIES }
+        HomeFilterTab.ANIME -> {
+            val combined = cleanRows.flatMap { row ->
+                row.items.filter { it.type == MediaType.ANIME || classifyCatalogItem(it, row.title) == HomeFilterTab.ANIME }
+            } + topTenFallback
+            val animeTyped = combined.filter { it.type == MediaType.ANIME }
+            if (animeTyped.isNotEmpty()) animeTyped else combined
+        }
+        HomeFilterTab.TRENDING -> {
+            val trendingRows = cleanRows.filter { row ->
+                val t = row.title.lowercase()
+                val eb = row.eyebrow?.lowercase().orEmpty()
+                t.contains("trend") || t.contains("popular") || t.contains("spotlight") ||
+                    eb == "trending" || eb == "spotlight"
+            }
+            (trendingRows.ifEmpty { cleanRows }.flatMap { it.items } + topTenFallback)
+        }
+        HomeFilterTab.ALL -> cleanRows.flatMap { it.items } + topTenFallback
+    }
+
+    val eligible = rawPool
+        .distinctBy { it.id.trim().removePrefix("tmdb:").removePrefix("tmdb/").lowercase(java.util.Locale.US) }
+        .filter { isHeroEligible(it, isSoapCheck) }
+        .map { item ->
+            if (!item.logoUrl.isNullOrBlank()) {
+                item
+            } else {
+                val isTv = item.type == MediaType.TV_SERIES || item.type == MediaType.ANIME
+                val cachedLogo = com.netvio.core.util.TmdbBridge.getCachedLogo(item.id, isTv)
+                    ?: CatalogMetadataMediator.getCachedLogoUrl(item.id)
+                if (!cachedLogo.isNullOrBlank()) item.copy(logoUrl = cachedLogo) else item
+            }
+        }
+
+    val tabRandom = kotlin.random.Random(seed xor (tab.ordinal.toLong() * 7919L))
+    val withLogos = eligible.filter { !it.logoUrl.isNullOrBlank() }.shuffled(tabRandom)
+    val withoutLogos = eligible.filter { it.logoUrl.isNullOrBlank() }.shuffled(tabRandom)
+    return if (withLogos.size >= 4) {
+        withLogos.take(6)
+    } else {
+        (withLogos + withoutLogos).take(6)
+    }
+}
+
 internal fun computeHomeTabs(rows: List<CatalogRow>): List<HomeFilterTab> {
     val hasMovies = rows.any { row -> row.items.any { classifyCatalogItem(it, row.title) == HomeFilterTab.MOVIES } }
     val hasTv = rows.any { row -> row.items.any { classifyCatalogItem(it, row.title) == HomeFilterTab.TV_SHOWS } }
     val hasTrending = rows.any {
         val t = it.title.lowercase()
-        t.contains("trend") || t.contains("popular") || t.contains("featured") || t.contains("top")
+        val eb = it.eyebrow?.lowercase().orEmpty()
+        t.contains("trend") || t.contains("popular") || t.contains("featured") || t.contains("top") ||
+            eb == "trending" || eb == "spotlight"
     }
 
-    val tabs = mutableListOf(HomeFilterTab.ALL)
+    val tabs = mutableListOf<HomeFilterTab>()
+    if (hasTrending) tabs.add(HomeFilterTab.TRENDING)
+    tabs.add(HomeFilterTab.ANIME)
+    tabs.add(HomeFilterTab.ALL)
     if (hasMovies) tabs.add(HomeFilterTab.MOVIES)
     if (hasTv) tabs.add(HomeFilterTab.TV_SHOWS)
-    tabs.add(HomeFilterTab.ANIME)
-    if (hasTrending) tabs.add(HomeFilterTab.TRENDING)
     return tabs
 }

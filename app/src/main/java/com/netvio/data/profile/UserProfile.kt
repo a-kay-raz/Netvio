@@ -349,6 +349,9 @@ class ProfileManager private constructor(context: Context) {
         )
         val updated = _profiles.value + newProfile
         saveProfiles(updated)
+        updated.firstOrNull { it.id == _activeProfileId.value }?.let { activeUpdated ->
+            _activeProfile.value = activeUpdated
+        }
         removePendingDeletedProfileId(newProfile.id)
         notifyProfileSync()
         return newProfile
@@ -382,7 +385,7 @@ class ProfileManager private constructor(context: Context) {
     }
 
     /**
-     * Sets the user-created profile during Act 2 onboarding as the initial main profile,
+     * Sets the user-created profile as the initial main profile,
      * preserving any additional sub-profiles restored from cloud sync.
      */
     fun setInitialPrimaryProfile(
@@ -400,6 +403,7 @@ class ProfileManager private constructor(context: Context) {
             isLocked -> existingPrimary?.pinHash
             else -> null
         }
+        val cleanAvatarId = normalizeProfileAvatarId(avatarId)
         val mainProfile = UserProfile(
             id = "default_user",
             name = name.trim().ifEmpty { existingPrimary?.name ?: "Cinephile" },
@@ -407,12 +411,13 @@ class ProfileManager private constructor(context: Context) {
             isLocked = isLocked && !finalPinHash.isNullOrBlank(),
             pin = null,
             pinHash = finalPinHash,
-            avatarId = avatarId,
-            avatarPresetId = avatarId,
+            avatarId = cleanAvatarId,
+            avatarPresetId = cleanAvatarId,
             isKids = (type == ProfileType.KIDS)
         )
         // Preserve any cloud-restored non-default sub-profiles (excluding the default placeholder "cinema_user" if unedited)
-        val additionalProfiles = _profiles.value.filter { it.id != "default_user" && it.id != "cinema_user" }
+        val additionalProfiles = _profiles.value
+            .filter { it.id != "default_user" && it.id != "cinema_user" }
         saveProfiles(listOf(mainProfile) + additionalProfiles)
         _activeProfileId.value = mainProfile.id
         _activeProfile.value = mainProfile

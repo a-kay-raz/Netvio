@@ -1,3 +1,84 @@
+# Netvio v1.9.2
+
+## ✨ New Features
+- Private supporter vault delivery, Aurora Supporters Wall, and 2h sliding player brightness
+- Add AI Discover recommender, caption studio, 8-language RTL localization, 5-step onboarding, editorial home redesign, local video seeking, and Nuvio-first metadata
+- Fix playback audio ducking, 2x gesture/pill, episode panel motion, enter-only smart search, and persistent metadata caching
+- Viscoelastic liquid glass, cinema episode carousel, HW/SW decoder, catalog regions, and animated pixel avatars
+- Creator cosmetics overhaul, BMAC tiers, preview UI and supporters wall
+- V1.6.0 stability, TV Connect v2, Anime tab & search fixes
+- Apple Liquid Glass and Frosted Haze overhaul, 12-pair tab transitions, and plugin runtime metadata
+- Cloud & tracker sync overhaul, TV companion handoff, smart auto-cache, and P2P stream control
+- Cloud add-on sync, Supabase free-tier limits, P2P preflight & repo rebranding
+
+## 🐛 Bug Fixes & Stability
+- Unwrap localized Activity context for auto-landscape orientation, immersive bars, PiP, and brightness gestures
+- Restore navbar liquid glass and replace ignition line glass shader with active hardware shimmer
+- Fix v1.7.0 startup crashes, ignition lag, Samsung Google auth, and avatar size bloat
+- Eliminate startup & poster/metadata loading stalls and harden DiskLruCache safety
+
+## 🔧 Improvements & Polish
+- Add v1.7.0 release banner
+- Refine v1.4.0 release banner image
+- Add v1.4.0 release banner screenshot
+- Remove specific plugin manifest URL and generalize plugin architecture
+- Update repository link in PRIVACY.md to Euthopiar
+- Add Trakt disclaimer notice to README and fix repository URLs in PRIVACY.md
+---
+
+### What's Fixed in Netvio v1.9.1
+
+**Video Player Hotfix**
+- Fixed a v1.9.0 regression where opening the video player kept the screen in portrait instead of automatically switching to immersive landscape (also restoring system bar hiding, keep-screen-on, and PiP action controls).
+- Fixed left-side vertical swipe brightness controls inside the player.
+- Improved instant landscape screen configuration syncing across all 8 in-app languages.
+---
+
+### What's New in Netvio v1.9.0
+
+**Discover — Interactive AI Movie & Series Recommender**
+- Added a dedicated **Discover** tab right on the bottom navigation bar powered by your own free Google AI Studio API key, with guided setup and automatic free-tier model detection.
+- Explore recommendations through animated **Sakura** and **Winter** canopies with gentle wind physics, hanging cinema cards, mood/era/tone controls, and **"Similar to"** matching directly from any movie or series page.
+
+**Caption Style, Animation & Placement Studio**
+- Customize captions live while watching (via the in-player **Subtitles → Style & Place** tab) or from **Settings → Playback** with an interactive preview stage and animation replay button.
+- Includes 5 one-tap presets (`Cinema`, `Netflix`, `Apple Glass`, `Anime Crisp`, `High Contrast`), 4 font styles, Bold toggle, 6 cinema text colors, vector Crisp Outline / Soft Shadow / Soft Glow edges, Dark Pill / Glass Pill / Solid Box backdrops with adjustable opacity, and 6 smooth GPU cue animations (`Off`, `Soft Fade`, `Slide Up`, `Soft Pop`, `Cinema Focus`, `Smooth Wipe`).
+- Place captions anywhere with **Bottom**, **Lower Third**, or **Top** zones, **Left / Center / Right** alignment, and a `0–40%` height slider that stays clear of player controls while respecting embedded anime sign positioning by default. All caption preferences sync and back up automatically.
+
+**8 Languages + Arabic RTL**
+- Added native in-app localization for **English**, **Hindi**, **Spanish**, **Portuguese (Brazil)**, **Arabic (RTL)**, **French**, **Indonesian**, and **Turkish**, with instant switching in **Settings → Appearance** and on the Welcome screen.
+
+**Editorial Home Redesign, 5-Step Onboarding & Unified Navbar**
+- Rebuilt onboarding into 5 focused steps (**Welcome**, **Profile**, **Content Regions**, **Look & Feel** with live Dark/AMOLED & Liquid/Frosted preview, and **Playback & Ready**).
+- Refreshed the Home screen with a vertical right-edge hero slide indicator, cleaner shadowed hero metadata, a centered **All** category wheel, dedicated per-tab Hero carousels, a 100-episode filter keeping long-running daily soaps out of the Hero banner, full Top-10-to-bottom deduplication, redesigned Continue Watching cards with clear logos, and calibrated Large poster scaling.
+- Unified Liquid and Frosted navbars into a sleeker `56dp` icon-only pill with a detached circular Profile avatar orb, and fixed occasional stuck icon glow states and Top 10 scroll position jumps.
+
+**Offline Seeking, Search Speed & Stability**
+- Fixed forward and backward seeking on downloaded cloud videos (`MKV` without cues, unindexed/fragmented `MP4`, `MPEG-TS`, and event `HLS` streams) using background indexers with zero UI stutter.
+- Upgraded Search and Media Details with faster locale-aware metadata routing, deeper regional series catalogs, and tighter undo confirmation dialogs across the app.
+---
+
+### What's New in Euthopiar v1.8.1
+
+**Playback & Player Polish**
+- Fixed an audio issue where quiet or non-dialogue scenes could fade out to near-silence on earphones when audio enhancements were turned off, and balanced surround-to-stereo downmixing.
+- Refined Hold-for-2x playback so slight thumb movement no longer cancels 2x speed or accidentally opens brightness/volume sliders, with a sleeker, dead-center `2x` indicator pill.
+- Smoothed out the Episode Selector panel opening animation and drag responsiveness.
+
+**Faster Loading & Smarter Search**
+- Upgraded Search with instant on-device catalog matches while typing, Enter-to-search for full catalog lookup, and smarter ranking that brings the closest match and newest releases to the top.
+- Added persistent on-device caching for show/movie details, logos, ratings, TV seasons, and searches while eliminating duplicate metadata fetches in the Player, Details, and Home screens for faster reopening and lighter network usage.
+---
+
+### What's New in v1.8.0
+
+- **Viscoelastic Liquid Glass Physics & Luminous Porcelain Play CTA:** Added directional press-and-drag squash-and-stretch with 3D lens tilt, coupled elastic recoil springs, and caustic edge highlights across buttons, cards, and every player control. Upgraded the primary Play CTA to opaque Luminous Porcelain with poster-tinted ambient glow and fixed hero expansion clipping.
+- **Frameless Cinema Episode & Season Carousel:** Replaced the boxed episode panel with a full-width bottom-anchored Cinema Carousel featuring a live blurred backdrop veil, horizontal Season pill strip, 16:9 episode filmstrip in landscape (wide editorial cards in portrait), animated `"PLAYING"` equalizer indicator, smooth swipe-to-dismiss physics, and clean HUD yielding with zero overlap.
+- **Video Decoder Selection (Auto / HW / SW) & Player Upgrades:** Added live runtime Hardware / Software / Auto video decoder switching via a 1-tap `HW`/`SW` player HUD pill and Player Settings (with active codec readout and automatic HW -> SW fallback on playback errors), improved offline downloaded container detection, wired Previous Episode controls, persisted aspect ratio, and preserved playback speed across consecutive episodes.
+- **Premium Animated Pixel Avatars & Gift Box Improvements:** Introduced 4 exclusive looping pixel-art profile avatars (*Sakura Cyber Cat*, *Cinema Bot*, *Skyline Owl*, and *Minty Shiba*) with crisp nearest-neighbor sprite animation, unlockable via Creator codes or Studio profile grants. Eliminated Gift Box main-thread sprite lag, redesigned the Supporter Wall and unlock dialogs, and fixed duplicate gift key crashes.
+- **Long-Press Refinement, Catalog Regions & Stability:** Streamlined long-press menus to `Glass Menu` and `Trailer Card` with upright saved-checkmark animations and uniform hairline dividers, introduced `Cinema Outline` Top 10 numerals, added a dedicated **Catalog Regions** settings page with TMDB quota optimizations, and verified full Android 10+ (`API 29+`) compatibility.
+---
+
 # Netvio v1.7.1 Hotfix
 
 - **Startup Stability & Android 13 Shader Fixes:** Fixed SkSL `float`/`half` type mismatches on Android 13 (`API 33`) GPUs, added safe fallbacks around `RuntimeShader`, `RenderEffect`, offscreen backdrop recording, and window blur attributes, and added R8 keep rules for Creator Gift models (`com.euthopiar.core.gifts.**`).

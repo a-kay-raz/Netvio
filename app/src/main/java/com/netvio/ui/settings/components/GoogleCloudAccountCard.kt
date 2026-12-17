@@ -85,8 +85,6 @@ fun GoogleCloudAccountCard(
 
     val prefs = remember { PreferencesRepository.getInstance(context) }
     val syncManager = remember { SupabaseSyncManager.getInstance(context) }
-    val profileManager = remember(context) { com.netvio.data.profile.ProfileManager.getInstance(context) }
-    val activeProfile by profileManager.activeProfile.collectAsState()
 
     val session by syncManager.sessionFlow.collectAsState()
     val syncStatus by syncManager.syncStatus.collectAsState()

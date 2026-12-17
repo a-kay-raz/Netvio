@@ -197,20 +197,20 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                ) {
-                    AppNavHost(registry = PluginRegistry.Default)
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                    ) {
+                        AppNavHost(registry = PluginRegistry.Default)
 
-                    if (showSplash) {
-                        AppIgnitionSequence(
-                            onIgnitionFinished = {
-                                hasShownSplashInProcess = true
-                                showSplash = false
-                            }
-                        )
-                    }
+                        if (showSplash) {
+                            AppIgnitionSequence(
+                                onIgnitionFinished = {
+                                    hasShownSplashInProcess = true
+                                    showSplash = false
+                                }
+                            )
+                        }
                 }
             }
         }
@@ -280,13 +280,7 @@ class MainActivity : ComponentActivity() {
 
     fun disableAutoPip() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            try {
-                setPictureInPictureParams(
-                    PictureInPictureParams.Builder()
-                        .setAutoEnterEnabled(false)
-                        .build()
-                )
-            } catch (_: Exception) {}
+            Api31PipHelper.disableAutoPip(this)
         }
     }
 
@@ -352,8 +346,7 @@ class MainActivity : ComponentActivity() {
             .setActions(actions)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            builder.setAutoEnterEnabled(true)
-            builder.setSeamlessResizeEnabled(true)
+            Api31PipHelper.configureAutoEnter(builder)
         }
 
         return builder.build()
@@ -467,5 +460,23 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {}
         PipController.onRequestPip = null
         PipController.clearCallbacks()
+    }
+}
+
+@androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
+private object Api31PipHelper {
+    fun disableAutoPip(activity: Activity) {
+        runCatching {
+            activity.setPictureInPictureParams(
+                PictureInPictureParams.Builder()
+                    .setAutoEnterEnabled(false)
+                    .build()
+            )
+        }
+    }
+
+    fun configureAutoEnter(builder: PictureInPictureParams.Builder) {
+        builder.setAutoEnterEnabled(true)
+        builder.setSeamlessResizeEnabled(true)
     }
 }

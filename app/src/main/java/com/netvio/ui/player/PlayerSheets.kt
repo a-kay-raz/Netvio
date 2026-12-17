@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,9 +36,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Subtitles
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.LocalReduceMotion
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,10 +44,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
-import com.netvio.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,15 +53,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,16 +70,13 @@ import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.HairlineWidth
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalUiBlurEnabled
-import androidx.compose.ui.graphics.Brush
 import com.netvio.ui.details.downloads.DownloadTokens
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.netvio.data.preferences.GlassStyle
-import com.netvio.ui.components.LocalActiveHazeState
 import com.netvio.ui.theme.AppGlassTypography
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.NetvioColors
-import com.netvio.ui.theme.EuthopiarLiquidGlassTokens
 import com.netvio.ui.theme.GoldAccent
 import com.netvio.ui.theme.LocalGlassStyle
 import com.netvio.ui.theme.ShapeS
@@ -100,198 +88,6 @@ import com.netvio.ui.theme.isLowEndHardware
 import com.netvio.ui.theme.originPopoverReveal
 import com.netvio.ui.theme.tabularNumbers
 import java.util.Locale
-
-/**
- * Visual indicator of server latency across health categories.
- */
-@Composable
-fun ServerHealthBadge(
-    latencyMs: Long?,
-    healthCategory: ServerHealthCategory?,
-    modifier: Modifier = Modifier
-) {
-    val displayText = when {
-        latencyMs != null && latencyMs > 0L -> "${latencyMs}ms"
-        healthCategory != null -> healthCategory.label
-        else -> "Good"
-    }
-
-    Box(
-        modifier = modifier
-            .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-    ) {
-        Text(
-            text = displayText,
-            style = PlayerTokens.TooltipLabel,
-            color = Color.White.copy(alpha = 0.75f)
-        )
-    }
-}
-
-enum class SourceQualityFilter(
-    val label: String,
-    val keyword: String?,
-    val iconRes: Int
-) {
-    ALL("All Qualities", null, R.drawable.ic_quality_all),
-    Q_4K("4K (2160p)", "2160", R.drawable.ic_quality_4k),
-    Q_2K("2K (1440p)", "1440", R.drawable.ic_quality_2k),
-    Q_FHD("FHD (1080p)", "1080", R.drawable.ic_quality_fhd),
-    Q_HD("HD (720p)", "720", R.drawable.ic_quality_hd),
-    Q_SD("SD (480p)", "480", R.drawable.ic_quality_sd)
-}
-
-/**
- * Frosted Glass Dropdown for filtering sources by resolution keyword.
- */
-@Composable
-fun SourcesQualityDropdown(
-    selectedFilter: SourceQualityFilter,
-    onSelectFilter: (SourceQualityFilter) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var isExpanded by remember { mutableStateOf(false) }
-    val reduceMotion = LocalReduceMotion.current
-    val chevronAngle by animateFloatAsState(
-        targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = if (reduceMotion) snap() else tween(180, easing = PlayerTokens.EaseOut),
-        label = "qualityChevronAngle"
-    )
-
-    Box(modifier = modifier.wrapContentSize()) {
-        Box(
-            modifier = Modifier
-                .wrapContentWidth()
-                .heightIn(min = Dimens.minTouchTarget)
-                .tvFocusable(shape = PlayerTokens.RadiusSmall)
-                .playerPressable(
-                    role = Role.DropdownList,
-                    onClickLabel = "Filter quality: ${selectedFilter.label}",
-                    onClick = { isExpanded = !isExpanded }
-                ),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            Box(
-                modifier = Modifier
-                    .wrapContentWidth()
-                    .height(Dimens.chipHeight)
-                    .sheetGlass(shape = PlayerTokens.RadiusSmall)
-                    .padding(horizontal = Dimens.spacing12),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
-                    modifier = Modifier.wrapContentWidth()
-                ) {
-                    Icon(
-                        painter = painterResource(id = selectedFilter.iconRes),
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(Dimens.iconS)
-                    )
-                    Text(
-                        text = selectedFilter.label,
-                        color = Color.White,
-                        style = PlayerTokens.PillText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Icon(
-                        imageVector = Icons.Outlined.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = NetvioColors.TextWhite72,
-                        modifier = Modifier
-                            .size(Dimens.iconS)
-                            .graphicsLayer { rotationZ = chevronAngle }
-                    )
-                }
-            }
-        }
-
-        if (isExpanded) {
-            val density = LocalDensity.current
-            Popup(
-                alignment = Alignment.TopEnd,
-                offset = IntOffset(0, with(density) { Dimens.spacing48.roundToPx() }),
-                onDismissRequest = { isExpanded = false },
-                properties = PopupProperties(focusable = true)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .originPopoverReveal(visible = true, pivotFractionX = 1f, pivotFractionY = 0f)
-                        .widthIn(min = 176.dp, max = 232.dp)
-                        .sheetGlass(PlayerTokens.RadiusMedium)
-                        .padding(Dimens.spacing4)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)) {
-                        SourceQualityFilter.values().forEach { filter ->
-                            val isSelected = filter == selectedFilter
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = Dimens.minTouchTarget)
-                                    .clip(PlayerTokens.RadiusSmall)
-                                    .background(if (isSelected) NetvioColors.SurfacePressed else Color.Transparent)
-                                    .tvFocusable(shape = PlayerTokens.RadiusSmall)
-                                    .playerPressable(
-                                        role = Role.Button,
-                                        onClickLabel = filter.label
-                                    ) {
-                                        onSelectFilter(filter)
-                                        isExpanded = false
-                                    }
-                                    .padding(horizontal = Dimens.spacing12),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        painter = painterResource(id = filter.iconRes),
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(Dimens.iconS)
-                                    )
-                                    Text(
-                                        text = filter.label,
-                                        color = Color.White,
-                                        style = PlayerTokens.RowTitle.copy(fontSize = 13.sp).tabularNumbers(),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                if (isSelected) {
-                                    Spacer(modifier = Modifier.width(Dimens.spacing8))
-                                    Box(
-                                        modifier = Modifier
-                                            .size(Dimens.iconS)
-                                            .clip(PlayerTokens.RadiusCircle)
-                                            .background(Color.White),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Check,
-                                            contentDescription = "Selected",
-                                            tint = PlayerTokens.LabelDark,
-                                            modifier = Modifier.size(Dimens.iconXS)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 enum class SourceSortOption(val label: String) {
     BEST_MATCH("Best Match"),
     SIZE_DESC("Size (Largest)"),
@@ -1240,15 +1036,11 @@ internal fun PlayerGlassModalSheet(
     val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
     val isLowEnd = LocalContext.current.isLowEndHardware()
     val effectiveBlur = uiBlurEnabled && !isLowEnd
-    val containerBg = if (isLiquidGlass && effectiveBlur) {
-        if (isAmoled) EuthopiarLiquidGlassTokens.GlazeAmoled.copy(alpha = 0.56f)
-        else EuthopiarLiquidGlassTokens.GlazeDark.copy(alpha = 0.48f)
-    } else {
-        NetvioGlassTokens.sheetWindowFill(
-            isAmoled = isAmoled,
-            blurEnabled = effectiveBlur
-        )
-    }
+    val containerBg = NetvioGlassTokens.resolveSheetContainerColor(
+        isLiquidGlass = isLiquidGlass,
+        isAmoled = isAmoled,
+        blurEnabled = effectiveBlur
+    )
     val context = LocalContext.current
 
     LaunchedEffect(Unit) {
@@ -1262,31 +1054,12 @@ internal fun PlayerGlassModalSheet(
         shape = PlayerTokens.RadiusBottomSheet,
         containerColor = containerBg,
         tonalElevation = 0.dp,
-        scrimColor = if (isLiquidGlass) Color.Black.copy(alpha = 0.44f) else PlayerTokens.SheetScrim,
+        scrimColor = if (isLiquidGlass) Color.Black.copy(alpha = 0.42f) else PlayerTokens.SheetScrim,
         dragHandle = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .drawBehind {
-                        val strokePx = HairlineWidth.toPx()
-                        drawLine(
-                            color = NetvioColors.HairlineBorder,
-                            start = Offset(0f, strokePx / 2f),
-                            end = Offset(size.width, strokePx / 2f),
-                            strokeWidth = strokePx
-                        )
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    modifier = Modifier
-                        .padding(vertical = Dimens.spacing12)
-                        .width(Dimens.dragHandleWidth)
-                        .height(Dimens.dragHandleHeight)
-                        .clip(ShapeXS)
-                        .background(Color.White.copy(alpha = if (isLiquidGlass) 0.56f else 0.40f))
-                )
-            }
+            com.netvio.ui.components.EuthopiarSheetDragHandle(
+                isLiquidGlass = isLiquidGlass,
+                isAmoled = isAmoled
+            )
         }
     ) {
         CompositionLocalProvider(
@@ -1296,469 +1069,6 @@ internal fun PlayerGlassModalSheet(
                 val isDismissingSheet = com.netvio.ui.theme.rememberIsSheetDismissing(sheetState)
                 ApplyWindowBlurEffect(enabled = effectiveBlur, dismissing = isDismissingSheet)
                 content()
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ServerBottomSheet(
-    availableServers: List<ServerSourceOption>,
-    selectedServer: ServerSourceOption?,
-    isSearching: Boolean = false,
-    contentName: String = "",
-    onServerSelected: (ServerSourceOption) -> Unit,
-    onDismissRequest: () -> Unit
-) {
-    val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val sheetMaxHeight = (configuration.screenHeightDp * 0.70f).dp
-
-    LaunchedEffect(Unit) {
-        com.netvio.core.p2p.P2pStreamingEngine.prewarmEngine(context)
-    }
-
-    PlayerGlassModalSheet(onDismissRequest = onDismissRequest) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = sheetMaxHeight)
-                .navigationBarsPadding()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing4),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = Dimens.spacing8)) {
-                    Text(
-                        text = "Sources",
-                        style = PlayerTokens.SheetHeadline,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (contentName.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(Dimens.spacing2))
-                        Text(
-                            text = contentName,
-                            style = PlayerTokens.SheetSubtitle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(Dimens.minTouchTarget)
-                        .playerPressable(
-                            role = Role.Button,
-                            onClickLabel = "Close",
-                            onClick = onDismissRequest
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(Dimens.chipHeight)
-                            .videoOverlayGlass(shape = PlayerTokens.RadiusCircle),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "Close",
-                            tint = Color.White,
-                            modifier = Modifier.size(Dimens.iconM)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(Dimens.spacing12))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(HairlineWidth)
-                    .background(NetvioColors.HairlineDivider)
-            )
-
-            SourcesListContent(
-                servers = availableServers,
-                selectedServer = selectedServer,
-                isSearching = isSearching,
-                contentTitle = contentName,
-                onSelectServer = { srv ->
-                    onServerSelected(srv)
-                    onDismissRequest()
-                },
-                modifier = Modifier.weight(1f, fill = false)
-            )
-        }
-    }
-}
-
-/**
- * Stream & Audio Sheet restyled with Sheet Glass and solid white check circles.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun StreamAndAudioSheet(
-    servers: List<ServerSourceOption>,
-    selectedServer: ServerSourceOption?,
-    audioTracks: List<AudioTrackOption>,
-    onServerSelected: (ServerSourceOption) -> Unit,
-    onAudioTrackSelected: (AudioTrackOption) -> Unit,
-    onDismiss: () -> Unit
-) {
-    PlayerGlassModalSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing8)
-                .navigationBarsPadding()
-        ) {
-            Text(
-                text = "Audio & Streaming Sources",
-                style = PlayerTokens.SheetHeadline,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(Dimens.spacing16))
-
-            // Audio Language section
-            val displayTracks = audioTracks.filter { it.displayName.isNotBlank() && !it.displayName.contains("Track -1", ignoreCase = true) }
-            if (displayTracks.isNotEmpty()) {
-                Text(
-                    text = "Audio language",
-                    style = AppGlassTypography.sectionLabel
-                )
-                Spacer(Modifier.height(Dimens.spacing8))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)) {
-                    items(displayTracks, key = { it.id }) { track ->
-                        val isSelected = track.isSelected
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = Dimens.minTouchTarget)
-                                .tvFocusable(shape = PlayerTokens.RadiusPill)
-                                .playerPressable(
-                                    isWhiteElement = isSelected,
-                                    onClick = { onAudioTrackSelected(track) }
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .height(Dimens.chipHeight)
-                                    .clip(PlayerTokens.RadiusPill)
-                                    .background(if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBase)
-                                    .border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, PlayerTokens.RadiusPill)
-                                    .padding(horizontal = Dimens.spacing16),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = track.displayName,
-                                    style = PlayerTokens.PillText,
-                                    color = if (isSelected) PlayerTokens.LabelDark else Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(Dimens.spacing20))
-            }
-
-            // Sources section
-            Text(
-                text = "Streaming sources",
-                style = AppGlassTypography.sectionLabel
-            )
-            Spacer(Modifier.height(Dimens.spacing8))
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 280.dp)
-            ) {
-                items(servers, key = { it.id }) { server ->
-                    val isSelected = server.id == selectedServer?.id
-                    SourceItemRow(
-                        server = server,
-                        isSelected = isSelected,
-                        onClick = { onServerSelected(server) }
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Quality Selection Bottom Sheet restyled.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun QualityBottomSheet(
-    qualities: List<VideoQualityOption>,
-    selectedQuality: VideoQualityOption,
-    onQualitySelected: (VideoQualityOption) -> Unit,
-    onDismissRequest: () -> Unit
-) {
-    PlayerGlassModalSheet(onDismissRequest = onDismissRequest) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = Dimens.spacing8)
-                .navigationBarsPadding()
-        ) {
-            Text(
-                text = "Video Quality",
-                style = PlayerTokens.SheetHeadline,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing8)
-            )
-            Spacer(modifier = Modifier.height(Dimens.spacing8))
-
-            LazyColumn {
-                items(qualities, key = { it.id }) { q ->
-                    val isSelected = q.id == selectedQuality.id
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .playerPressable(
-                                role = Role.Button,
-                                onClickLabel = q.label,
-                                onClick = {
-                                    onQualitySelected(q)
-                                    onDismissRequest()
-                                }
-                            )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp)
-                                .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing12),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = q.label,
-                                style = PlayerTokens.RowTitle.tabularNumbers(),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (isSelected) {
-                                Spacer(modifier = Modifier.width(Dimens.spacing12))
-                                Box(
-                                    modifier = Modifier
-                                        .size(PlayerTokens.SizeCheckCircle)
-                                        .clip(CircleShape)
-                                        .background(Color.White),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Check,
-                                        contentDescription = "Selected",
-                                        tint = PlayerTokens.LabelDark,
-                                        modifier = Modifier.size(PlayerTokens.IconCheck)
-                                    )
-                                }
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = Dimens.spacing20)
-                                .height(HairlineWidth)
-                                .background(NetvioColors.HairlineDivider)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Subtitles Selection Bottom Sheet restyled.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SubtitlesBottomSheet(
-    subtitles: List<SubtitleOption>,
-    selectedSubtitle: SubtitleOption,
-    onSubtitleSelected: (SubtitleOption) -> Unit,
-    onDismissRequest: () -> Unit
-) {
-    PlayerGlassModalSheet(onDismissRequest = onDismissRequest) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = Dimens.spacing8)
-                .navigationBarsPadding()
-        ) {
-            Text(
-                text = "Subtitles",
-                style = PlayerTokens.SheetHeadline,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing8)
-            )
-            Spacer(modifier = Modifier.height(Dimens.spacing8))
-
-            LazyColumn {
-                items(subtitles, key = { it.id }) { sub ->
-                    val isSelected = sub.id == selectedSubtitle.id
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .playerPressable(
-                                role = Role.Button,
-                                onClickLabel = sub.label,
-                                onClick = {
-                                    onSubtitleSelected(sub)
-                                    onDismissRequest()
-                                }
-                            )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp)
-                                .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing12),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = sub.label,
-                                style = PlayerTokens.RowTitle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (isSelected) {
-                                Spacer(modifier = Modifier.width(Dimens.spacing12))
-                                Box(
-                                    modifier = Modifier
-                                        .size(PlayerTokens.SizeCheckCircle)
-                                        .clip(CircleShape)
-                                        .background(Color.White),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Check,
-                                        contentDescription = "Selected",
-                                        tint = PlayerTokens.LabelDark,
-                                        modifier = Modifier.size(PlayerTokens.IconCheck)
-                                    )
-                                }
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = Dimens.spacing20)
-                                .height(HairlineWidth)
-                                .background(NetvioColors.HairlineDivider)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Audio Track Selection Bottom Sheet restyled.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun AudioBottomSheet(
-    audioTracks: List<AudioTrackOption>,
-    selectedAudioTrack: AudioTrackOption,
-    onAudioTrackSelected: (AudioTrackOption) -> Unit,
-    onDismissRequest: () -> Unit
-) {
-    PlayerGlassModalSheet(onDismissRequest = onDismissRequest) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = Dimens.spacing8)
-                .navigationBarsPadding()
-        ) {
-            Text(
-                text = "Audio Track",
-                style = PlayerTokens.SheetHeadline,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing8)
-            )
-            Spacer(modifier = Modifier.height(Dimens.spacing8))
-
-            LazyColumn {
-                items(audioTracks, key = { it.id }) { track ->
-                    val isSelected = track.id == selectedAudioTrack.id
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .playerPressable(
-                                role = Role.Button,
-                                onClickLabel = track.displayName,
-                                onClick = {
-                                    onAudioTrackSelected(track)
-                                    onDismissRequest()
-                                }
-                            )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp)
-                                .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing12),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = track.displayName,
-                                style = PlayerTokens.RowTitle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (isSelected) {
-                                Spacer(modifier = Modifier.width(Dimens.spacing12))
-                                Box(
-                                    modifier = Modifier
-                                        .size(PlayerTokens.SizeCheckCircle)
-                                        .clip(CircleShape)
-                                        .background(Color.White),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Check,
-                                        contentDescription = "Selected",
-                                        tint = PlayerTokens.LabelDark,
-                                        modifier = Modifier.size(PlayerTokens.IconCheck)
-                                    )
-                                }
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = Dimens.spacing20)
-                                .height(HairlineWidth)
-                                .background(NetvioColors.HairlineDivider)
-                        )
-                    }
-                }
             }
         }
     }

@@ -11,13 +11,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,10 +60,10 @@ import com.netvio.ui.splash.AppLaunchCoordinator
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.Dimens
-import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.EuthopiarHeaderHazeTokens
 import com.netvio.ui.theme.NetvioHeaderTokens
-import com.netvio.ui.theme.EuthopiarMotionTokens
+import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.LiquidBackdropController
 import com.netvio.ui.theme.LiquidGlassBackdropLayer
 import com.netvio.ui.theme.LiquidGlassPreset
@@ -66,6 +72,7 @@ import com.netvio.ui.theme.LocalGlassStyle
 import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.LocalUiBlurEnabled
 import com.netvio.ui.theme.ShapeFull
+import com.netvio.ui.theme.adaptiveGlassPressable
 import com.netvio.ui.theme.adaptiveGlassSurface
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
 import com.netvio.ui.theme.animateHeaderVisibilityProgress
@@ -76,7 +83,6 @@ import com.netvio.ui.theme.headerMotionGraphics
 import com.netvio.ui.theme.headerScrollRevealTransform
 import com.netvio.ui.theme.isLowEndHardware
 import com.netvio.ui.theme.liquidButtonIconMotion
-import com.netvio.ui.theme.liquidGlassPressable
 import com.netvio.ui.theme.rememberLiquidPressState
 import com.netvio.ui.theme.rememberWindowDimensions
 import dev.chrisbanes.haze.HazeState
@@ -179,7 +185,7 @@ fun BoxScope.EuthopiarHeaderBackdrop(
                         .then(
                             if (isUsingHaze) {
                                 Modifier.hazeEffect(state = hazeState!!) {
-                                    backgroundColor = EuthopiarGlassTokens.backdropBaseColor(isAmoled)
+                                    backgroundColor = NetvioGlassTokens.backdropBaseColor(isAmoled)
                                     blurRadius = EuthopiarHeaderHazeTokens.BlurRadius
                                     tints = EuthopiarHeaderHazeTokens.tints(isAmoled)
                                     noiseFactor = EuthopiarHeaderHazeTokens.NoiseFactor
@@ -264,7 +270,11 @@ fun EuthopiarStickyHeaderBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
+                .windowInsetsPadding(
+                    WindowInsets.statusBars.union(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Top)
+                    )
+                )
         ) {
             Box(
                 modifier = Modifier
@@ -299,8 +309,8 @@ fun EuthopiarStickyHeaderBar(
 }
 
 /**
- * Netvio alias for [EuthopiarStickyHeaderBar] (the v1.6.0 rename left call sites
- * referencing this name with no definition; delegates 1:1).
+ * Netvio alias for [EuthopiarStickyHeaderBar] (call sites in Library/Settings
+ * referencing this name; delegates 1:1).
  */
 @Composable
 fun NetvioStickyHeaderBar(
@@ -387,7 +397,7 @@ fun TopHeaderBar(
                 style = AppTypography.titleMedium.copy(
                     fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 15.sp,
+                    fontSize = 14.5.sp,
                     letterSpacing = 0.2.em
                 ),
                 color = Color.White,
@@ -427,6 +437,7 @@ fun TopHeaderBar(
                     Modifier
                 }
             ) {
+
                 HeaderGlassActionButton(
                     onClickLabel = "Profile: ${activeProfile.name}",
                     onClick = { showProfileSheet = true },
@@ -436,11 +447,12 @@ fun TopHeaderBar(
                     reduceMotion = reduceMotion,
                     innerPadding = Dimens.spacing2
                 ) { pressProgress ->
+                    val innerAvatarSize = NetvioHeaderTokens.ActionButtonSize - Dimens.spacing4
                     com.netvio.ui.profile.ProfileAvatarImage(
                         avatarId = activeProfile.avatarId,
-                        size = 36.dp,
+                        size = innerAvatarSize,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(innerAvatarSize)
                             .aspectRatio(1f)
                             .liquidButtonIconMotion(
                                 pressProgress = pressProgress,
@@ -512,23 +524,25 @@ fun HeaderGlassActionButton(
             cornerRadius = cornerRadius,
             hazeState = hazeState,
             appleHazeMaterial = if (floatingOverArtwork) {
-                EuthopiarGlassTokens.AppleHazeMaterial.ULTRA_THIN
+                NetvioGlassTokens.AppleHazeMaterial.ULTRA_THIN
             } else {
-                EuthopiarGlassTokens.AppleHazeMaterial.THIN
+                NetvioGlassTokens.AppleHazeMaterial.THIN
             },
             pressProgress = pressProgress,
             isAmoled = isAmoled,
-            touchPointNormalized = pressState.touchNormalized
+            touchPointNormalized = pressState.touchNormalized,
+            pressState = pressState
         )
 
     Box(
         modifier = modifier
             .size(Dimens.minTouchTarget)
             .aspectRatio(1f)
-            .liquidGlassPressable(
+            .adaptiveGlassPressable(
                 pressState = pressState,
                 enabled = enabled,
-                swellScale = EuthopiarMotionTokens.LiquidButtonSwellScaleCircle,
+                liquidSwellScale = NetvioMotionTokens.LiquidButtonSwellScaleCircle,
+                frostedScaleDown = NetvioMotionTokens.PressScaleCompact,
                 onClickLabel = onClickLabel,
                 onClick = onClick
             )

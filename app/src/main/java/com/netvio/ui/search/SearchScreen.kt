@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -35,9 +36,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -54,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -63,38 +63,44 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.netvio.R
 import com.netvio.core.model.MediaItem
 import com.netvio.core.model.MediaType
 import com.netvio.ui.components.AnchoredInWindowGlassPopup
 import com.netvio.ui.components.OfflineBanner
 import com.netvio.ui.components.tvFocusable
+import com.netvio.data.recommender.PendingRecommenderLaunch
+import com.netvio.data.recommender.RecommenderLaunchIntent
 import com.netvio.ui.longpress.LocalLongPressHazeState
 import com.netvio.ui.navigation.LocalTabReselection
 import com.netvio.ui.navigation.NavTab
 import com.netvio.ui.navigation.ObserveScrollForNavbar
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalNavigationLayout
 import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.Motion
-import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.ShapeCard
 import com.netvio.ui.theme.ShapeFull
 import com.netvio.ui.theme.ShapeM
 import com.netvio.ui.theme.ShapeS
 import com.netvio.ui.theme.TextPrimary
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
-import com.netvio.ui.theme.gpuStaggeredEntrance
 import com.netvio.ui.theme.netvioGlassCard
+import com.netvio.ui.theme.gpuStaggeredEntrance
 import com.netvio.ui.theme.pressable
 import com.netvio.ui.theme.rememberWindowDimensions
 import com.netvio.ui.theme.tabularNumbers
 import com.netvio.ui.util.UserError
+import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
@@ -116,6 +122,7 @@ fun SearchScreen(
     onMediaClick: (MediaItem) -> Unit,
     onPlayMedia: ((MediaItem) -> Unit)? = null,
     onNavigateToPluginManager: (() -> Unit)? = null,
+    onOpenRecommender: (() -> Unit)? = null,
     viewModel: SearchViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
@@ -128,7 +135,10 @@ fun SearchScreen(
     val selectedYear by viewModel.selectedYearFilter.collectAsState()
     val selectedSort by viewModel.selectedSort.collectAsState()
     val cachedTrending by viewModel.cachedTrendingItems.collectAsState()
+    val localMatches by viewModel.localMatches.collectAsState()
+    val submittedQuery by viewModel.submittedQuery.collectAsState()
     val isRefining by viewModel.isRefining.collectAsState()
+    val canExpandSearch by viewModel.canExpandSearch.collectAsState()
 
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -148,6 +158,29 @@ fun SearchScreen(
 
     // Search input focus state for border highlight
     var isSearchFocused by remember { mutableStateOf(false) }
+
+    val activeSearchQuery = if (isResultsActive) submittedQuery.ifBlank { query } else query
+    val hasZeroSearchResults = isResultsActive && (
+        uiState is SearchUiState.Empty ||
+            (uiState as? SearchUiState.Results)?.items?.isEmpty() == true
+    )
+    val jumpToAiRecommender: () -> Unit = remember(onOpenRecommender, keyboardController, focusManager, activeSearchQuery) {
+        {
+            keyboardController?.hide()
+            focusManager.clearFocus()
+            val trimmed = activeSearchQuery.trim()
+            if (trimmed.isNotEmpty()) {
+                RecommenderLaunchIntent.setPending(
+                    PendingRecommenderLaunch(
+                        whisperPrompt = trimmed,
+                        autoCurate = true,
+                    )
+                )
+            }
+            onOpenRecommender?.invoke()
+        }
+    }
+
     val searchFocusRequester = remember { FocusRequester() }
     val searchBarFocusScale by animateFloatAsState(
         targetValue = if (isSearchFocused && !reduceMotion) 1.005f else 1f,
@@ -328,7 +361,7 @@ fun SearchScreen(
                                 contentAlignment = Alignment.CenterStart
                             ) {
                                 Text(
-                                    text = "Find something.",
+                                    text = stringResource(R.string.search_headline_single),
                                     style = SearchTokens.LargeHeadline.copy(fontSize = 26.sp, lineHeight = 30.sp),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -347,7 +380,7 @@ fun SearchScreen(
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     Text(
-                                        text = "Find",
+                                        text = stringResource(R.string.search_headline_line1),
                                         style = SearchTokens.LargeHeadline,
                                         modifier = Modifier.graphicsLayer {
                                             alpha = headlineAnim1.value
@@ -355,7 +388,7 @@ fun SearchScreen(
                                         }
                                     )
                                     Text(
-                                        text = "something.",
+                                        text = stringResource(R.string.search_headline_line2),
                                         style = SearchTokens.LargeHeadline,
                                         modifier = Modifier.graphicsLayer {
                                             alpha = headlineAnim2.value
@@ -368,12 +401,13 @@ fun SearchScreen(
                     }
 
                     // 2. SEARCH BAR ROW (GPU focus scale, 48dp touch floor)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(Dimens.minTouchTarget),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(Dimens.minTouchTarget),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                         // Back button on Results screen (48dp touch floor, 40dp visual glass)
                         AnimatedVisibility(
                             visible = isResultsActive,
@@ -387,13 +421,15 @@ fun SearchScreen(
                             )
                         ) {
                             Row {
+                                val backToSearchDesc = stringResource(R.string.search_back_desc)
+                                val backIconDesc = "Back"
                                 Box(
                                     modifier = Modifier
                                         .size(Dimens.minTouchTarget)
                                         .tvFocusable(shape = ShapeM)
                                         .pressable(
                                             role = Role.Button,
-                                            onClickLabel = "Back to search",
+                                            onClickLabel = backToSearchDesc,
                                             onClick = { viewModel.backToSearch() }
                                         ),
                                     contentAlignment = Alignment.Center
@@ -409,7 +445,7 @@ fun SearchScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                            contentDescription = "Back",
+                                            contentDescription = backIconDesc,
                                             tint = TextPrimary,
                                             modifier = Modifier.size(Dimens.iconM)
                                         )
@@ -420,6 +456,7 @@ fun SearchScreen(
                         }
 
                         // Glass Search Bar (GPU transforms only, no layout-thrashing animateContentSize)
+                        val searchFieldDesc = stringResource(R.string.search_field_desc)
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -440,7 +477,7 @@ fun SearchScreen(
                                 .pressable(
                                     scaleDown = 0.985f,
                                     role = Role.Button,
-                                    onClickLabel = "Search input field",
+                                    onClickLabel = searchFieldDesc,
                                     onClick = {
                                         textFieldValue = textFieldValue.copy(selection = TextRange(textFieldValue.text.length))
                                         searchFocusRequester.requestFocus()
@@ -466,7 +503,7 @@ fun SearchScreen(
                                 Box(modifier = Modifier.weight(1f)) {
                                     if (query.isEmpty()) {
                                         Text(
-                                            text = "Movies, series, anime",
+                                            text = stringResource(R.string.search_placeholder),
                                             style = AppTypography.bodyLarge.copy(fontSize = 15.sp, color = SearchTokens.TextMuted),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -509,13 +546,14 @@ fun SearchScreen(
                                             strokeWidth = 2.dp
                                         )
                                     } else if (query.isNotEmpty()) {
+                                        val clearSearchDesc = stringResource(R.string.search_clear_desc)
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .tvFocusable(shape = ShapeFull)
                                                 .pressable(
                                                     role = Role.Button,
-                                                    onClickLabel = "Clear search",
+                                                    onClickLabel = clearSearchDesc,
                                                     onClick = {
                                                         viewModel.clearQuery()
                                                         textFieldValue = TextFieldValue("", TextRange.Zero)
@@ -527,7 +565,7 @@ fun SearchScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.Close,
-                                                contentDescription = "Clear search",
+                                                contentDescription = clearSearchDesc,
                                                 tint = SearchTokens.TextMuted,
                                                 modifier = Modifier.size(Dimens.iconS)
                                             )
@@ -536,11 +574,39 @@ fun SearchScreen(
                                 }
                             }
                         }
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(Dimens.spacing8))
 
                     // 3. FILTER DROPDOWN ROW (Equal-width, persistent across Search and Results screens)
+                    val typeDisplayMap = mapOf(
+                        "All types" to stringResource(R.string.search_type_all),
+                        "Movies" to stringResource(R.string.search_type_movies),
+                        "Series" to stringResource(R.string.search_type_series),
+                        "Anime" to stringResource(R.string.search_type_anime),
+                        "Live TV" to stringResource(R.string.search_type_live_tv)
+                    )
+                    val genreDisplayMap = mapOf(
+                        "All genres" to stringResource(R.string.search_genre_all),
+                        "Action" to stringResource(R.string.search_genre_action),
+                        "Comedy" to stringResource(R.string.search_genre_comedy),
+                        "Drama" to stringResource(R.string.search_genre_drama),
+                        "Sci-Fi" to stringResource(R.string.search_genre_scifi),
+                        "Animation" to stringResource(R.string.search_genre_animation),
+                        "Thriller" to stringResource(R.string.search_genre_thriller),
+                        "Horror" to stringResource(R.string.search_genre_horror),
+                        "Fantasy" to stringResource(R.string.search_genre_fantasy),
+                        "Romance" to stringResource(R.string.search_genre_romance),
+                        "Crime" to stringResource(R.string.search_genre_crime),
+                        "Mystery" to stringResource(R.string.search_genre_mystery),
+                        "Adventure" to stringResource(R.string.search_genre_adventure),
+                        "Documentaries" to stringResource(R.string.search_genre_documentaries)
+                    )
+                    val yearDisplayMap = mapOf(
+                        "Any year" to stringResource(R.string.search_year_any),
+                        "Classic" to stringResource(R.string.search_year_classic)
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
@@ -554,7 +620,7 @@ fun SearchScreen(
                             null -> "All types"
                         }
                         SearchGlassDropdown(
-                            label = "All types",
+                            label = stringResource(R.string.search_type_all),
                             selectedValue = if (selectedType != null) currentTypeLabel else null,
                             options = ALL_TYPE_OPTIONS,
                             onSelect = { option ->
@@ -571,12 +637,13 @@ fun SearchScreen(
                             onToggleExpand = { openDropdown = if (openDropdown == "type") null else "type" },
                             onDismiss = { if (openDropdown == "type") openDropdown = null },
                             hazeState = searchHazeState,
+                            displayMapper = { typeDisplayMap[it] ?: it },
                             modifier = Modifier.weight(1f)
                         )
 
                         // 2. Genre Dropdown (anchors to TopCenter to prevent right edge screen overflow)
                         SearchGlassDropdown(
-                            label = "Genre",
+                            label = stringResource(R.string.search_genre_label),
                             selectedValue = selectedGenre,
                             options = GENRE_OPTIONS,
                             onSelect = { option ->
@@ -587,12 +654,13 @@ fun SearchScreen(
                             onDismiss = { if (openDropdown == "genre") openDropdown = null },
                             hazeState = searchHazeState,
                             isCenter = true,
+                            displayMapper = { genreDisplayMap[it] ?: it },
                             modifier = Modifier.weight(1f)
                         )
 
                         // 3. Year Dropdown (trailing pill anchors inward to Alignment.TopEnd)
                         SearchGlassDropdown(
-                            label = "Year",
+                            label = stringResource(R.string.search_year_label),
                             selectedValue = selectedYear,
                             options = YEAR_OPTIONS,
                             onSelect = { option ->
@@ -603,6 +671,7 @@ fun SearchScreen(
                             onDismiss = { if (openDropdown == "year") openDropdown = null },
                             hazeState = searchHazeState,
                             isTrailing = true,
+                            displayMapper = { yearDisplayMap[it] ?: it },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -637,7 +706,60 @@ fun SearchScreen(
                                 contentPadding = PaddingValues(bottom = listBottomClearance, top = Dimens.spacing8),
                                 modifier = Modifier.fillMaxSize()
                             ) {
-                                // 1. Recent Searches Section (always anchored at index 0 so async history emits never shift scroll index)
+                                val trimmedQuery = query.trim()
+                                if (trimmedQuery.isNotEmpty()) {
+                                    item(key = "submit_search_row") {
+                                        SearchSubmitActionRow(
+                                            queryText = trimmedQuery,
+                                            hazeState = null,
+                                            onClick = {
+                                                keyboardController?.hide()
+                                                focusManager.clearFocus()
+                                                viewModel.submitImmediateSearch(query)
+                                            },
+                                            modifier = Modifier.padding(top = Dimens.spacing4, bottom = Dimens.spacing12)
+                                        )
+                                    }
+                                }
+
+                                if (localMatches.isNotEmpty()) {
+                                    item(key = "instant_matches_header") {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = Dimens.spacing4, bottom = Dimens.spacing4)
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.search_instant_matches),
+                                                style = SearchTokens.SectionLabel
+                                            )
+                                            Spacer(modifier = Modifier.height(Dimens.spacing8))
+                                            SearchHairlineDivider()
+                                        }
+                                    }
+
+                                    itemsIndexed(
+                                        items = localMatches,
+                                        key = { _, item -> "instant_${item.type.name}_${item.id}" }
+                                    ) { index, item ->
+                                        TrendingRankedRow(
+                                            rank = index + 1,
+                                            item = item,
+                                            onClick = {
+                                                keyboardController?.hide()
+                                                focusManager.clearFocus()
+                                                onMediaClick(item)
+                                            },
+                                            modifier = Modifier.animateItem()
+                                        )
+                                    }
+
+                                    item(key = "instant_matches_spacer") {
+                                        Spacer(modifier = Modifier.height(Dimens.spacing16))
+                                    }
+                                }
+
+                                // 1. Recent Searches Section (always anchored at index 0 when query is empty)
                                 item(key = "recent_section") {
                                     AnimatedVisibility(
                                         visible = !isClearingRecents && recentSearches.isNotEmpty(),
@@ -656,17 +778,18 @@ fun SearchScreen(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
-                                                    text = "Recent",
+                                                    text = stringResource(R.string.search_recent),
                                                     style = SearchTokens.SectionLabel
                                                 )
 
+                                                val clearAllRecentsDesc = stringResource(R.string.search_clear_all_recents_desc)
                                                 Box(
                                                     modifier = Modifier
                                                         .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
                                                         .tvFocusable(shape = ShapeS)
                                                         .pressable(
                                                             role = Role.Button,
-                                                            onClickLabel = "Clear all recent searches",
+                                                            onClickLabel = clearAllRecentsDesc,
                                                             onClick = {
                                                                 scope.launch {
                                                                     isClearingRecents = true
@@ -682,7 +805,7 @@ fun SearchScreen(
                                                     contentAlignment = Alignment.CenterEnd
                                                 ) {
                                                     Text(
-                                                        text = "Clear all",
+                                                        text = stringResource(R.string.search_clear_all),
                                                         style = AppTypography.bodySmall.copy(color = SearchTokens.TextMuted)
                                                     )
                                                 }
@@ -734,7 +857,7 @@ fun SearchScreen(
                                             .padding(top = Dimens.spacing8, bottom = Dimens.spacing4)
                                     ) {
                                         Text(
-                                            text = "Trending today",
+                                            text = stringResource(R.string.search_trending_today),
                                             style = SearchTokens.SectionLabel
                                         )
                                         Spacer(modifier = Modifier.height(Dimens.spacing8))
@@ -773,8 +896,11 @@ fun SearchScreen(
                             // ----------------------------------------------------
                             // PART 3: RESULTS SCREEN (After query submitted)
                             // ----------------------------------------------------
+                            val activeQuery = (uiState as? SearchUiState.Results)?.query?.takeIf { it.isNotBlank() }
+                                ?: (uiState as? SearchUiState.Empty)?.query?.takeIf { it.isNotBlank() }
+                                ?: submittedQuery.ifBlank { query }
                             val resultsHeadlineAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
-                            LaunchedEffect(query) {
+                            LaunchedEffect(activeQuery) {
                                 if (!reduceMotion) {
                                     resultsHeadlineAnim.snapTo(0f)
                                     resultsHeadlineAnim.animateTo(1f, animationSpec = NetvioMotionTokens.SpringSheet)
@@ -788,7 +914,7 @@ fun SearchScreen(
 
                             // Compute filtered and sorted results
                             val rawResults = (uiState as? SearchUiState.Results)?.items ?: emptyList()
-                            val filteredResults = remember(rawResults, selectedType, selectedGenre, selectedYear, selectedSort, query) {
+                            val filteredResults = remember(rawResults, selectedType, selectedGenre, selectedYear, selectedSort, activeQuery) {
                                 var list = rawResults
 
                                 // Type filter
@@ -828,14 +954,7 @@ fun SearchScreen(
 
                                 // Sort
                                 when (selectedSort) {
-                                    SearchSortOption.BEST_MATCH -> {
-                                        val q = query.trim().lowercase()
-                                        list.sortedWith(
-                                            compareByDescending<MediaItem> { it.title.trim().lowercase() == q }
-                                                .thenByDescending { it.title.trim().lowercase().startsWith(q) }
-                                                .thenByDescending { it.rating?.toFloatOrNull() ?: 0f }
-                                        )
-                                    }
+                                    SearchSortOption.BEST_MATCH -> rankSearchResultsBestMatch(list, activeQuery)
                                     SearchSortOption.RATING -> {
                                         list.sortedByDescending { it.rating?.toFloatOrNull() ?: 0f }
                                     }
@@ -861,6 +980,22 @@ fun SearchScreen(
                                     .fillMaxSize()
                                     .graphicsLayer { alpha = listAlpha }
                             ) {
+                                val editedDraft = query.trim()
+                                if (editedDraft.isNotEmpty() && !editedDraft.equals(activeQuery.trim(), ignoreCase = true)) {
+                                    item(key = "results_submit_search_row") {
+                                        SearchSubmitActionRow(
+                                            queryText = editedDraft,
+                                            hazeState = searchHazeState,
+                                            onClick = {
+                                                keyboardController?.hide()
+                                                focusManager.clearFocus()
+                                                viewModel.submitImmediateSearch(query)
+                                            },
+                                            modifier = Modifier.padding(top = Dimens.spacing4, bottom = Dimens.spacing8)
+                                        )
+                                    }
+                                }
+
                                 // 1. Query Headline & Count / Sort Bar
                                 item(key = "query_headline_section") {
                                     Column(
@@ -874,7 +1009,7 @@ fun SearchScreen(
                                     ) {
                                         // Large Searched Query Headline
                                         Text(
-                                            text = query.ifBlank { "Search" },
+                                            text = activeQuery.ifBlank { stringResource(R.string.search_title) },
                                             style = SearchTokens.QueryHeadline,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
@@ -889,10 +1024,14 @@ fun SearchScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             val countText = when (uiState) {
-                                                is SearchUiState.Searching -> "Searching…"
-                                                is SearchUiState.Results -> if (isRefining) "Searching…" else "${filteredResults.size} result${if (filteredResults.size != 1) "s" else ""}"
-                                                is SearchUiState.Empty -> "0 results"
-                                                is SearchUiState.Error -> "Error"
+                                                is SearchUiState.Searching -> stringResource(R.string.search_searching)
+                                                is SearchUiState.Results -> when {
+                                                    isRefining -> stringResource(R.string.search_searching)
+                                                    filteredResults.size == 1 -> stringResource(R.string.search_result_one)
+                                                    else -> stringResource(R.string.search_results_many, filteredResults.size)
+                                                }
+                                                is SearchUiState.Empty -> stringResource(R.string.search_results_zero)
+                                                is SearchUiState.Error -> stringResource(R.string.search_error_short)
                                                 else -> ""
                                             }
 
@@ -953,6 +1092,8 @@ fun SearchScreen(
                                                 }
 
                                                 var sortTriggerBounds by remember { mutableStateOf<Rect?>(null) }
+                                                val selectedSortLabel = stringResource(selectedSort.labelRes)
+                                                val sortBySelectedDesc = stringResource(R.string.search_sort_by_a11y, selectedSortLabel)
 
                                                 Box(
                                                     modifier = Modifier
@@ -961,13 +1102,13 @@ fun SearchScreen(
                                                         .onGloballyPositioned { sortTriggerBounds = it.boundsInRoot() }
                                                         .searchGlassSurface(
                                                             shape = ShapeM,
-                                                            hazeState = searchHazeState,
+                                                            hazeState = null,
                                                             isActive = openDropdown == "sort"
                                                         )
                                                         .tvFocusable(shape = ShapeM)
                                                         .pressable(
                                                             role = Role.DropdownList,
-                                                            onClickLabel = "Sort by ${selectedSort.displayName}",
+                                                            onClickLabel = sortBySelectedDesc,
                                                             onClick = {
                                                                 openDropdown = if (openDropdown == "sort") null else "sort"
                                                             }
@@ -981,7 +1122,7 @@ fun SearchScreen(
                                                         horizontalArrangement = Arrangement.SpaceBetween
                                                     ) {
                                                         Text(
-                                                            text = selectedSort.displayName,
+                                                            text = selectedSortLabel,
                                                             style = AppTypography.bodySmall.copy(
                                                                 fontWeight = FontWeight.Normal,
                                                                 color = TextPrimary
@@ -1040,6 +1181,8 @@ fun SearchScreen(
                                                             Column {
                                                                 SearchSortOption.entries.forEachIndexed { idx, opt ->
                                                                     val isPicked = opt == selectedSort
+                                                                    val optLabel = stringResource(opt.labelRes)
+                                                                    val sortByOptDesc = stringResource(R.string.search_sort_by_a11y, optLabel)
                                                                     Row(
                                                                         modifier = Modifier
                                                                             .fillMaxWidth()
@@ -1047,7 +1190,7 @@ fun SearchScreen(
                                                                             .tvFocusable(shape = ShapeS)
                                                                             .pressable(
                                                                                 role = Role.RadioButton,
-                                                                                onClickLabel = "Sort by ${opt.displayName}",
+                                                                                onClickLabel = sortByOptDesc,
                                                                                 onClick = {
                                                                                     viewModel.setSort(opt)
                                                                                     openDropdown = null
@@ -1058,7 +1201,7 @@ fun SearchScreen(
                                                                         horizontalArrangement = Arrangement.SpaceBetween
                                                                     ) {
                                                                         Text(
-                                                                            text = opt.displayName,
+                                                                            text = optLabel,
                                                                             style = AppTypography.bodySmall.copy(
                                                                                 fontSize = 13.sp,
                                                                                 fontWeight = if (isPicked) FontWeight.Medium else FontWeight.Normal,
@@ -1114,7 +1257,7 @@ fun SearchScreen(
                                                 horizontalAlignment = Alignment.CenterHorizontally
                                             ) {
                                                 Text(
-                                                    text = "No results for \"$query\"",
+                                                    text = stringResource(R.string.error_no_results_query_title, activeQuery),
                                                     style = AppTypography.titleMedium.copy(fontWeight = FontWeight.Medium, color = TextPrimary),
                                                     maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis
@@ -1123,12 +1266,13 @@ fun SearchScreen(
                                                 Spacer(modifier = Modifier.height(Dimens.spacing8))
 
                                                 Text(
-                                                    text = "Check the spelling or try fewer filters.",
+                                                    text = stringResource(R.string.search_no_results_hint),
                                                     style = AppTypography.bodyMedium.copy(fontSize = 13.sp, color = SearchTokens.TextMuted)
                                                 )
 
                                                 val hasActiveFilter = selectedType != null || !selectedGenre.isNullOrBlank() || !selectedYear.isNullOrBlank()
                                                 if (hasActiveFilter) {
+                                                    val clearFiltersLabel = stringResource(R.string.search_clear_filters)
                                                     Spacer(modifier = Modifier.height(Dimens.spacing16))
                                                     Box(
                                                         modifier = Modifier
@@ -1140,24 +1284,32 @@ fun SearchScreen(
                                                             .tvFocusable(shape = ShapeM)
                                                             .pressable(
                                                                 role = Role.Button,
-                                                                onClickLabel = "Clear filters",
+                                                                onClickLabel = clearFiltersLabel,
                                                                 onClick = { viewModel.clearFilters() }
                                                             )
                                                             .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
                                                         contentAlignment = Alignment.Center
                                                     ) {
                                                         Text(
-                                                            text = "Clear filters",
+                                                            text = clearFiltersLabel,
                                                             style = AppTypography.labelLarge.copy(fontSize = 13.sp, color = TextPrimary)
                                                         )
                                                     }
+                                                }
+
+                                                if (onOpenRecommender != null) {
+                                                    Spacer(modifier = Modifier.height(Dimens.spacing12))
+                                                    AskAiRecommenderGlassButton(
+                                                        hazeState = searchHazeState,
+                                                        onClick = jumpToAiRecommender
+                                                    )
                                                 }
 
                                                 // Trending suggestions below
                                                 if (cachedTrending.isNotEmpty()) {
                                                     Spacer(modifier = Modifier.height(Dimens.spacing32))
                                                     Text(
-                                                        text = "Trending today",
+                                                        text = stringResource(R.string.search_trending_today),
                                                         style = SearchTokens.SectionLabel,
                                                         modifier = Modifier.align(Alignment.Start)
                                                     )
@@ -1184,13 +1336,13 @@ fun SearchScreen(
 
                                     is SearchUiState.Error -> {
                                         val errState = uiState as SearchUiState.Error
-                                        val errLabel = when (errState.error) {
-                                            UserError.Offline -> "You appear to be offline"
-                                            UserError.Timeout -> "Search timed out"
-                                            UserError.NoSources -> "No enabled search providers"
-                                            else -> "Couldn't load results"
-                                        }
                                         item(key = "error_card") {
+                                            val errLabel = when (errState.error) {
+                                                UserError.Offline -> stringResource(R.string.search_error_offline)
+                                                UserError.Timeout -> stringResource(R.string.search_error_timeout)
+                                                UserError.NoSources -> stringResource(R.string.search_error_no_sources)
+                                                else -> stringResource(R.string.search_error_load_failed)
+                                            }
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -1204,6 +1356,7 @@ fun SearchScreen(
 
                                                 Spacer(modifier = Modifier.height(Dimens.spacing16))
 
+                                                val tryAgainLabel = stringResource(R.string.search_try_again)
                                                 Box(
                                                     modifier = Modifier
                                                         .heightIn(min = Dimens.minTouchTarget)
@@ -1214,14 +1367,14 @@ fun SearchScreen(
                                                         .tvFocusable(shape = ShapeM)
                                                         .pressable(
                                                             role = Role.Button,
-                                                            onClickLabel = "Try again",
+                                                            onClickLabel = tryAgainLabel,
                                                             onClick = { viewModel.retrySearch() }
                                                         )
                                                         .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing12),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Text(
-                                                        text = "Try again",
+                                                        text = tryAgainLabel,
                                                         style = AppTypography.labelLarge.copy(fontSize = 13.sp, color = TextPrimary)
                                                     )
                                                 }
@@ -1239,17 +1392,26 @@ fun SearchScreen(
                                                     horizontalAlignment = Alignment.CenterHorizontally
                                                 ) {
                                                     Text(
-                                                        text = if (query.isBlank()) "Type to search" else "No matching results",
+                                                        text = if (activeQuery.isBlank()) {
+                                                            stringResource(R.string.search_type_to_search)
+                                                        } else {
+                                                            stringResource(R.string.search_no_matching_results)
+                                                        },
                                                         style = AppTypography.titleSmall.copy(fontWeight = FontWeight.Medium, fontSize = 17.sp, color = TextPrimary)
                                                     )
                                                     Spacer(modifier = Modifier.height(Dimens.spacing8))
                                                     Text(
-                                                        text = if (query.isBlank()) "Enter a title or keyword above." else "Try clearing or relaxing your filters.",
+                                                        text = if (activeQuery.isBlank()) {
+                                                            stringResource(R.string.search_enter_title_hint)
+                                                        } else {
+                                                            stringResource(R.string.search_relax_filters_hint)
+                                                        },
                                                         style = AppTypography.bodyMedium.copy(fontSize = 13.sp, color = SearchTokens.TextMuted)
                                                     )
 
                                                     val hasActiveFilter = selectedType != null || !selectedGenre.isNullOrBlank() || !selectedYear.isNullOrBlank()
-                                                    if (hasActiveFilter && query.isNotBlank()) {
+                                                    if (hasActiveFilter && activeQuery.isNotBlank()) {
+                                                        val clearFiltersLabel = stringResource(R.string.search_clear_filters)
                                                         Spacer(modifier = Modifier.height(Dimens.spacing16))
                                                         Box(
                                                             modifier = Modifier
@@ -1261,23 +1423,31 @@ fun SearchScreen(
                                                                 .tvFocusable(shape = ShapeM)
                                                                 .pressable(
                                                                     role = Role.Button,
-                                                                    onClickLabel = "Clear filters",
+                                                                    onClickLabel = clearFiltersLabel,
                                                                     onClick = { viewModel.clearFilters() }
                                                                 )
                                                                 .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
                                                             contentAlignment = Alignment.Center
                                                         ) {
                                                             Text(
-                                                                text = "Clear filters",
+                                                                text = clearFiltersLabel,
                                                                 style = AppTypography.labelLarge.copy(fontSize = 13.sp, color = TextPrimary)
                                                             )
                                                         }
                                                     }
 
+                                                    if (onOpenRecommender != null) {
+                                                        Spacer(modifier = Modifier.height(Dimens.spacing12))
+                                                        AskAiRecommenderGlassButton(
+                                                            hazeState = searchHazeState,
+                                                            onClick = jumpToAiRecommender
+                                                        )
+                                                    }
+
                                                     if (cachedTrending.isNotEmpty()) {
                                                         Spacer(modifier = Modifier.height(Dimens.spacing32))
                                                         Text(
-                                                            text = "Trending today",
+                                                            text = stringResource(R.string.search_trending_today),
                                                             style = SearchTokens.SectionLabel,
                                                             modifier = Modifier.align(Alignment.Start)
                                                         )
@@ -1305,11 +1475,11 @@ fun SearchScreen(
                                                 items = filteredResults,
                                                 key = { _, item -> "${item.id}_${item.provider ?: "item"}" }
                                             ) { index, item ->
-                                                val isInitialBatch = remember(query) {
+                                                val isInitialBatch = remember(activeQuery) {
                                                     !resultsListState.isScrollInProgress && resultsListState.firstVisibleItemIndex == 0 && index < 5
                                                 }
-                                                val rowAnim = remember(item.id, query) { Animatable(if (reduceMotion || !isInitialBatch) 1f else 0f) }
-                                                LaunchedEffect(item.id, query) {
+                                                val rowAnim = remember(item.id, activeQuery) { Animatable(if (reduceMotion || !isInitialBatch) 1f else 0f) }
+                                                LaunchedEffect(item.id, activeQuery) {
                                                     if (!reduceMotion && isInitialBatch) {
                                                         val staggerDelay = index * Motion.DurationStaggerStep
                                                         delay(staggerDelay.toLong())
@@ -1337,7 +1507,7 @@ fun SearchScreen(
                                                             }
                                                         },
                                                         onClick = {
-                                                            viewModel.commitSearch(query)
+                                                            viewModel.commitSearch(activeQuery)
                                                             onMediaClick(item)
                                                         },
                                                         modifier = rowModifier
@@ -1347,11 +1517,45 @@ fun SearchScreen(
                                                     CompactResultRow(
                                                         item = item,
                                                         onClick = {
-                                                            viewModel.commitSearch(query)
+                                                            viewModel.commitSearch(activeQuery)
                                                             onMediaClick(item)
                                                         },
                                                         modifier = rowModifier
                                                     )
+                                                }
+                                            }
+
+                                            if (canExpandSearch && !isRefining) {
+                                                item(key = "search_wider_catalog_footer") {
+                                                    val widerLabel = stringResource(R.string.search_wider_catalog)
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(top = Dimens.spacing12, bottom = Dimens.spacing8),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .heightIn(min = Dimens.minTouchTarget)
+                                                                .searchGlassSurface(
+                                                                    shape = ShapeM,
+                                                                    hazeState = null
+                                                                )
+                                                                .tvFocusable(shape = ShapeM)
+                                                                .pressable(
+                                                                    role = Role.Button,
+                                                                    onClickLabel = widerLabel,
+                                                                    onClick = { viewModel.expandSearchDeeper() }
+                                                                )
+                                                                .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing12),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text(
+                                                                text = widerLabel,
+                                                                style = AppTypography.labelLarge.copy(fontSize = 13.sp, color = TextPrimary)
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -1366,8 +1570,8 @@ fun SearchScreen(
 
                 // Glass Snackbar Toast for "Recent searches cleared" with Undo
                 SearchGlassToast(
-                    message = "Recent searches cleared",
-                    actionLabel = "Undo",
+                    message = stringResource(R.string.search_recent_cleared),
+                    actionLabel = stringResource(R.string.action_undo),
                     onActionClick = {
                         viewModel.undoClearRecentSearches(previousRecentSearches)
                         toastVisible = false
@@ -1390,5 +1594,93 @@ fun SearchScreen(
             }
         }
     }
+    }
+}
+
+@Composable
+private fun SearchSubmitActionRow(
+    queryText: String,
+    hazeState: HazeState?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val searchSubmitA11y = stringResource(R.string.search_submit_a11y, queryText)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = Dimens.minTouchTarget)
+            .searchGlassSurface(
+                shape = ShapeM,
+                hazeState = hazeState
+            )
+            .tvFocusable(shape = ShapeM)
+            .pressable(
+                role = Role.Button,
+                onClickLabel = searchSubmitA11y,
+                onClick = onClick
+            )
+            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Search,
+            contentDescription = null,
+            tint = TextPrimary,
+            modifier = Modifier.size(Dimens.iconS)
+        )
+        Text(
+            text = stringResource(R.string.search_submit_row, queryText),
+            style = AppTypography.bodyMedium.copy(
+                fontWeight = FontWeight.Medium,
+                color = TextPrimary
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = stringResource(R.string.search_enter_key),
+            style = AppTypography.bodySmall.copy(color = SearchTokens.TextMuted),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun AskAiRecommenderGlassButton(
+    hazeState: HazeState?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val label = stringResource(R.string.search_ask_ai_button)
+    Row(
+        modifier = modifier
+            .heightIn(min = Dimens.minTouchTarget)
+            .searchGlassSurface(
+                shape = ShapeM,
+                hazeState = hazeState
+            )
+            .tvFocusable(shape = ShapeM)
+            .pressable(
+                role = Role.Button,
+                onClickLabel = label,
+                onClick = onClick
+            )
+            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.AutoAwesome,
+            contentDescription = null,
+            tint = TextPrimary,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = label,
+            style = AppTypography.labelLarge.copy(fontSize = 13.sp, color = TextPrimary),
+            maxLines = 1
+        )
     }
 }

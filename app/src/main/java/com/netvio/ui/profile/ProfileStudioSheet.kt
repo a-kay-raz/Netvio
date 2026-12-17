@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
@@ -25,8 +26,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -35,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -42,6 +42,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -50,6 +52,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -110,10 +114,12 @@ import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.LocalUiBlurEnabled
 import com.netvio.ui.theme.Motion
+import com.netvio.ui.theme.ShapeCard
+import com.netvio.ui.theme.ShapeL
 import com.netvio.ui.theme.ShapeM
 import com.netvio.ui.theme.ShapeSheet
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
-import com.netvio.ui.theme.netvioGlassCard
+import com.netvio.ui.theme.euthopiarGlassCard
 import com.netvio.ui.theme.isLowEndHardware
 import com.netvio.ui.theme.pressable
 import com.netvio.ui.theme.rememberWindowDimensions
@@ -125,13 +131,12 @@ import kotlinx.coroutines.launch
  * - Clean sentence-case section labels, tabular counters, >=48dp touch targets
  * - GPU-only sheet slide/drag, origin-aware role dropdown, and [LocalReduceMotion] compliance
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileStudioSheet(
     existingProfile: UserProfile?,
     canDelete: Boolean,
     onDismiss: () -> Unit,
-    onSave: (name: String, avatarId: String, role: ProfileType, isKids: Boolean, pin: String?, pinHash: String?, pixelBannerKey: String?) -> Unit,
+    onSave: (name: String, avatarId: String, role: ProfileType, isKids: Boolean, pin: String?, pinHash: String?) -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -152,12 +157,8 @@ fun ProfileStudioSheet(
     val initialIsKids = remember { existingProfile?.isKidsProfile ?: false }
     val initialPinHash = remember { existingProfile?.pinHash }
     val initialPlainPin = remember { existingProfile?.pin }
-    // Pixel banners are gift cosmetics, dropped in Netvio: no banner is ever equipped.
-    val initialBannerKey: String? = null
-
     var name by remember { mutableStateOf(initialName) }
     var selectedAvatarId by remember { mutableStateOf(initialAvatarId) }
-    var selectedBannerKey by remember { mutableStateOf(initialBannerKey) }
     var selectedRole by remember { mutableStateOf(initialRole) }
     var isKids by remember { mutableStateOf(initialIsKids) }
     var pinHash by remember { mutableStateOf(initialPinHash) }
@@ -192,7 +193,6 @@ fun ProfileStudioSheet(
 
     val hasUnsavedChanges = name.trim() != initialName.trim() ||
         selectedAvatarId != initialAvatarId ||
-        selectedBannerKey != initialBannerKey ||
         selectedRole != initialRole ||
         isKids != initialIsKids ||
         pinHash != initialPinHash ||
@@ -298,7 +298,7 @@ fun ProfileStudioSheet(
         validationError = null
         isSaving = true
         animateDismiss {
-            onSave(trimmedName, selectedAvatarId, selectedRole, isKids, plainPin, pinHash, selectedBannerKey)
+            onSave(trimmedName, selectedAvatarId, selectedRole, isKids, plainPin, pinHash)
         }
     }
 
@@ -343,7 +343,7 @@ fun ProfileStudioSheet(
                         .graphicsLayer {
                             translationY = sheetAnimOffsetY.value
                         }
-                        .netvioGlassCard(
+                        .euthopiarGlassCard(
                             shape = ShapeSheet,
                             blurRadius = NetvioGlassTokens.BlurRadius,
                             useSpecularBrush = true
@@ -471,46 +471,65 @@ fun ProfileStudioSheet(
                                 .verticalScroll(rememberScrollState())
                                 .padding(horizontal = Dimens.spacing24)
                         ) {
-                            // Live Preview Row
-                            Row(
+                            // Live Composed Profile Preview Card
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = Dimens.spacing4),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .heightIn(min = 104.dp)
+                                    .clip(ShapeCard)
+                                    .background(NetvioColors.SurfaceLow)
+                                    .border(
+                                        width = NetvioGlassTokens.HairlineWidth,
+                                        color = NetvioGlassTokens.HairlineBorder,
+                                        shape = ShapeCard
+                                    ),
+                                contentAlignment = Alignment.CenterStart
                             ) {
-                                AvatarWithThinRing(
-                                    avatarId = selectedAvatarId,
-                                    avatarSize = Dimens.spacing64,
-                                    ringGap = Dimens.spacing4,
-                                    ringBorderWidth = NetvioGlassTokens.HairlineWidth,
-                                    ringColor = NetvioGlassTokens.HairlineBorder
-                                )
 
-                                Spacer(modifier = Modifier.width(Dimens.spacing16))
-
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.Center
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = if (name.isBlank()) "Profile name" else name.trim(),
-                                        style = TextStyle(
-                                            fontFamily = AppFontFamily,
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 20.sp,
-                                            lineHeight = 24.sp,
-                                            color = if (name.isBlank()) NetvioColors.TextWhite42 else Color.White
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                    AvatarWithThinRing(
+                                        avatarId = selectedAvatarId,
+                                        avatarSize = 58.dp,
+                                        ringGap = 3.dp,
+                                        ringBorderWidth = NetvioGlassTokens.HairlineWidth,
+                                        ringColor = Color.White.copy(alpha = 0.45f)
                                     )
 
-                                    Spacer(modifier = Modifier.height(Dimens.spacing8))
+                                    Spacer(modifier = Modifier.width(14.dp))
 
-                                    ProfileGlassChip(
-                                        text = if (isKids) "Kids" else selectedRole.displayName,
-                                        showLockIcon = isPinSet
-                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Text(
+                                            text = if (name.isBlank()) "Profile name" else name.trim(),
+                                            style = TextStyle(
+                                                fontFamily = AppFontFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 19.sp,
+                                                color = if (name.isBlank()) NetvioColors.TextWhite42 else Color.White
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+
+                                        Spacer(modifier = Modifier.height(6.dp))
+
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            ProfileGlassChip(
+                                                text = if (isKids) "Kids" else selectedRole.displayName,
+                                                showLockIcon = isPinSet
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -528,127 +547,182 @@ fun ProfileStudioSheet(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "Avatar ($totalAvatarSlots)",
-                                    style = AppGlassTypography.sectionLabel
-                                )
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Avatars",
+                                        style = AppGlassTypography.sectionLabel
+                                    )
+                                    Text(
+                                        text = "${visibleDefaults.size}",
+                                        style = AppGlassTypography.caption.tabularNumbers().copy(
+                                            fontSize = 11.sp,
+                                            color = NetvioColors.TextWhite45
+                                        )
+                                    )
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     if (hiddenDefaultAvatars.isNotEmpty()) {
-                                        ProfileGlassPill(
-                                            text = "Reset defaults",
-                                            onClick = {
-                                                coroutineScope.launch {
-                                                    preferencesRepository.resetHiddenDefaultAvatars()
-                                                }
-                                            },
-                                            visualHeight = 28.dp,
-                                            horizontalPadding = 10.dp,
-                                            fontSize = 11
+                                        Box(
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 36.dp)
+                                                .pressable(
+                                                    scaleDown = NetvioMotionTokens.PressScaleCompact,
+                                                    role = Role.Button,
+                                                    onClick = {
+                                                        coroutineScope.launch {
+                                                            preferencesRepository.resetHiddenDefaultAvatars()
+                                                        }
+                                                    }
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "Restore",
+                                                style = AppGlassTypography.caption.copy(
+                                                    fontSize = 12.sp,
+                                                    color = NetvioColors.TextWhite72
+                                                )
+                                            )
+                                        }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 36.dp)
+                                            .pressable(
+                                                scaleDown = NetvioMotionTokens.PressScaleCompact,
+                                                role = Role.Button,
+                                                onClick = { customizeAvatarRow = !customizeAvatarRow }
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = if (customizeAvatarRow) "Done" else "Manage",
+                                            style = AppGlassTypography.caption.copy(
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = if (customizeAvatarRow) Color.White else NetvioColors.TextWhite54
+                                            )
                                         )
                                     }
-                                    ProfileGlassPill(
-                                        text = if (customizeAvatarRow) "Done" else "Hide defaults",
-                                        onClick = { customizeAvatarRow = !customizeAvatarRow },
-                                        visualHeight = 28.dp,
-                                        horizontalPadding = 10.dp,
-                                        fontSize = 11
-                                    )
                                 }
                             }
 
                             Spacer(modifier = Modifier.height(Dimens.spacing8))
                             HairlineDivider()
-                            Spacer(modifier = Modifier.height(Dimens.spacing16))
+                            Spacer(modifier = Modifier.height(14.dp))
 
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12),
-                                verticalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                visibleDefaults.forEach { preset ->
-                                    val isSelected = selectedAvatarId == preset.id
-                                    val canHideThis = customizeAvatarRow && totalAvatarSlots > 1 && !isSelected
-                                    Box(
-                                        modifier = Modifier.size(56.dp),
-                                        contentAlignment = Alignment.Center
+                                item(key = "custom_photo_slot") {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.width(62.dp)
                                     ) {
-                                        AvatarWithThinRing(
-                                            avatarId = preset.id,
-                                            avatarSize = Dimens.spacing48,
-                                            ringGap = Dimens.spacing2,
-                                            isSelected = isSelected && !customizeAvatarRow,
-                                            showSelectedCheck = true,
-                                            isAvatarOption = true,
-                                            onClick = {
-                                                if (canHideThis) {
-                                                    coroutineScope.launch {
-                                                        preferencesRepository.setDefaultAvatarHidden(preset.id, true)
-                                                    }
-                                                } else {
-                                                    selectedAvatarId = preset.id
-                                                    validationError = null
-                                                    avatarError = null
-                                                }
-                                            }
-                                        )
-                                        if (canHideThis) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .size(18.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color(0xFFD93848))
-                                                    .border(1.dp, Color.Black, CircleShape),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Close,
-                                                    contentDescription = "Hide avatar",
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(11.dp)
+                                        Box(
+                                            modifier = Modifier.size(58.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (isCustomAvatarSelected) {
+                                                AvatarWithThinRing(
+                                                    avatarId = selectedAvatarId,
+                                                    avatarSize = 50.dp,
+                                                    ringGap = 3.dp,
+                                                    isSelected = true,
+                                                    showSelectedCheck = true,
+                                                    isAvatarOption = true,
+                                                    onClick = { galleryLauncher.launch("image/*") }
+                                                )
+                                            } else {
+                                                DashedCircleButton(
+                                                    size = 52.dp,
+                                                    iconSize = Dimens.iconM,
+                                                    contentDescription = "Upload custom photo",
+                                                    onClick = { galleryLauncher.launch("image/*") }
                                                 )
                                             }
                                         }
-                                    }
-                                }
-
-                                Box(
-                                    modifier = Modifier.size(56.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isCustomAvatarSelected) {
-                                        AvatarWithThinRing(
-                                            avatarId = selectedAvatarId,
-                                            avatarSize = Dimens.spacing48,
-                                            ringGap = Dimens.spacing2,
-                                            isSelected = true,
-                                            showSelectedCheck = true,
-                                            isAvatarOption = true,
-                                            onClick = { galleryLauncher.launch("image/*") }
-                                        )
-                                    } else {
-                                        DashedCircleButton(
-                                            size = Dimens.spacing48,
-                                            iconSize = Dimens.iconM,
-                                            contentDescription = "Upload custom photo",
-                                            onClick = { galleryLauncher.launch("image/*") }
+                                        Spacer(modifier = Modifier.height(5.dp))
+                                        Text(
+                                            text = if (isCustomAvatarSelected) "Change" else "Photo",
+                                            style = AppGlassTypography.caption.copy(
+                                                fontSize = 10.sp,
+                                                color = if (isCustomAvatarSelected) Color.White else NetvioColors.TextWhite54
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
 
-                                if (isCustomAvatarSelected) {
-                                    Box(
-                                        modifier = Modifier.size(56.dp),
-                                        contentAlignment = Alignment.Center
+                                items(visibleDefaults, key = { it.id }) { preset ->
+                                    val isSelected = selectedAvatarId == preset.id
+                                    val canHideThis = customizeAvatarRow && totalAvatarSlots > 1 && !isSelected
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.width(62.dp)
                                     ) {
-                                        DashedCircleButton(
-                                            size = Dimens.spacing48,
-                                            iconSize = Dimens.iconM,
-                                            contentDescription = "Upload new custom photo",
-                                            onClick = { galleryLauncher.launch("image/*") }
+                                        Box(
+                                            modifier = Modifier.size(58.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            AvatarWithThinRing(
+                                                avatarId = preset.id,
+                                                avatarSize = 50.dp,
+                                                ringGap = 3.dp,
+                                                isSelected = isSelected && !customizeAvatarRow,
+                                                showSelectedCheck = true,
+                                                isAvatarOption = true,
+                                                modifier = Modifier.graphicsLayer {
+                                                    alpha = if (canHideThis) 0.78f else 1f
+                                                },
+                                                onClick = {
+                                                    if (canHideThis) {
+                                                        coroutineScope.launch {
+                                                            preferencesRepository.setDefaultAvatarHidden(preset.id, true)
+                                                        }
+                                                    } else {
+                                                        selectedAvatarId = preset.id
+                                                        validationError = null
+                                                        avatarError = null
+                                                    }
+                                                }
+                                            )
+                                            if (canHideThis) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .size(18.dp)
+                                                        .clip(CircleShape)
+                                                        .background(NetvioColors.SurfaceHigh)
+                                                        .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Remove,
+                                                        contentDescription = "Hide avatar",
+                                                        tint = NetvioColors.DestructiveText,
+                                                        modifier = Modifier.size(11.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(5.dp))
+                                        Text(
+                                            text = if (canHideThis) "Hide" else if (isSelected) "Active" else "",
+                                            style = AppGlassTypography.caption.copy(
+                                                fontSize = 10.sp,
+                                                color = if (canHideThis) NetvioColors.DestructiveText else Color.White
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -903,7 +977,7 @@ fun ProfileStudioSheet(
                                                     translationY = menuTranslationY
                                                     transformOrigin = TransformOrigin(0.5f, 0f)
                                                 }
-                                                .netvioGlassCard(
+                                                .euthopiarGlassCard(
                                                     shape = ShapeM,
                                                     useSpecularBrush = true
                                                 )

@@ -51,6 +51,8 @@ import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.HairlineWidth
 import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.animateLiquidPressProgress
+import com.netvio.ui.theme.rememberLiquidPressState
 import kotlin.math.roundToInt
 
 /**
@@ -103,11 +105,22 @@ fun SkipIntroOverlay(
             modifier = Modifier.heightIn(min = Dimens.minTouchTarget),
             contentAlignment = Alignment.Center
         ) {
+            val skipPressState = rememberLiquidPressState()
+            val skipPressProgress = animateLiquidPressProgress(skipPressState.isPressed)
             Box(
                 modifier = Modifier
                     .height(36.dp)
                     .widthIn(max = 260.dp)
-                    .videoOverlayGlass(shape = CircleShape)
+                    .playerPressable(
+                        pressState = skipPressState,
+                        role = Role.Button,
+                        onClickLabel = skipLabel
+                    ) { onSkip() }
+                    .videoOverlayGlass(
+                        shape = CircleShape,
+                        pressState = skipPressState,
+                        pressProgress = skipPressProgress
+                    )
                     .drawWithContent {
                         drawContent()
 
@@ -148,7 +161,6 @@ fun SkipIntroOverlay(
                             }
                         }
                     }
-                    .playerPressable(role = Role.Button, onClickLabel = skipLabel) { onSkip() }
                     .padding(start = Dimens.spacing12, end = Dimens.spacing4),
                 contentAlignment = Alignment.Center
             ) {

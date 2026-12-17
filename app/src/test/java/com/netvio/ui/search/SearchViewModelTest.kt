@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.netvio.core.model.MediaItem
 import com.netvio.core.model.MediaType
-import com.netvio.data.local.PlaybackHistoryEntity
 import com.netvio.data.preferences.PreferencesRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -70,120 +69,6 @@ class SearchViewModelTest {
     }
 
     @Test
-    fun testContinueWatchingTagFormattingForSeriesAndMovies() {
-        // 1. Series with Season and Episode
-        val seriesItem = PlaybackHistoryEntity(
-            id = "default_user::test::show_1::3::7",
-            mediaId = "show_1",
-            title = "Breaking Bad",
-            episodeTitle = "Fly",
-            seasonNumber = 3,
-            episodeNumber = 7,
-            posterUrl = "https://example.com/bb_poster.jpg",
-            backdropUrl = "https://example.com/bb_backdrop.jpg",
-            currentPositionMs = 1200000L,
-            durationMs = 2800000L,
-            mediaType = "tv"
-        )
-
-        val isSeries = seriesItem.seasonNumber != null || seriesItem.episodeNumber != null ||
-            seriesItem.mediaType?.contains("tv", ignoreCase = true) == true
-        val seasonNum = seriesItem.seasonNumber ?: 1
-        val episodeNum = seriesItem.episodeNumber ?: 1
-        val tagText = if (isSeries) "S$seasonNum · E$episodeNum" else "Movie"
-        assertEquals("S3 · E7", tagText)
-        assertTrue(isSeries)
-
-        // 2. Movie entity
-        val movieItem = PlaybackHistoryEntity(
-            id = "default_user::test::mov_1",
-            mediaId = "mov_1",
-            title = "Oppenheimer",
-            episodeTitle = null,
-            seasonNumber = null,
-            episodeNumber = null,
-            posterUrl = "https://example.com/opp_poster.jpg",
-            backdropUrl = "https://example.com/opp_backdrop.jpg",
-            currentPositionMs = 3600000L,
-            durationMs = 10800000L,
-            mediaType = "movie"
-        )
-
-        val isMovieSeries = movieItem.seasonNumber != null || movieItem.episodeNumber != null ||
-            movieItem.mediaType?.contains("tv", ignoreCase = true) == true
-        val movieTagText = if (isMovieSeries) "S${movieItem.seasonNumber ?: 1} · E${movieItem.episodeNumber ?: 1}" else "Movie"
-        assertEquals("Movie", movieTagText)
-        assertFalse(isMovieSeries)
-
-        // 3. Subline logic: should use episodeTitle when present to avoid duplicate "S1:E1"
-        val sublineText = if (!seriesItem.episodeTitle.isNullOrBlank()) {
-            seriesItem.episodeTitle
-        } else if (seriesItem.seasonNumber != null && seriesItem.episodeNumber != null) {
-            "S${seriesItem.seasonNumber}:E${seriesItem.episodeNumber}"
-        } else {
-            "Continue watching"
-        }
-        assertEquals("Fly", sublineText)
-
-        // When episodeTitle is missing, falls back cleanly
-        val noEpisodeTitleItem = seriesItem.copy(episodeTitle = null)
-        val fallbackSubline = if (!noEpisodeTitleItem.episodeTitle.isNullOrBlank()) {
-            noEpisodeTitleItem.episodeTitle
-        } else if (noEpisodeTitleItem.seasonNumber != null && noEpisodeTitleItem.episodeNumber != null) {
-            "S${noEpisodeTitleItem.seasonNumber}:E${noEpisodeTitleItem.episodeNumber}"
-        } else {
-            "Continue watching"
-        }
-        assertEquals("S3:E7", fallbackSubline)
-    }
-
-    @Test
-    fun testSearchSortBestMatchComparator() {
-        val query = "star"
-        val items = listOf(
-            MediaItem(id = "1", title = "The Star", url = "https://example.com/1", posterUrl = null, type = MediaType.MOVIE, rating = "6.5"),
-            MediaItem(id = "2", title = "Star", url = "https://example.com/2", posterUrl = null, type = MediaType.MOVIE, rating = "7.0"), // Exact match
-            MediaItem(id = "3", title = "Star Wars", url = "https://example.com/3", posterUrl = null, type = MediaType.MOVIE, rating = "8.6"), // Prefix match
-            MediaItem(id = "4", title = "A Star Is Born", url = "https://example.com/4", posterUrl = null, type = MediaType.MOVIE, rating = "7.8")
-        )
-
-        val q = query.trim().lowercase()
-        val sorted = items.sortedWith(
-            compareByDescending<MediaItem> { it.title.trim().lowercase() == q }
-                .thenByDescending { it.title.trim().lowercase().startsWith(q) }
-                .thenByDescending { it.rating?.toFloatOrNull() ?: 0f }
-        )
-
-        assertEquals("Star", sorted[0].title)
-        assertEquals("Star Wars", sorted[1].title)
-        assertEquals("A Star Is Born", sorted[2].title)
-        assertEquals("The Star", sorted[3].title)
-    }
-
-    @Test
-    fun testSearchFilterLogic() {
-        val movies = listOf(
-            MediaItem(id = "1", title = "Dune", url = "", posterUrl = null, type = MediaType.MOVIE, year = 2021),
-            MediaItem(id = "2", title = "Dune: Part Two", url = "", posterUrl = null, type = MediaType.MOVIE, year = 2024),
-            MediaItem(id = "3", title = "Arcane", url = "", posterUrl = null, type = MediaType.ANIME, year = 2021),
-            MediaItem(id = "4", title = "Severance", url = "", posterUrl = null, type = MediaType.TV_SERIES, year = 2022)
-        )
-
-        // Filter by Type
-        val moviesOnly = movies.filter { it.type == MediaType.MOVIE }
-        assertEquals(2, moviesOnly.size)
-
-        // Filter by Year
-        val year2024 = movies.filter { it.year == 2024 }
-        assertEquals(1, year2024.size)
-        assertEquals("Dune: Part Two", year2024.first().title)
-
-        // Filter by Decade "2020s"
-        val decade2020s = movies.filter { (it.year ?: 0) in 2020..2029 }
-        assertEquals(4, decade2020s.size)
-    }
-
-    @Test
     fun testPreviouslyReservedKeywordsBehaveAsStandardQueries() {
         val vm = SearchViewModel(app)
         vm.onQueryChange("::private")
@@ -191,28 +76,6 @@ class SearchViewModelTest {
 
         vm.onQueryChange("::vault")
         assertEquals("::vault", vm.currentQuery.value)
-    }
-
-    @Test
-    fun testSearchGenreFilterMatchesExplicitGenresAndFallback() {
-        val items = listOf(
-            MediaItem(id = "1", title = "The Dark Knight", url = "", posterUrl = null, type = MediaType.MOVIE, genres = listOf("Action", "Crime", "Drama")),
-            MediaItem(id = "2", title = "Superbad", url = "", posterUrl = null, type = MediaType.MOVIE, genres = listOf("Comedy")),
-            MediaItem(id = "3", title = "Action Movie Without Genre Tag", url = "", posterUrl = null, type = MediaType.MOVIE, genres = emptyList())
-        )
-
-        val selectedGenre = "Action"
-        val filtered = items.filter { item ->
-            item.genres.any { it.equals(selectedGenre, ignoreCase = true) } ||
-            item.title.contains(selectedGenre, ignoreCase = true) ||
-            item.quality?.contains(selectedGenre, ignoreCase = true) == true ||
-            (selectedGenre.equals("Anime", ignoreCase = true) && item.type == MediaType.ANIME)
-        }
-
-        assertEquals(2, filtered.size)
-        assertTrue(filtered.any { it.id == "1" }) // matched via genres
-        assertTrue(filtered.any { it.id == "3" }) // matched via title
-        assertFalse(filtered.any { it.id == "2" })
     }
 
     @Test
@@ -255,5 +118,124 @@ class SearchViewModelTest {
         vm.backToSearch()
         assertFalse(vm.isResultsActive.value)
         assertFalse(vm.isRefining.value)
+    }
+
+    @Test
+    fun testOnQueryChangeDoesNotSearchOnlineUntilSubmitted() = runBlocking {
+        val searchCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val fakeRepo = object : com.netvio.core.repository.ProviderRepository(com.netvio.core.registry.PluginRegistry()) {
+            override fun searchGlobalProgressive(query: String): kotlinx.coroutines.flow.Flow<com.netvio.core.repository.GlobalSearchSnapshot> {
+                searchCalls.incrementAndGet()
+                return kotlinx.coroutines.flow.flowOf(
+                    com.netvio.core.repository.GlobalSearchSnapshot(
+                        items = listOf(
+                            MediaItem(
+                                id = "66732",
+                                title = "Stranger Things",
+                                url = "tmdb://66732",
+                                posterUrl = "https://image.tmdb.org/t/p/w780/st.jpg",
+                                type = MediaType.TV_SERIES,
+                                year = 2016,
+                                rating = "8.6"
+                            )
+                        ),
+                        isRefining = false
+                    )
+                )
+            }
+        }
+
+        val vm = SearchViewModel(app, fakeRepo)
+        vm.onQueryChange("stranger")
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        kotlinx.coroutines.delay(700L)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+        assertEquals(0, searchCalls.get())
+        assertFalse(vm.isResultsActive.value)
+
+        vm.submitImmediateSearch("stranger")
+        val deadline = System.currentTimeMillis() + 2000L
+        while (searchCalls.get() == 0 && System.currentTimeMillis() < deadline) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            kotlinx.coroutines.delay(20L)
+        }
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+        assertEquals(1, searchCalls.get())
+        assertTrue(vm.isResultsActive.value)
+        assertEquals("stranger", vm.submittedQuery.value)
+    }
+
+    @Test
+    fun testRankSearchResultsBestMatchOrdersExactPrefixLatestAndDemotesUnratedStubs() {
+        val items = listOf(
+            MediaItem(
+                id = "stub",
+                title = "Dune: Messiah",
+                url = "tmdb://stub",
+                posterUrl = null,
+                type = MediaType.MOVIE,
+                year = 2027,
+                rating = null,
+                releaseDate = "2027-12-01"
+            ),
+            MediaItem(
+                id = "old_prefix",
+                title = "Dune: Frank Herbert",
+                url = "tmdb://old",
+                posterUrl = "https://image.tmdb.org/t/p/w780/old.jpg",
+                type = MediaType.TV_SERIES,
+                year = 2000,
+                rating = "7.4",
+                releaseDate = "2000-12-03"
+            ),
+            MediaItem(
+                id = "new_prefix",
+                title = "Dune: Part Two",
+                url = "tmdb://new",
+                posterUrl = "https://image.tmdb.org/t/p/w780/new.jpg",
+                type = MediaType.MOVIE,
+                year = 2024,
+                rating = "8.3",
+                releaseDate = "2024-02-27"
+            ),
+            MediaItem(
+                id = "exact_old",
+                title = "Dune",
+                url = "tmdb://1984",
+                posterUrl = "https://image.tmdb.org/t/p/w780/1984.jpg",
+                type = MediaType.MOVIE,
+                year = 1984,
+                rating = "6.3",
+                releaseDate = "1984-12-14"
+            ),
+            MediaItem(
+                id = "exact_new",
+                title = "Dune",
+                url = "tmdb://2021",
+                posterUrl = "https://image.tmdb.org/t/p/w780/2021.jpg",
+                type = MediaType.MOVIE,
+                year = 2021,
+                rating = "7.8",
+                releaseDate = "2021-09-15"
+            ),
+            MediaItem(
+                id = "contains",
+                title = "Jodorowsky's Dune",
+                url = "tmdb://doc",
+                posterUrl = "https://image.tmdb.org/t/p/w780/doc.jpg",
+                type = MediaType.MOVIE,
+                year = 2013,
+                rating = "8.0",
+                releaseDate = "2013-05-18"
+            )
+        )
+
+        val ranked = rankSearchResultsBestMatch(items, "dune")
+        assertEquals(
+            listOf("exact_new", "exact_old", "new_prefix", "old_prefix", "stub", "contains"),
+            ranked.map { it.id }
+        )
     }
 }

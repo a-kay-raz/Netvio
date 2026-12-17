@@ -45,7 +45,6 @@ import com.netvio.ui.theme.ApplyWindowBlurEffect
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
-import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalGlassStyle
 import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.NetvioLiquidGlassTokens
@@ -89,15 +88,11 @@ fun ProviderDetailSheet(
     var isDescriptionExpanded by remember { mutableStateOf(false) }
     var showUninstallConfirm by remember { mutableStateOf(false) }
 
-    val containerBg = if (isLiquidGlass && effectiveBlur) {
-        if (isAmoled) NetvioLiquidGlassTokens.GlazeAmoled.copy(alpha = 0.56f)
-        else NetvioLiquidGlassTokens.GlazeDark.copy(alpha = 0.48f)
-    } else {
-        NetvioGlassTokens.sheetWindowFill(
-            isAmoled = isAmoled,
-            blurEnabled = effectiveBlur
-        )
-    }
+    val containerBg = NetvioGlassTokens.resolveSheetContainerColor(
+        isLiquidGlass = isLiquidGlass,
+        isAmoled = isAmoled,
+        blurEnabled = effectiveBlur
+    )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -106,24 +101,12 @@ fun ProviderDetailSheet(
         shape = ShapeSheet,
         containerColor = containerBg,
         tonalElevation = 0.dp,
-        scrimColor = if (isLiquidGlass) Color.Black.copy(alpha = 0.44f) else Color.Black.copy(alpha = NetvioGlassTokens.ScrimAlpha),
+        scrimColor = if (isLiquidGlass) Color.Black.copy(alpha = 0.42f) else Color.Black.copy(alpha = NetvioGlassTokens.ScrimAlpha),
         dragHandle = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                PluginsHairlineDivider()
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = Dimens.spacing12, bottom = Dimens.spacing8),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = Dimens.dragHandleWidth, height = Dimens.dragHandleHeight)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = if (isLiquidGlass) 0.56f else 0.30f))
-                    )
-                }
-            }
+            com.netvio.ui.components.NetvioSheetDragHandle(
+                isLiquidGlass = isLiquidGlass,
+                isAmoled = isAmoled
+            )
         }
     ) {
         com.netvio.ui.components.IsolateSeparateWindowOverlayLocals {

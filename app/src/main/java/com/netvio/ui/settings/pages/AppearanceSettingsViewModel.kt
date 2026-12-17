@@ -7,7 +7,6 @@ import com.netvio.data.preferences.*
 import com.netvio.ui.longpress.LongPressSheetStyle
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(application) {
@@ -26,7 +25,7 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
     private val _sectionLabelStyle = kotlinx.coroutines.flow.MutableStateFlow(SectionLabelStyle.AccentBar)
     val sectionLabelStyle: StateFlow<SectionLabelStyle> = _sectionLabelStyle
 
-    private val _longPressStyle = kotlinx.coroutines.flow.MutableStateFlow(LongPressSheetStyle.HERO_PEEK)
+    private val _longPressStyle = kotlinx.coroutines.flow.MutableStateFlow(LongPressSheetStyle.GLASS_MENU)
     val longPressStyle: StateFlow<LongPressSheetStyle> = _longPressStyle
 
     private val _reduceMotion = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -127,7 +126,7 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
         setCardScaleMode(CardScaleMode.FLAGSHIP)
         setSectionLabelStyle(SectionLabelStyle.AccentBar)
         setTop10Style(Top10Style.PosterTinted)
-        setLongPressStyle(LongPressSheetStyle.HERO_PEEK)
+        setLongPressStyle(LongPressSheetStyle.GLASS_MENU)
         setUiBlurEnabled(true)
         setGlassStyle(GlassStyle.LIQUID)
         setReduceMotion(false)

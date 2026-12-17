@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,10 +18,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,6 +45,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +53,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.netvio.R
+import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.data.profile.ProfileManager
 import com.netvio.ui.components.tvFocusable
 import com.netvio.ui.profile.AvatarWithThinRing
@@ -99,13 +105,19 @@ fun SettingsRootScreen(
     var searchQuery by remember { mutableStateOf("") }
 
     val allSearchEntries = remember { getAllSettingsSearchEntries() }
-    val filteredSearchEntries = remember(searchQuery, activeProfile) {
+    val currentConfig = androidx.compose.ui.platform.LocalConfiguration.current
+    val filteredSearchEntries = remember(searchQuery, activeProfile, currentConfig) {
         if (searchQuery.isBlank()) {
             emptyList()
         } else {
             val q = searchQuery.trim().lowercase()
             allSearchEntries.filter { entry ->
-                entry.page.isVisibleFor(activeProfile) && entry.searchableText.contains(q)
+                entry.page.isVisibleFor(activeProfile) && (
+                    entry.searchableText.contains(q) ||
+                        entry.page.title.lowercase().contains(q) ||
+                        entry.page.subtitle.lowercase().contains(q) ||
+                        entry.category.title.lowercase().contains(q)
+                )
             }
         }
     }
@@ -186,7 +198,7 @@ fun SettingsRootScreen(
                         }
                 ) {
                     Text(
-                        text = "Settings",
+                        text = stringResource(R.string.settings_title),
                         style = TextStyle(
                             fontFamily = AppFontFamily,
                             fontWeight = FontWeight.Medium,
@@ -231,7 +243,7 @@ fun SettingsRootScreen(
                             verticalArrangement = Arrangement.Center
                         ) {
                             Text(
-                                text = "No matching settings",
+                                text = stringResource(R.string.settings_search_empty_title),
                                 style = AppTypography.titleSmall.copy(color = NetvioColors.TextWhite96),
                                 textAlign = TextAlign.Center
                             )
@@ -239,7 +251,7 @@ fun SettingsRootScreen(
                             Spacer(modifier = Modifier.height(Dimens.spacing8))
 
                             Text(
-                                text = "Try searching for playback, card scale, or plugins",
+                                text = stringResource(R.string.settings_search_empty_hint),
                                 style = AppGlassTypography.caption,
                                 textAlign = TextAlign.Center
                             )
@@ -251,7 +263,11 @@ fun SettingsRootScreen(
                             Column {
                                 SettingsHairlineRow(
                                     title = entry.title,
-                                    subtitle = "${entry.page.title}: ${entry.description}",
+                                    subtitle = stringResource(
+                                        R.string.settings_search_result_subtitle,
+                                        entry.page.title,
+                                        entry.description
+                                    ),
                                     icon = entry.icon,
                                     onClick = {
                                         searchQuery = ""
@@ -268,33 +284,46 @@ fun SettingsRootScreen(
 
                 // 3. Account Row
                 item(key = "account_row") {
+                    val profileCardBg = if (isAmoled) {
+                        NetvioColors.GlassAmoledBase.copy(alpha = 0.92f)
+                    } else {
+                        NetvioColors.SurfaceLow.copy(alpha = 0.86f)
+                    }
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(horizontal = Dimens.spacing20)
                             .gpuStaggeredEntrance(
                                 key = "account_row",
                                 index = 0,
                                 revealedKeys = revealedKeys
                             )
                     ) {
-                        SettingsRowHairline()
-
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(ShapeM)
+                                .clip(ShapeCard)
+                                .background(profileCardBg)
+                                .border(
+                                    width = NetvioGlassTokens.HairlineWidth,
+                                    color = NetvioGlassTokens.HairlineBorder,
+                                    shape = ShapeCard
+                                )
                         ) {
+                            val accountManageHint = stringResource(R.string.settings_account_manage_hint)
+
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .settingsPressable(
                                         scaleDown = NetvioMotionTokens.PressScaleCard,
                                         role = Role.Button,
-                                        onClickLabel = "Switch or manage accounts",
+                                        onClickLabel = accountManageHint,
                                         onClick = { showProfileSheet = true }
                                     )
-                                    .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing16)
-                                    .tvFocusable(shape = ShapeM),
+                                    .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing16)
+                                    .tvFocusable(shape = ShapeCard),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 AvatarWithThinRing(
@@ -327,7 +356,11 @@ fun SettingsRootScreen(
                                         )
 
                                         ProfileGlassChip(
-                                            text = if (activeProfile.isKids) "Kids" else activeProfile.type.displayName,
+                                            text = if (activeProfile.isKids) {
+                                                stringResource(R.string.settings_profile_kids)
+                                            } else {
+                                                activeProfile.type.displayName
+                                            },
                                             showLockIcon = activeProfile.isPinLocked
                                         )
                                     }
@@ -335,7 +368,7 @@ fun SettingsRootScreen(
                                     Spacer(modifier = Modifier.height(Dimens.spacing4))
 
                                     Text(
-                                        text = "Switch or manage accounts",
+                                        text = stringResource(R.string.settings_account_manage_hint),
                                         style = AppGlassTypography.caption,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -345,7 +378,7 @@ fun SettingsRootScreen(
                                 Spacer(modifier = Modifier.width(Dimens.spacing12))
 
                                 ProfileGlassPill(
-                                    text = "Switch",
+                                    text = stringResource(R.string.settings_account_switch),
                                     onClick = { showProfileSheet = true },
                                     visualHeight = 32.dp,
                                     horizontalPadding = Dimens.spacing16,
@@ -354,9 +387,7 @@ fun SettingsRootScreen(
                             }
                         }
 
-                        SettingsRowHairline()
-
-                        Spacer(modifier = Modifier.height(Dimens.spacing20))
+                        Spacer(modifier = Modifier.height(Dimens.spacing12))
                     }
                 }
 
@@ -496,11 +527,11 @@ fun SettingsRootScreen(
                         ) {
                             val tvSubtitle = when {
                                 tvConnectionState == com.netvio.data.tv.TvConnectionState.CONNECTED && tvConnectedDevice != null ->
-                                    "Connected · ${tvConnectedDevice?.name}"
+                                    stringResource(R.string.settings_tv_connected, tvConnectedDevice?.name ?: "")
                                 tvConnectionState == com.netvio.data.tv.TvConnectionState.RECONNECTING && tvSavedDevice != null ->
-                                    "Reconnecting to ${tvSavedDevice?.name}…"
+                                    stringResource(R.string.settings_tv_reconnecting, tvSavedDevice?.name ?: "")
                                 tvSavedDevice != null ->
-                                    "Paired · ${tvSavedDevice?.name}"
+                                    stringResource(R.string.settings_tv_paired, tvSavedDevice?.name ?: "")
                                 else -> SettingsPage.TvCompanion.subtitle
                             }
                             SettingsHairlineRow(
@@ -539,13 +570,17 @@ fun SettingsRootScreen(
 
                 // App version caption
                 item(key = "app_version_caption") {
-                    val appVersionCaption = remember(context) {
+                    val versionName = remember(context) {
                         try {
-                            val ver = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
-                            "Netvio v$ver (Production)"
+                            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
                         } catch (_: Exception) {
-                            "Netvio (Production)"
+                            null
                         }
+                    }
+                    val appVersionCaption = if (versionName != null) {
+                        "Netvio v$versionName (Production)"
+                    } else {
+                        "Netvio (Production)"
                     }
                     Box(
                         modifier = Modifier

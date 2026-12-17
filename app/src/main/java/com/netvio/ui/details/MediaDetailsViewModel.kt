@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -119,6 +120,7 @@ class MediaDetailsViewModel(
     private var currentFallbackPosterUrl: String? = null
     private var currentFallbackLogoUrl: String? = null
     private var hasUserManuallySelectedSeason = false
+    private val loadingSeasons = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     fun loadDetails(
         mediaId: String,
@@ -160,6 +162,7 @@ class MediaDetailsViewModel(
                         val availableSeasons = currentDetail?.episodes?.map { it.seasonNumber }?.distinct() ?: emptyList()
                         if (availableSeasons.isEmpty() || entity.seasonNumber in availableSeasons) {
                             _selectedSeason.value = entity.seasonNumber
+                            ensureSeasonEpisodesLoaded(entity.seasonNumber)
                         }
                     }
                 }
@@ -185,43 +188,42 @@ class MediaDetailsViewModel(
         currentFallbackLogoUrl = fallbackLogoUrl
 
         val isTv = type == MediaType.TV_SERIES || type == MediaType.ANIME
-        val preloadedLogo = fallbackLogoUrl ?: com.netvio.core.util.TmdbBridge.getCachedLogo(mediaId, isTv)
+        val preloadedLogo = fallbackLogoUrl?.takeIf { it.isNotBlank() }
+            ?: com.netvio.core.util.TmdbBridge.getCachedLogo(mediaId, isTv)
         _uiState.value = MediaDetailsUiState.Loading(
             title = fallbackTitle,
             posterUrl = fallbackPosterUrl,
             logoUrl = preloadedLogo
         )
 
-        if (preloadedLogo.isNullOrBlank()) {
-            viewModelScope.launch(Dispatchers.IO) {
-                try {
-                    val mediaItem = com.netvio.core.model.MediaItem(
-                        id = mediaId,
-                        title = fallbackTitle ?: "",
-                        url = "",
-                        posterUrl = fallbackPosterUrl,
-                        type = type ?: MediaType.MOVIE,
-                        provider = provider
-                    )
-                    val resolvedLogo = repository.resolveLogo(mediaItem, provider)
-                    if (!resolvedLogo.isNullOrBlank()) {
-                        val current = _uiState.value
-                        if (current is MediaDetailsUiState.Loading) {
-                            _uiState.value = current.copy(logoUrl = resolvedLogo)
-                        }
-                    }
-                } catch (_: Throwable) {}
-            }
-        }
-
         viewModelScope.launch(Dispatchers.IO) {
             try {
+                if (preloadedLogo.isNullOrBlank()) {
+                    val diskCached = com.netvio.core.util.TmdbBridge.loadCachedEnrichedDetails(mediaId, isTv)
+                    val diskLogo = diskCached?.logoUrl
+                    if (!diskLogo.isNullOrBlank() && currentMediaId == mediaId) {
+                        val current = _uiState.value
+                        if (current is MediaDetailsUiState.Loading && current.logoUrl.isNullOrBlank()) {
+                            _uiState.value = current.copy(logoUrl = diskLogo)
+                        }
+                    }
+                }
+                val hintSeason = if (mediaId.contains(':')) {
+                    mediaId.split(':').getOrNull(1)?.toIntOrNull()?.takeIf { it > 0 }
+                } else null
+                val lastPlayedSeason = _latestPlayback.value?.seasonNumber?.takeIf { it > 0 }
+                    ?: runCatching {
+                        libraryRepository.getLatestPlaybackForMedia(mediaId, effectiveProvider).firstOrNull()?.seasonNumber
+                    }.getOrNull()?.takeIf { it > 0 }
+                val initialPreferredSeason = if (isTv) (hintSeason ?: lastPlayedSeason) else null
+
                 val detail = repository.getDetails(
                     mediaId = mediaId,
                     type = type ?: MediaType.MOVIE,
                     providerName = provider,
                     fallbackTitle = fallbackTitle,
-                    fallbackPosterUrl = fallbackPosterUrl
+                    fallbackPosterUrl = fallbackPosterUrl,
+                    preferredSeason = initialPreferredSeason
                 )
 
                 if ((detail.type == MediaType.TV_SERIES || detail.type == MediaType.ANIME) && detail.episodes.isNotEmpty()) {
@@ -248,6 +250,13 @@ class MediaDetailsViewModel(
                 _cast.value = detail.cast
                 observedMediaIds.value = mediaId to detail.id
                 _uiState.value = MediaDetailsUiState.Success(detail)
+
+                if ((detail.type == MediaType.TV_SERIES || detail.type == MediaType.ANIME) &&
+                    detail.episodes.isNotEmpty() &&
+                    !repository.isSeasonLoaded(detail, _selectedSeason.value)
+                ) {
+                    ensureSeasonEpisodesLoaded(_selectedSeason.value)
+                }
 
                 // 2. Asynchronously enrich cast members in the background without gating the UI
                 launch {
@@ -277,6 +286,36 @@ class MediaDetailsViewModel(
     fun selectSeason(season: Int) {
         hasUserManuallySelectedSeason = true
         _selectedSeason.value = season
+        ensureSeasonEpisodesLoaded(season)
+    }
+
+    private fun ensureSeasonEpisodesLoaded(season: Int) {
+        if (season <= 0) return
+        val state = _uiState.value as? MediaDetailsUiState.Success ?: return
+        val detail = state.detail
+        if (detail.type != MediaType.TV_SERIES && detail.type != MediaType.ANIME) return
+        if (repository.isSeasonLoaded(detail, season)) return
+
+        val key = "${detail.id}:$season"
+        if (!loadingSeasons.add(key)) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val enriched = repository.loadSeasonEpisodes(detail, season)
+                val loadedSeasonEps = enriched.episodes.filter { it.seasonNumber == season }
+                if (loadedSeasonEps.isNotEmpty()) {
+                    val latest = _uiState.value
+                    if (latest is MediaDetailsUiState.Success && latest.detail.id == detail.id) {
+                        val merged = (latest.detail.episodes.filter { it.seasonNumber != season } + loadedSeasonEps)
+                            .sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }))
+                        _uiState.value = latest.copy(detail = latest.detail.copy(episodes = merged))
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                loadingSeasons.remove(key)
+            }
+        }
     }
 
     fun setWatchlistCategory(status: String, onError: ((String) -> Unit)? = null) {

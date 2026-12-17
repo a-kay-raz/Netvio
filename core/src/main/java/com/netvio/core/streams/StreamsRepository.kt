@@ -293,7 +293,7 @@ object StreamsRepository {
                 effectiveTitle = title
                 effectiveYear = year
             } else {
-                var resolvedTmdbId = if (baseId.startsWith("tt")) {
+                var resolvedTmdbId = if (baseId.startsWith("tt") && scrapers.isNotEmpty()) {
                     com.netvio.core.util.TmdbBridge.findTmdbIdByImdb(
                         client = com.netvio.core.network.DohDns.metadataClient,
                         imdbId = baseId,
@@ -332,8 +332,17 @@ object StreamsRepository {
                     else -> null
                 }
 
-                cachedEnriched = com.netvio.core.util.TmdbBridge.getCachedEnrichedDetails(canonicalTmdbId, isTv = isTv)
-                if (cachedEnriched == null && (canonicalTmdbId.all { it.isDigit() } || canonicalTmdbId.startsWith("tt"))) {
+                cachedEnriched = com.netvio.core.util.TmdbBridge.loadCachedEnrichedDetails(canonicalTmdbId, isTv = isTv)
+                val preliminaryImdbId = canonicalImdbId?.takeIf { it.startsWith("tt") }
+                    ?: cachedEnriched?.imdbId?.takeIf { it.startsWith("tt") }
+                val needsLiveEnrichment = title.isNullOrBlank() ||
+                    year == null ||
+                    preliminaryImdbId.isNullOrBlank() ||
+                    normType.equals("anime", ignoreCase = true)
+                if (cachedEnriched == null &&
+                    needsLiveEnrichment &&
+                    (canonicalTmdbId.all { it.isDigit() } || canonicalTmdbId.startsWith("tt"))
+                ) {
                     cachedEnriched = com.netvio.core.util.TmdbBridge.fetchEnrichedDetails(
                         client = com.netvio.core.network.DohDns.metadataClient,
                         tmdbId = canonicalTmdbId,
@@ -388,7 +397,7 @@ object StreamsRepository {
             )
 
             // Concurrently query each enabled JS scraper using 3-tier priority scheduling
-            // Tier 0: Euthopiar Official Plugins (0ms)
+            // Tier 0: Official Plugins (0ms)
             // Tier 1: Healthy non-anime-specialist 3rd-party scrapers (150ms yield when official present)
             // Tier 2: Degraded scrapers or anime-specialist 3rd-party scrapers on non-anime lookups (400ms yield)
             val isAnimeLookup = normType.equals("anime", ignoreCase = true)

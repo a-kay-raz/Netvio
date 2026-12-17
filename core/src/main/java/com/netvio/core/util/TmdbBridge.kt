@@ -5,20 +5,27 @@ import com.netvio.core.BuildConfig
 import com.netvio.core.matcher.MatchScorer
 import com.netvio.core.model.*
 import com.netvio.core.network.DohDns
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.File
 import java.net.URLEncoder
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -50,14 +57,606 @@ object TmdbBridge {
         return "$url${sep}api_key=$apiKey"
     }
 
+    private const val NO_LOGO_SENTINEL = "__NONE__"
+    private const val CATALOG_CACHE_TTL_MS = 6 * 60 * 60 * 1000L
+    private const val IMDB_MAP_TTL_MS = 30L * 24 * 60 * 60 * 1000L
+    private const val IMDB_MAP_PERSIST_THROTTLE_MS = 500L
+    private const val DETAILS_DISK_TTL_MS = 7L * 24 * 60 * 60 * 1000L
+    private const val SEASON_DISK_TTL_MS = 3L * 24 * 60 * 60 * 1000L
+    private const val LOGO_MAP_TTL_MS = 14L * 24 * 60 * 60 * 1000L
+    private const val SEARCH_DISK_TTL_MS = 12L * 60 * 60 * 1000L
+    private const val LOGO_MAP_PERSIST_THROTTLE_MS = 750L
+    private const val MAX_LOGO_MAP_ENTRIES = 2500
+    private const val MAX_DETAILS_DISK_FILES = 400
+    private const val MAX_SEASONS_DISK_FILES = 300
+    private const val MAX_SEARCH_DISK_FILES = 150
+    private const val STATIC_SNAPSHOT_MAX_AGE_MS = 48L * 60 * 60 * 1000L
+    private const val STATIC_SNAPSHOT_FUTURE_SKEW_MS = 24L * 60 * 60 * 1000L
+    const val DISK_CACHE_DIR_NAME: String = "tmdb_disk_cache"
+    const val QUOTA_BACKOFF_MS: Long = 5 * 60 * 1000L
+    const val STATIC_CATALOG_BACKOFF_MS: Long = 2L * 60 * 1000L
+
+    @Serializable
+    private data class DiskCatalogSnapshot(
+        val savedAtMs: Long,
+        val rows: List<CatalogRow>,
+        val fromStaticCdn: Boolean = false
+    )
+
+    @Serializable
+    private data class DiskImdbMapSnapshot(
+        val savedAtMs: Long,
+        val entries: Map<String, String>
+    )
+
+    @Serializable
+    private data class DiskEnrichedSnapshot(
+        val savedAtMs: Long,
+        val metadata: EnrichedMetadata
+    )
+
+    @Serializable
+    private data class DiskSeasonSnapshot(
+        val savedAtMs: Long,
+        val episodes: Map<Int, EpisodeDetail>
+    )
+
+    @Serializable
+    private data class DiskLogoMapSnapshot(
+        val savedAtMs: Long,
+        val entries: Map<String, String>
+    )
+
+    @Serializable
+    private data class DiskSearchSnapshot(
+        val savedAtMs: Long,
+        val items: List<MediaItem>
+    )
+
+    @Serializable
+    private data class StaticCatalogBundle(
+        val generatedAtMs: Long,
+        val rows: List<CatalogRow>,
+        val soapIds: List<String> = emptyList()
+    )
+
+    @Serializable
+    private data class StaticTopTenBundle(
+        val generatedAtMs: Long,
+        val movieByPreset: Map<String, List<MediaItem>> = emptyMap(),
+        val tvByPreset: Map<String, List<MediaItem>> = emptyMap(),
+        val anime: List<MediaItem> = emptyList(),
+        val trendingAllDay: List<MediaItem> = emptyList()
+    )
+
+    @Serializable
+    private data class DiskTopTenSnapshot(
+        val savedAtMs: Long,
+        val bundle: StaticTopTenBundle
+    )
+
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val logoCache = ConcurrentHashMap<String, String>()
     private val enrichedCache = ConcurrentHashMap<String, EnrichedMetadata>()
     private val seasonCache = ConcurrentHashMap<String, Map<Int, EpisodeDetail>>()
+    private val searchCache = ConcurrentHashMap<String, Pair<Long, List<MediaItem>>>()
+    private val catalogItemCache = ConcurrentHashMap<String, MediaItem>()
+    private val inFlightRequests = ConcurrentHashMap<String, CompletableDeferred<Any?>>()
     private val cachedHomeCatalog = ConcurrentHashMap<String, Pair<Long, List<CatalogRow>>>()
     @Volatile
     private var cachedAnimeCatalog: Pair<Long, List<CatalogRow>>? = null
     private val nowPlayingMovieIds = ConcurrentHashMap.newKeySet<String>()
+    @Volatile
+    private var diskCacheDir: File? = null
+    @Volatile
+    private var quotaBackoffUntilMs: Long = 0L
+    @Volatile
+    private var staticCatalogBaseUrl: String = ""
+    @Volatile
+    private var staticCatalogBackoffUntilMs: Long = 0L
+    @Volatile
+    private var cachedStaticTopTen: Pair<Long, StaticTopTenBundle>? = null
+    private val imdbMapWriteLock = Any()
+    @Volatile
+    private var lastImdbMapPersistMs: Long = 0L
+    @Volatile
+    private var imdbMapDirty: Boolean = false
+    @Volatile
+    private var imdbMapFlushScheduled: Boolean = false
+    private val logoMapWriteLock = Any()
+    @Volatile
+    private var lastLogoMapPersistMs: Long = 0L
+    @Volatile
+    private var logoMapDirty: Boolean = false
+    @Volatile
+    private var logoMapFlushScheduled: Boolean = false
+    private val diskPersistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun configureStaticCatalog(baseUrl: String) {
+        staticCatalogBaseUrl = baseUrl.trim().trimEnd('/')
+        staticCatalogBackoffUntilMs = 0L
+    }
+
+    fun isStaticCatalogReady(): Boolean = isStaticCatalogActive()
+
+    private fun isStaticCatalogActive(): Boolean =
+        staticCatalogBaseUrl.isNotBlank() && System.currentTimeMillis() >= staticCatalogBackoffUntilMs
+
+    internal fun isStaticCatalogBackedOff(): Boolean =
+        System.currentTimeMillis() < staticCatalogBackoffUntilMs
+
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun <T> coalesceInFlight(key: String, block: suspend () -> T): T {
+        val existing = inFlightRequests[key]
+        if (existing != null) {
+            return existing.await() as T
+        }
+        val created = CompletableDeferred<Any?>()
+        val prior = inFlightRequests.putIfAbsent(key, created)
+        if (prior != null) {
+            return prior.await() as T
+        }
+        return try {
+            val result = block()
+            created.complete(result)
+            result
+        } catch (t: Throwable) {
+            created.completeExceptionally(t)
+            throw t
+        } finally {
+            inFlightRequests.remove(key, created)
+        }
+    }
+
+    fun isQuotaLimited(): Boolean = System.currentTimeMillis() < quotaBackoffUntilMs
+
+    internal fun setQuotaBackoffForTesting(untilMs: Long) {
+        quotaBackoffUntilMs = untilMs
+    }
+
+    private fun isVaultUrl(url: String): Boolean = url.contains("euthopiar-vault", ignoreCase = true)
+
+    private fun isHardQuotaError(url: String, statusCode: Int, body: String): Boolean =
+        isVaultUrl(url) && statusCode in listOf(503, 502, 500) &&
+            (body.contains("1027") || body.contains("exceeded", ignoreCase = true))
+
+    fun inspectResponseForQuotaLimit(url: String, statusCode: Int, body: String) {
+        if (!isVaultUrl(url)) return
+        val isQuotaError = statusCode == 429 ||
+            (statusCode in listOf(503, 502, 500) &&
+                (body.contains("1027") || body.contains("exceeded", ignoreCase = true)))
+        if (isQuotaError) {
+            quotaBackoffUntilMs = System.currentTimeMillis() + QUOTA_BACKOFF_MS
+        }
+    }
+
+    fun getCachedSeason(tmdbId: String, seasonNumber: Int): Map<Int, EpisodeDetail>? {
+        val clean = tmdbId.trim().removePrefix("tmdb:").removePrefix("tmdb/").substringBefore(':').substringBefore('/')
+        if (clean.isBlank() || seasonNumber <= 0) return null
+        return seasonCache["$clean:$seasonNumber"] ?: seasonCache["$tmdbId:$seasonNumber"]
+    }
+
+    /**
+     * Initializes persistent disk caching for home/anime catalogs, metadata, seasons, logos, search, and ID mappings.
+     */
+    fun initDiskCache(cacheRootDir: File) {
+        runCatching {
+            val dir = File(cacheRootDir, DISK_CACHE_DIR_NAME)
+            if (!dir.exists()) dir.mkdirs()
+            val now = System.currentTimeMillis()
+            runCatching {
+                val imdbFile = File(dir, "imdb_map.json")
+                if (imdbFile.exists()) {
+                    val snapshot = json.decodeFromString(DiskImdbMapSnapshot.serializer(), imdbFile.readText())
+                    if (now - snapshot.savedAtMs < IMDB_MAP_TTL_MS) {
+                        imdbIdCache.putAll(snapshot.entries)
+                    }
+                }
+            }
+            runCatching {
+                val logoFile = File(dir, "logo_map.json")
+                if (logoFile.exists()) {
+                    val snapshot = json.decodeFromString(DiskLogoMapSnapshot.serializer(), logoFile.readText())
+                    if (now - snapshot.savedAtMs < LOGO_MAP_TTL_MS) {
+                        logoCache.putAll(snapshot.entries)
+                    }
+                }
+            }
+            diskCacheDir = dir
+            lastImdbMapPersistMs = 0L
+            imdbMapDirty = false
+            lastLogoMapPersistMs = 0L
+            logoMapDirty = false
+        }
+    }
+
+    private fun writeFileAtomically(dir: File, fileName: String, content: String) {
+        if (!dir.exists()) dir.mkdirs()
+        val targetFile = File(dir, fileName)
+        val tmpFile = File(dir, "$fileName.tmp")
+        try {
+            tmpFile.writeText(content)
+            if (!tmpFile.renameTo(targetFile)) {
+                targetFile.writeText(content)
+            }
+        } finally {
+            runCatching {
+                if (tmpFile.exists()) tmpFile.delete()
+            }
+        }
+    }
+
+    private fun writeImdbMapNow() {
+        val dir = diskCacheDir ?: return
+        runCatching {
+            synchronized(imdbMapWriteLock) {
+                val snapshot = DiskImdbMapSnapshot(
+                    savedAtMs = System.currentTimeMillis(),
+                    entries = HashMap(imdbIdCache)
+                )
+                writeFileAtomically(dir, "imdb_map.json", json.encodeToString(DiskImdbMapSnapshot.serializer(), snapshot))
+                lastImdbMapPersistMs = System.currentTimeMillis()
+                imdbMapDirty = false
+            }
+        }
+    }
+
+    private fun scheduleImdbMapPersist() {
+        if (diskCacheDir == null) return
+        val now = System.currentTimeMillis()
+        if (now - lastImdbMapPersistMs >= IMDB_MAP_PERSIST_THROTTLE_MS) {
+            writeImdbMapNow()
+            return
+        }
+        imdbMapDirty = true
+        if (!imdbMapFlushScheduled) {
+            imdbMapFlushScheduled = true
+            diskPersistScope.launch {
+                delay(IMDB_MAP_PERSIST_THROTTLE_MS)
+                imdbMapFlushScheduled = false
+                if (imdbMapDirty && diskCacheDir != null) {
+                    writeImdbMapNow()
+                }
+            }
+        }
+    }
+
+    private fun writeLogoMapNow() {
+        val dir = diskCacheDir ?: return
+        runCatching {
+            synchronized(logoMapWriteLock) {
+                val snapshotEntries: Map<String, String> = if (logoCache.size > MAX_LOGO_MAP_ENTRIES) {
+                    val realEntries = ArrayList<Map.Entry<String, String>>(MAX_LOGO_MAP_ENTRIES)
+                    val sentinelEntries = ArrayList<Map.Entry<String, String>>()
+                    for (entry in logoCache.entries) {
+                        if (entry.value != NO_LOGO_SENTINEL) {
+                            realEntries.add(entry)
+                        } else {
+                            sentinelEntries.add(entry)
+                        }
+                    }
+                    val capped = HashMap<String, String>(MAX_LOGO_MAP_ENTRIES)
+                    for (entry in realEntries) {
+                        if (capped.size >= MAX_LOGO_MAP_ENTRIES) break
+                        capped[entry.key] = entry.value
+                    }
+                    for (entry in sentinelEntries) {
+                        if (capped.size >= MAX_LOGO_MAP_ENTRIES) break
+                        capped[entry.key] = entry.value
+                    }
+                    capped
+                } else {
+                    HashMap(logoCache)
+                }
+                val snapshot = DiskLogoMapSnapshot(
+                    savedAtMs = System.currentTimeMillis(),
+                    entries = snapshotEntries
+                )
+                writeFileAtomically(dir, "logo_map.json", json.encodeToString(DiskLogoMapSnapshot.serializer(), snapshot))
+                lastLogoMapPersistMs = System.currentTimeMillis()
+                logoMapDirty = false
+            }
+        }
+    }
+
+    private fun scheduleLogoMapPersist() {
+        if (diskCacheDir == null) return
+        val now = System.currentTimeMillis()
+        if (now - lastLogoMapPersistMs >= LOGO_MAP_PERSIST_THROTTLE_MS) {
+            writeLogoMapNow()
+            return
+        }
+        logoMapDirty = true
+        if (!logoMapFlushScheduled) {
+            logoMapFlushScheduled = true
+            diskPersistScope.launch {
+                delay(LOGO_MAP_PERSIST_THROTTLE_MS)
+                logoMapFlushScheduled = false
+                if (logoMapDirty && diskCacheDir != null) {
+                    writeLogoMapNow()
+                }
+            }
+        }
+    }
+
+    private fun pruneDirIfNeeded(subDir: File, maxFiles: Int) {
+        runCatching {
+            val files = subDir.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") } ?: return
+            if (files.size <= maxFiles) return
+            val deleteCount = (files.size - maxFiles + 32).coerceAtMost(files.size)
+            files.sortedBy { it.lastModified() }
+                .take(deleteCount)
+                .forEach { file -> runCatching { file.delete() } }
+        }
+    }
+
+    private fun sanitizeDiskFileToken(raw: String): String =
+        raw.replace(Regex("[^A-Za-z0-9._-]"), "_")
+
+    private fun readDiskEnrichedSnapshot(endpoint: String, numericId: String, now: Long): EnrichedMetadata? {
+        val dir = diskCacheDir ?: return null
+        val safeId = sanitizeDiskFileToken(numericId)
+        if (safeId.isBlank()) return null
+        return runCatching {
+            val file = File(File(dir, "details"), "${endpoint}_${safeId}.json")
+            if (!file.exists()) return null
+            val snapshot = json.decodeFromString(DiskEnrichedSnapshot.serializer(), file.readText())
+            if (now - snapshot.savedAtMs < DETAILS_DISK_TTL_MS) snapshot.metadata else null
+        }.getOrNull()
+    }
+
+    private fun writeDiskEnrichedSnapshot(endpoint: String, numericId: String, metadata: EnrichedMetadata) {
+        val dir = diskCacheDir ?: return
+        val safeId = sanitizeDiskFileToken(numericId)
+        if (safeId.isBlank()) return
+        runCatching {
+            val subDir = File(dir, "details")
+            val snapshot = DiskEnrichedSnapshot(savedAtMs = System.currentTimeMillis(), metadata = metadata)
+            writeFileAtomically(subDir, "${endpoint}_${safeId}.json", json.encodeToString(DiskEnrichedSnapshot.serializer(), snapshot))
+            pruneDirIfNeeded(subDir, MAX_DETAILS_DISK_FILES)
+        }
+    }
+
+    private fun readDiskSeasonSnapshot(tmdbId: String, seasonNumber: Int, now: Long): Map<Int, EpisodeDetail>? {
+        val dir = diskCacheDir ?: return null
+        val safeId = sanitizeDiskFileToken(tmdbId)
+        if (safeId.isBlank() || seasonNumber <= 0) return null
+        return runCatching {
+            val file = File(File(dir, "seasons"), "${safeId}_s${seasonNumber}.json")
+            if (!file.exists()) return null
+            val snapshot = json.decodeFromString(DiskSeasonSnapshot.serializer(), file.readText())
+            if (now - snapshot.savedAtMs < SEASON_DISK_TTL_MS && snapshot.episodes.isNotEmpty()) snapshot.episodes else null
+        }.getOrNull()
+    }
+
+    private fun writeDiskSeasonSnapshot(tmdbId: String, seasonNumber: Int, episodes: Map<Int, EpisodeDetail>) {
+        val dir = diskCacheDir ?: return
+        val safeId = sanitizeDiskFileToken(tmdbId)
+        if (safeId.isBlank() || seasonNumber <= 0 || episodes.isEmpty()) return
+        runCatching {
+            val subDir = File(dir, "seasons")
+            val snapshot = DiskSeasonSnapshot(savedAtMs = System.currentTimeMillis(), episodes = episodes)
+            writeFileAtomically(subDir, "${safeId}_s${seasonNumber}.json", json.encodeToString(DiskSeasonSnapshot.serializer(), snapshot))
+            pruneDirIfNeeded(subDir, MAX_SEASONS_DISK_FILES)
+        }
+    }
+
+    private fun searchCacheKey(normalizedQuery: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(normalizedQuery.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun readDiskSearchSnapshot(normalizedQuery: String, now: Long): List<MediaItem>? {
+        val dir = diskCacheDir ?: return null
+        if (normalizedQuery.isBlank()) return null
+        return runCatching {
+            val hash = searchCacheKey(normalizedQuery)
+            val file = File(File(dir, "search"), "$hash.json")
+            if (!file.exists()) return null
+            val snapshot = json.decodeFromString(DiskSearchSnapshot.serializer(), file.readText())
+            if (now - snapshot.savedAtMs < SEARCH_DISK_TTL_MS && snapshot.items.isNotEmpty()) snapshot.items else null
+        }.getOrNull()
+    }
+
+    private fun writeDiskSearchSnapshot(normalizedQuery: String, items: List<MediaItem>) {
+        val dir = diskCacheDir ?: return
+        if (normalizedQuery.isBlank() || items.isEmpty()) return
+        runCatching {
+            val subDir = File(dir, "search")
+            val hash = searchCacheKey(normalizedQuery)
+            val snapshot = DiskSearchSnapshot(savedAtMs = System.currentTimeMillis(), items = items)
+            writeFileAtomically(subDir, "$hash.json", json.encodeToString(DiskSearchSnapshot.serializer(), snapshot))
+            pruneDirIfNeeded(subDir, MAX_SEARCH_DISK_FILES)
+        }
+    }
+
+    private fun readDiskCatalogSnapshot(fileName: String, now: Long): DiskCatalogSnapshot? {
+        val dir = diskCacheDir ?: return null
+        return runCatching {
+            val file = File(dir, fileName)
+            if (!file.exists()) return null
+            val snapshot = json.decodeFromString(DiskCatalogSnapshot.serializer(), file.readText())
+            if (now - snapshot.savedAtMs < CATALOG_CACHE_TTL_MS && snapshot.rows.isNotEmpty()) {
+                hydrateLogosFromRows(snapshot.rows)
+                snapshot
+            } else {
+                null
+            }
+        }.getOrNull()
+    }
+
+    private fun writeDiskCatalogSnapshot(
+        fileName: String,
+        savedAtMs: Long,
+        rows: List<CatalogRow>,
+        fromStaticCdn: Boolean = false
+    ) {
+        val dir = diskCacheDir ?: return
+        if (rows.isEmpty()) return
+        runCatching {
+            val snapshot = DiskCatalogSnapshot(savedAtMs = savedAtMs, rows = rows, fromStaticCdn = fromStaticCdn)
+            writeFileAtomically(dir, fileName, json.encodeToString(DiskCatalogSnapshot.serializer(), snapshot))
+        }
+    }
+
+    private fun readDiskTopTenSnapshot(now: Long): DiskTopTenSnapshot? {
+        val dir = diskCacheDir ?: return null
+        return runCatching {
+            val file = File(dir, "topten.json")
+            if (!file.exists()) return null
+            val snapshot = json.decodeFromString(DiskTopTenSnapshot.serializer(), file.readText())
+            if (now - snapshot.savedAtMs < CATALOG_CACHE_TTL_MS && isSnapshotFresh(snapshot.bundle.generatedAtMs, now)) {
+                hydrateLogosFromTopTenBundle(snapshot.bundle)
+                snapshot
+            } else {
+                null
+            }
+        }.getOrNull()
+    }
+
+    private fun writeDiskTopTenSnapshot(savedAtMs: Long, bundle: StaticTopTenBundle) {
+        val dir = diskCacheDir ?: return
+        runCatching {
+            val snapshot = DiskTopTenSnapshot(savedAtMs = savedAtMs, bundle = bundle)
+            writeFileAtomically(dir, "topten.json", json.encodeToString(DiskTopTenSnapshot.serializer(), snapshot))
+        }
+    }
+
+    private fun isSnapshotFresh(generatedAtMs: Long, nowMs: Long): Boolean {
+        val ageMs = nowMs - generatedAtMs
+        return ageMs in -STATIC_SNAPSHOT_FUTURE_SKEW_MS..STATIC_SNAPSHOT_MAX_AGE_MS
+    }
+
+    private fun hydrateLogosFromItems(items: List<MediaItem>) {
+        var addedNewLogo = false
+        for (item in items) {
+            val isTv = item.type == MediaType.TV_SERIES || item.type == MediaType.ANIME
+            val cleanId = item.id.trim().removePrefix("tmdb:").removePrefix("tmdb/").substringBefore(':').substringBefore('/')
+            if (cleanId.isNotBlank()) {
+                val cacheKey = "${if (isTv) "tv" else "movie"}:$cleanId"
+                val existing = catalogItemCache[cacheKey]
+                catalogItemCache[cacheKey] = existing?.withEnrichment(
+                    logoUrl = item.logoUrl ?: existing.logoUrl,
+                    backdropUrl = item.backdropUrl ?: existing.backdropUrl,
+                    posterUrl = item.posterUrl ?: existing.posterUrl,
+                    rating = item.rating ?: existing.rating,
+                    year = item.year ?: existing.year,
+                    contentRating = item.contentRating ?: existing.contentRating,
+                    rottenTomatoesRating = item.rottenTomatoesRating ?: existing.rottenTomatoesRating,
+                    genres = if (item.genres.isNotEmpty()) item.genres else existing.genres,
+                    releaseDate = item.releaseDate ?: existing.releaseDate,
+                    releaseStatus = item.releaseStatus ?: existing.releaseStatus
+                ) ?: item
+            }
+            val logo = item.logoUrl
+            if (!logo.isNullOrBlank()) {
+                val logoKey = cleanId.ifBlank { item.id }
+                val prev = logoCache.put(logoKey, logo)
+                if (prev != logo) {
+                    addedNewLogo = true
+                }
+            }
+        }
+        if (addedNewLogo) {
+            scheduleLogoMapPersist()
+        }
+    }
+
+    private fun hydrateLogosFromRows(rows: List<CatalogRow>) {
+        for (row in rows) {
+            hydrateLogosFromItems(row.items)
+        }
+    }
+
+    private fun hydrateLogosFromTopTenBundle(bundle: StaticTopTenBundle) {
+        bundle.movieByPreset.values.forEach { hydrateLogosFromItems(it) }
+        bundle.tvByPreset.values.forEach { hydrateLogosFromItems(it) }
+        hydrateLogosFromItems(bundle.anime)
+        hydrateLogosFromItems(bundle.trendingAllDay)
+    }
+
+    private fun hydrateFromStaticBundle(bundle: StaticCatalogBundle) {
+        if (bundle.soapIds.isNotEmpty()) {
+            indianTvSerialsCache.addAll(bundle.soapIds)
+        }
+        hydrateLogosFromRows(bundle.rows)
+    }
+
+    private fun fetchStaticBundleJson(client: OkHttpClient, relativePath: String): String? {
+        if (!isStaticCatalogActive()) return null
+        val url = "$staticCatalogBaseUrl/${relativePath.trimStart('/')}"
+        return try {
+            val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
+            val fastClient = client.newBuilder()
+                .callTimeout(java.time.Duration.ofMillis(9_000L))
+                .build()
+            fastClient.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (resp.isSuccessful && body.isNotBlank()) {
+                    body
+                } else {
+                    android.util.Log.w("TmdbBridge", "Static catalog HTTP ${resp.code} for $relativePath")
+                    staticCatalogBackoffUntilMs = System.currentTimeMillis() + STATIC_CATALOG_BACKOFF_MS
+                    null
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("TmdbBridge", "Static catalog fetch failed for $relativePath: ${e.message}")
+            staticCatalogBackoffUntilMs = System.currentTimeMillis() + STATIC_CATALOG_BACKOFF_MS
+            null
+        }
+    }
+
+    private fun loadStaticCatalogBundle(client: OkHttpClient, relativePath: String): StaticCatalogBundle? {
+        val raw = fetchStaticBundleJson(client, relativePath) ?: return null
+        val bundle = runCatching {
+            json.decodeFromString(StaticCatalogBundle.serializer(), raw)
+        }.onFailure { err ->
+            android.util.Log.w("TmdbBridge", "Static catalog decode failed for $relativePath: ${err.message}")
+        }.getOrNull()
+        if (bundle != null && isSnapshotFresh(bundle.generatedAtMs, System.currentTimeMillis()) && bundle.rows.isNotEmpty()) {
+            hydrateFromStaticBundle(bundle)
+            return bundle
+        }
+        staticCatalogBackoffUntilMs = System.currentTimeMillis() + STATIC_CATALOG_BACKOFF_MS
+        return null
+    }
+
+    private suspend fun loadStaticTopTenBundle(client: OkHttpClient): StaticTopTenBundle? {
+        val now = System.currentTimeMillis()
+        cachedStaticTopTen?.let { (cachedTime, bundle) ->
+            if (now - cachedTime < CATALOG_CACHE_TTL_MS && isSnapshotFresh(bundle.generatedAtMs, now)) {
+                return bundle
+            }
+        }
+        readDiskTopTenSnapshot(now)?.let { snapshot ->
+            cachedStaticTopTen = Pair(snapshot.savedAtMs, snapshot.bundle)
+            return snapshot.bundle
+        }
+        if (!isStaticCatalogActive()) return null
+        return coalesceInFlight("static:topten:${System.identityHashCode(client)}") {
+            val recheckNow = System.currentTimeMillis()
+            cachedStaticTopTen?.let { (cachedTime, bundle) ->
+                if (recheckNow - cachedTime < CATALOG_CACHE_TTL_MS && isSnapshotFresh(bundle.generatedAtMs, recheckNow)) {
+                    return@coalesceInFlight bundle
+                }
+            }
+            val raw = fetchStaticBundleJson(client, "topten.json") ?: return@coalesceInFlight null
+            val bundle = runCatching {
+                json.decodeFromString(StaticTopTenBundle.serializer(), raw)
+            }.getOrNull()
+            if (bundle != null && isSnapshotFresh(bundle.generatedAtMs, System.currentTimeMillis())) {
+                hydrateLogosFromTopTenBundle(bundle)
+                val savedAt = System.currentTimeMillis()
+                cachedStaticTopTen = Pair(savedAt, bundle)
+                writeDiskTopTenSnapshot(savedAt, bundle)
+                bundle
+            } else {
+                staticCatalogBackoffUntilMs = System.currentTimeMillis() + STATIC_CATALOG_BACKOFF_MS
+                null
+            }
+        }
+    }
 
     fun resolveReleaseStatus(
         id: String,
@@ -91,6 +690,7 @@ object TmdbBridge {
         return ReleaseStatus.RELEASED
     }
 
+    @Serializable
     data class EnrichedMetadata(
         val tmdbId: String,
         val title: String,
@@ -171,6 +771,7 @@ object TmdbBridge {
         }
     }
 
+    @Serializable
     data class EpisodeDetail(
         val episodeNumber: Int,
         val name: String,
@@ -178,6 +779,167 @@ object TmdbBridge {
         val stillUrl: String?,
         val duration: String?
     )
+
+    fun getCachedCatalogItem(rawId: String, isTv: Boolean): MediaItem? {
+        val rawClean = rawId.trim().removePrefix("tmdb:").removePrefix("tmdb/")
+        val clean = rawClean.substringBefore(':').substringBefore('/')
+        if (clean.isBlank()) return null
+        val endpoint = if (isTv) "tv" else "movie"
+        val altEndpoint = if (isTv) "movie" else "tv"
+        catalogItemCache["$endpoint:$clean"]?.let { return it }
+        catalogItemCache["$altEndpoint:$clean"]?.let { return it }
+        if (clean.startsWith("tt")) {
+            imdbIdCache[clean]?.let { mapped ->
+                catalogItemCache["$endpoint:$mapped"]?.let { return it }
+                catalogItemCache["$altEndpoint:$mapped"]?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun hydrateMemoryFromEnriched(
+        endpointPrefix: String,
+        resolvedEndpoint: String,
+        numericId: String,
+        cleanInput: String,
+        meta: EnrichedMetadata
+    ) {
+        enrichedCache["$resolvedEndpoint:$numericId"] = meta
+        enrichedCache["$endpointPrefix:$numericId"] = meta
+        if (cleanInput.startsWith("tt")) {
+            enrichedCache["$resolvedEndpoint:$cleanInput"] = meta
+            enrichedCache["$endpointPrefix:$cleanInput"] = meta
+        }
+        val imdbId = meta.imdbId
+        if (!imdbId.isNullOrBlank()) {
+            enrichedCache["$resolvedEndpoint:$imdbId"] = meta
+            enrichedCache["$endpointPrefix:$imdbId"] = meta
+            recordIdMapping(numericId, imdbId, isTv = (resolvedEndpoint == "tv"))
+        }
+        val malId = meta.malId
+        if (malId != null) {
+            enrichedCache["$resolvedEndpoint:mal:$malId"] = meta
+            enrichedCache["$endpointPrefix:mal:$malId"] = meta
+        }
+        val anilistId = meta.anilistId
+        if (anilistId != null) {
+            enrichedCache["$resolvedEndpoint:anilist:$anilistId"] = meta
+            enrichedCache["$endpointPrefix:anilist:$anilistId"] = meta
+        }
+        val logo = meta.logoUrl
+        if (!logo.isNullOrBlank()) {
+            logoCache[numericId] = logo
+        }
+    }
+
+    suspend fun loadCachedEnrichedDetails(tmdbId: String, isTv: Boolean): EnrichedMetadata? = withContext(Dispatchers.IO) {
+        getCachedEnrichedDetails(tmdbId, isTv)?.let { return@withContext it }
+        val rawClean = tmdbId.trim().removePrefix("tmdb:").removePrefix("tmdb/")
+        val clean = if (rawClean.startsWith("mal:", ignoreCase = true) ||
+            rawClean.startsWith("anilist:", ignoreCase = true) ||
+            rawClean.startsWith("jikan:", ignoreCase = true)
+        ) {
+            rawClean.substringAfter(':').substringBefore('/')
+        } else {
+            rawClean.substringBefore(':').substringBefore('/')
+        }
+        if (clean.isBlank()) return@withContext null
+
+        val lookupId = if (clean.startsWith("tt")) {
+            imdbIdCache[clean] ?: clean
+        } else {
+            clean
+        }
+        val endpoint = if (isTv) "tv" else "movie"
+        val altEndpoint = if (isTv) "movie" else "tv"
+        val now = System.currentTimeMillis()
+        val hit = readDiskEnrichedSnapshot(endpoint, lookupId, now)?.let { endpoint to it }
+            ?: readDiskEnrichedSnapshot(altEndpoint, lookupId, now)?.let { altEndpoint to it }
+            ?: return@withContext null
+
+        val (hitEndpoint, meta) = hit
+        hydrateMemoryFromEnriched(endpoint, hitEndpoint, lookupId, clean, meta)
+        meta
+    }
+
+    suspend fun loadCachedSeason(tmdbId: String, seasonNumber: Int): Map<Int, EpisodeDetail>? = withContext(Dispatchers.IO) {
+        getCachedSeason(tmdbId, seasonNumber)?.let { return@withContext it }
+        val clean = tmdbId.trim().removePrefix("tmdb:").removePrefix("tmdb/").substringBefore(':').substringBefore('/')
+        if (clean.isBlank() || seasonNumber <= 0) return@withContext null
+        val diskHit = readDiskSeasonSnapshot(clean, seasonNumber, System.currentTimeMillis()) ?: return@withContext null
+        seasonCache["$clean:$seasonNumber"] = diskHit
+        if (clean != tmdbId) {
+            seasonCache["$tmdbId:$seasonNumber"] = diskHit
+        }
+        diskHit
+    }
+
+    fun searchLocalCachedCatalogs(query: String, limit: Int = 12): List<MediaItem> {
+        if (limit <= 0) return emptyList()
+        val rawQuery = query.trim().lowercase(Locale.US)
+        val normQuery = rawQuery
+            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (normQuery.length < 2) return emptyList()
+        val tokens = normQuery.split(' ').filter { it.isNotBlank() }
+
+        val deduped = LinkedHashMap<String, MediaItem>()
+        fun collect(items: Iterable<MediaItem>) {
+            for (item in items) {
+                val key = "${item.type.name}:${item.id}"
+                deduped.putIfAbsent(key, item)
+            }
+        }
+        collect(catalogItemCache.values)
+        cachedHomeCatalog.values.forEach { (_, rows) -> rows.forEach { collect(it.items) } }
+        cachedAnimeCatalog?.second?.forEach { collect(it.items) }
+        cachedStaticTopTen?.second?.let { bundle ->
+            bundle.movieByPreset.values.forEach { collect(it) }
+            bundle.tvByPreset.values.forEach { collect(it) }
+            collect(bundle.anime)
+            collect(bundle.trendingAllDay)
+        }
+
+        fun normalizeTitle(title: String): String =
+            title.trim()
+                .lowercase(Locale.US)
+                .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+
+        data class ScoredMatch(val item: MediaItem, val tier: Int, val hasQuality: Int, val year: Int, val rating: Float)
+
+        val matches = ArrayList<ScoredMatch>()
+        for (item in deduped.values) {
+            val rawTitle = item.title.trim().lowercase(Locale.US)
+            val normTitle = normalizeTitle(item.title)
+            val tier = when {
+                normTitle == normQuery -> 5
+                normTitle.startsWith("$normQuery ") -> 4
+                normTitle.startsWith(normQuery) -> 3
+                normTitle.contains(normQuery) || rawTitle.contains(rawQuery) -> 2
+                tokens.isNotEmpty() && tokens.all { normTitle.contains(it) } -> 1
+                else -> 0
+            }
+            if (tier > 0) {
+                val r = item.rating?.toFloatOrNull() ?: 0f
+                val hasQuality = if (!item.posterUrl.isNullOrBlank() && r > 0f) 1 else 0
+                matches.add(ScoredMatch(item, tier, hasQuality, item.year ?: 0, r))
+            }
+        }
+
+        return matches
+            .sortedWith(
+                compareByDescending<ScoredMatch> { it.tier }
+                    .thenByDescending { it.hasQuality }
+                    .thenByDescending { it.year }
+                    .thenByDescending { it.rating }
+                    .thenBy { it.item.title.length }
+            )
+            .take(limit)
+            .map { it.item }
+    }
 
     fun getCachedEnrichedDetails(tmdbId: String, isTv: Boolean): EnrichedMetadata? {
         val endpoint = if (isTv) "tv" else "movie"
@@ -232,7 +994,11 @@ object TmdbBridge {
             rawClean.substringBefore(':').substringBefore('/')
         }
         if (clean.isBlank()) return null
-        return logoCache[clean] ?: getCachedEnrichedDetails(rawId, isTv)?.logoUrl ?: getCachedEnrichedDetails(rawId, !isTv)?.logoUrl
+        val cached = logoCache[clean]
+        if (cached != null) {
+            return if (cached == NO_LOGO_SENTINEL) null else cached
+        }
+        return getCachedEnrichedDetails(rawId, isTv)?.logoUrl ?: getCachedEnrichedDetails(rawId, !isTv)?.logoUrl
     }
 
     fun recordIdMapping(tmdbId: String, imdbId: String, isTv: Boolean) {
@@ -241,8 +1007,11 @@ object TmdbBridge {
         val cleanImdb = if (str1.startsWith("tt")) str1 else if (str2.startsWith("tt")) str2 else null
         val cleanTmdb = if (str1 != cleanImdb) str1 else str2
         if (!cleanImdb.isNullOrBlank() && cleanTmdb.isNotBlank()) {
-            imdbIdCache["${if (isTv) "tv" else "movie"}:$cleanTmdb"] = cleanImdb
-            imdbIdCache[cleanImdb] = cleanTmdb
+            val prev1 = imdbIdCache.put("${if (isTv) "tv" else "movie"}:$cleanTmdb", cleanImdb)
+            val prev2 = imdbIdCache.put(cleanImdb, cleanTmdb)
+            if (prev1 != cleanImdb || prev2 != cleanTmdb) {
+                scheduleImdbMapPersist()
+            }
         }
     }
 
@@ -292,17 +1061,69 @@ object TmdbBridge {
     fun clearHomeCatalogCache() {
         cachedHomeCatalog.clear()
         cachedAnimeCatalog = null
+        cachedStaticTopTen = null
+        staticCatalogBackoffUntilMs = 0L
+        runCatching {
+            diskCacheDir?.listFiles()?.forEach { file ->
+                val name = file.name
+                if ((name.startsWith("home_") && name.endsWith(".json")) ||
+                    name == "anime.json" ||
+                    name == "topten.json"
+                ) {
+                    file.delete()
+                }
+            }
+        }
     }
 
-    internal fun clearCachesForTesting() {
+    fun clearAllDiskCache() {
+        clearHomeCatalogCache()
+        imdbIdCache.clear()
         logoCache.clear()
         enrichedCache.clear()
         seasonCache.clear()
+        searchCache.clear()
+        catalogItemCache.clear()
+        rawDetailsJsonCache.clear()
+        rawExternalIdsJsonCache.clear()
+        lastImdbMapPersistMs = 0L
+        imdbMapDirty = false
+        lastLogoMapPersistMs = 0L
+        logoMapDirty = false
+        staticCatalogBackoffUntilMs = 0L
+        runCatching {
+            diskCacheDir?.listFiles()?.forEach { file ->
+                file.deleteRecursively()
+            }
+        }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    fun clearCachesForTesting() {
+        logoCache.clear()
+        enrichedCache.clear()
+        seasonCache.clear()
+        searchCache.clear()
+        catalogItemCache.clear()
         cachedHomeCatalog.clear()
         cachedAnimeCatalog = null
+        cachedStaticTopTen = null
         imdbIdCache.clear()
         rawDetailsJsonCache.clear()
         rawExternalIdsJsonCache.clear()
+        indianTvSerialsCache.clear()
+        nowPlayingMovieIds.clear()
+        inFlightRequests.clear()
+        quotaBackoffUntilMs = 0L
+        staticCatalogBaseUrl = ""
+        staticCatalogBackoffUntilMs = 0L
+        diskCacheDir = null
+        lastImdbMapPersistMs = 0L
+        imdbMapDirty = false
+        imdbMapFlushScheduled = false
+        lastLogoMapPersistMs = 0L
+        logoMapDirty = false
+        logoMapFlushScheduled = false
     }
 
     private fun buildCanonicalDetailsJson(meta: EnrichedMetadata, isTv: Boolean): String {
@@ -348,12 +1169,17 @@ object TmdbBridge {
         val cleanImdb = imdbId.trim().substringBefore(':').substringBefore('/')
         if (!cleanImdb.startsWith("tt")) return@withContext null
         imdbIdCache[cleanImdb]?.let { return@withContext it }
+        if (isQuotaLimited() && isVaultUrl(BASE_URL)) return@withContext null
         try {
             val url = appendApiKey("$BASE_URL/find/$cleanImdb?external_source=imdb_id", apiKey)
             val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext null
-                val body = resp.body?.string() ?: return@withContext null
+                val body = resp.body?.string() ?: ""
+                if (!resp.isSuccessful) {
+                    inspectResponseForQuotaLimit(url, resp.code, body)
+                    return@withContext null
+                }
+                if (body.isBlank()) return@withContext null
                 val root = json.parseToJsonElement(body).jsonObject
                 val found = if (isTv) {
                     root["tv_results"]?.jsonArray?.firstOrNull()?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull
@@ -370,6 +1196,8 @@ object TmdbBridge {
                 }
             }
         } catch (_: Exception) {}
+
+        if (isQuotaLimited() && isVaultUrl(BASE_URL)) return@withContext null
 
         // Fallback: Query Cinemeta for title and resolve via TMDB search
         try {
@@ -388,14 +1216,17 @@ object TmdbBridge {
                 val searchUrl = appendApiKey("$BASE_URL/search/$searchEndpoint?query=$encodedQuery", apiKey)
                 val searchReq = Request.Builder().url(searchUrl).header("User-Agent", DEFAULT_USER_AGENT).build()
                 client.newCall(searchReq).execute().use { resp ->
-                    if (resp.isSuccessful) {
-                        val body = resp.body?.string() ?: return@use
-                        val root = json.parseToJsonElement(body).jsonObject
-                        val firstMatch = root["results"]?.jsonArray?.firstOrNull()?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull
-                        if (firstMatch != null) {
-                            recordIdMapping(firstMatch, cleanImdb, isTv)
-                            return@withContext firstMatch
-                        }
+                    val body = resp.body?.string() ?: ""
+                    if (!resp.isSuccessful) {
+                        inspectResponseForQuotaLimit(searchUrl, resp.code, body)
+                        return@use
+                    }
+                    if (body.isBlank()) return@use
+                    val root = json.parseToJsonElement(body).jsonObject
+                    val firstMatch = root["results"]?.jsonArray?.firstOrNull()?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull
+                    if (firstMatch != null) {
+                        recordIdMapping(firstMatch, cleanImdb, isTv)
+                        return@withContext firstMatch
                     }
                 }
             }
@@ -439,10 +1270,15 @@ object TmdbBridge {
         try {
             val endpoint = if (isTv) "tv" else "movie"
             val url = appendApiKey("$BASE_URL/$endpoint/$clean/external_ids", apiKey)
+            if (isQuotaLimited() && isVaultUrl(url)) return@withContext null
             val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext null
-                val body = resp.body?.string() ?: return@withContext null
+                val body = resp.body?.string() ?: ""
+                if (!resp.isSuccessful) {
+                    inspectResponseForQuotaLimit(url, resp.code, body)
+                    return@withContext null
+                }
+                if (body.isBlank()) return@withContext null
                 cacheTmdbExternalIdsJson(endpoint, clean, body)
                 val root = json.parseToJsonElement(body).jsonObject
                 val found = root["imdb_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("tt") }
@@ -495,6 +1331,13 @@ object TmdbBridge {
         apiKey: String = DEFAULT_API_KEY,
         dispatcher: CoroutineDispatcher = Dispatchers.IO
     ): List<MediaItem> = withContext(dispatcher) {
+        if (language.equals("en-US", ignoreCase = true) && isStaticCatalogActive()) {
+            loadStaticTopTenBundle(client)?.let { bundle ->
+                if (bundle.anime.isNotEmpty()) {
+                    return@withContext bundle.anime
+                }
+            }
+        }
         val todayStr = java.time.LocalDate.now().toString()
         val url = appendApiKey(
             "$BASE_URL/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc&first_air_date.lte=$todayStr&language=$language",
@@ -513,6 +1356,18 @@ object TmdbBridge {
         apiKey: String = DEFAULT_API_KEY,
         dispatcher: CoroutineDispatcher = Dispatchers.IO
     ): List<MediaItem> = withContext(dispatcher) {
+        if (language.equals("en-US", ignoreCase = true) && isStaticCatalogActive()) {
+            loadStaticTopTenBundle(client)?.let { bundle ->
+                val staticItems = when (type) {
+                    MediaType.ANIME -> bundle.anime
+                    MediaType.TV_SERIES -> bundle.tvByPreset["india_all"].orEmpty()
+                    else -> bundle.movieByPreset["india_all"].orEmpty()
+                }
+                if (staticItems.isNotEmpty()) {
+                    return@withContext staticItems
+                }
+            }
+        }
         try {
             val endpointType = when (type) {
                 MediaType.TV_SERIES, MediaType.ANIME -> "tv"
@@ -591,6 +1446,18 @@ object TmdbBridge {
         apiKey: String = DEFAULT_API_KEY,
         dispatcher: CoroutineDispatcher = Dispatchers.IO
     ): List<MediaItem> = withContext(dispatcher) {
+        if (language.equals("en-US", ignoreCase = true) && isStaticCatalogActive()) {
+            loadStaticTopTenBundle(client)?.let { bundle ->
+                val staticItems = when (type) {
+                    MediaType.ANIME -> bundle.anime
+                    MediaType.TV_SERIES -> bundle.tvByPreset["india_all"].orEmpty()
+                    else -> bundle.movieByPreset["india_all"].orEmpty()
+                }
+                if (staticItems.isNotEmpty()) {
+                    return@withContext staticItems
+                }
+            }
+        }
         try {
             val endpointType = when (type) {
                 MediaType.TV_SERIES, MediaType.ANIME -> "tv"
@@ -663,6 +1530,7 @@ object TmdbBridge {
         type: MediaType,
         client: OkHttpClient
     ): List<MediaItem> {
+        if (isQuotaLimited() && isVaultUrl(url)) return emptyList()
         return try {
             val request = Request.Builder()
                 .url(url)
@@ -671,8 +1539,12 @@ object TmdbBridge {
                 .build()
 
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return emptyList()
-                val body = response.body?.string() ?: return emptyList()
+                val body = response.body?.string() ?: ""
+                if (!response.isSuccessful) {
+                    inspectResponseForQuotaLimit(url, response.code, body)
+                    return emptyList()
+                }
+                if (body.isBlank()) return emptyList()
                 val parsed = json.parseToJsonElement(body).jsonObject
                 val results = parsed["results"]?.jsonArray ?: return emptyList()
 
@@ -732,8 +1604,16 @@ object TmdbBridge {
         apiKey: String = DEFAULT_API_KEY,
         dispatcher: CoroutineDispatcher = Dispatchers.IO
     ): List<MediaItem> = withContext(dispatcher) {
+        if (timeWindow == "day" && language.equals("en-US", ignoreCase = true) && isStaticCatalogActive()) {
+            loadStaticTopTenBundle(client)?.let { bundle ->
+                if (bundle.trendingAllDay.isNotEmpty()) {
+                    return@withContext bundle.trendingAllDay
+                }
+            }
+        }
         try {
             val url = appendApiKey("$BASE_URL/trending/all/$timeWindow?language=$language", apiKey)
+            if (isQuotaLimited() && isVaultUrl(url)) return@withContext emptyList()
             val request = Request.Builder()
                 .url(url)
                 .header("User-Agent", DEFAULT_USER_AGENT)
@@ -741,8 +1621,12 @@ object TmdbBridge {
                 .build()
 
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext emptyList()
-                val body = response.body?.string() ?: return@withContext emptyList()
+                val body = response.body?.string() ?: ""
+                if (!response.isSuccessful) {
+                    inspectResponseForQuotaLimit(url, response.code, body)
+                    return@withContext emptyList()
+                }
+                if (body.isBlank()) return@withContext emptyList()
                 val parsed = json.parseToJsonElement(body).jsonObject
                 val results = parsed["results"]?.jsonArray ?: return@withContext emptyList()
 
@@ -794,56 +1678,6 @@ object TmdbBridge {
         } catch (_: Exception) {
             emptyList()
         }
-    }
-
-    data class OnboardingShowcase(
-        val trendingMovies: List<MediaItem> = emptyList(),
-        val trendingTv: List<MediaItem> = emptyList(),
-        val topTen: List<MediaItem> = emptyList(),
-        val mixed: List<MediaItem> = emptyList()
-    )
-
-    /**
-     * Concurrently fetches a balanced mix of Trending Movies, Trending TV Shows,
-     * and Top 10 items for onboarding previewers via the centralized Cloudflare worker gateway.
-     */
-    suspend fun fetchOnboardingShowcasePosters(
-        language: String = "en-US",
-        client: OkHttpClient = DohDns.metadataClient,
-        apiKey: String = DEFAULT_API_KEY,
-        dispatcher: CoroutineDispatcher = Dispatchers.IO
-    ): OnboardingShowcase = coroutineScope {
-        val moviesDeferred = async(dispatcher) { fetchTrendingTopTen(type = MediaType.MOVIE, language = language, client = client, apiKey = apiKey, dispatcher = dispatcher) }
-        val tvDeferred = async(dispatcher) { fetchTrendingTopTen(type = MediaType.TV_SERIES, language = language, client = client, apiKey = apiKey, dispatcher = dispatcher) }
-        val topTenDeferred = async(dispatcher) { fetchTrendingAll("day", language, client, apiKey, dispatcher) }
-
-        val movies = moviesDeferred.await()
-        val tv = tvDeferred.await()
-        val topTen = topTenDeferred.await()
-
-        val mixed = mutableListOf<MediaItem>()
-        val seenKeys = mutableSetOf<String>()
-
-        fun tryAdd(item: MediaItem) {
-            val key = "${item.type.name}:${item.id}"
-            if (seenKeys.add(key)) {
-                mixed.add(item)
-            }
-        }
-
-        val maxLen = maxOf(topTen.size, maxOf(movies.size, tv.size))
-        for (i in 0 until maxLen) {
-            if (i < topTen.size) tryAdd(topTen[i])
-            if (i < movies.size) tryAdd(movies[i])
-            if (i < tv.size) tryAdd(tv[i])
-        }
-
-        OnboardingShowcase(
-            trendingMovies = movies,
-            trendingTv = tv,
-            topTen = topTen,
-            mixed = mixed
-        )
     }
 
     data class AniZipData(
@@ -1230,11 +2064,16 @@ object TmdbBridge {
     }
 
     private fun queryBestTmdbId(client: OkHttpClient, url: String, hints: MatchHints): String? {
+        if (isQuotaLimited() && isVaultUrl(url)) return null
         return try {
             val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val body = resp.body?.string() ?: return null
+                val body = resp.body?.string() ?: ""
+                if (!resp.isSuccessful) {
+                    inspectResponseForQuotaLimit(url, resp.code, body)
+                    return null
+                }
+                if (body.isBlank()) return null
                 val root = json.parseToJsonElement(body).jsonObject
                 val results = root["results"]?.jsonArray ?: return null
 
@@ -1289,72 +2128,77 @@ object TmdbBridge {
     ): String? = withContext(Dispatchers.IO) {
         val clean = tmdbId.trim().removePrefix("tmdb:").removePrefix("tmdb/").substringBefore(':').substringBefore('/')
         if (clean.isBlank()) return@withContext null
-        logoCache[clean]?.let { return@withContext it }
-
-        val typeStr = if (isTv) "tv" else "movie"
-
-        // 1. Primary: TMDB Images API with English priority
-        try {
-            val url = appendApiKey("$BASE_URL/$typeStr/$clean/images?include_image_language=en,null", apiKey)
-            val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val body = resp.body?.string() ?: ""
-                    val root = json.parseToJsonElement(body).jsonObject
-                    val logosArr = root["logos"]?.jsonArray
-                    if (!logosArr.isNullOrEmpty()) {
-                        var bestPath: String? = null
-                        var bestScore = -1.0
-                        for (elem in logosArr) {
-                            val obj = elem.jsonObject
-                            val filePath = obj["file_path"]?.jsonPrimitive?.contentOrNull ?: continue
-                            val lang = obj["iso_639_1"]?.jsonPrimitive?.contentOrNull
-                            val vote = obj["vote_average"]?.jsonPrimitive?.doubleOrNull ?: 0.0
-                            val langBonus = if (lang == "en") 10.0 else 0.0
-                            val pngBonus = if (filePath.endsWith(".png", ignoreCase = true)) 5.0 else 0.0
-                            val score = vote + langBonus + pngBonus
-                            if (score > bestScore) {
-                                bestScore = score
-                                bestPath = filePath
-                            }
-                        }
-                        if (bestPath != null) {
-                            val fullUrl = "https://image.tmdb.org/t/p/w500$bestPath"
-                            logoCache[clean] = fullUrl
-                            return@withContext fullUrl
-                        }
-                    }
-                }
-            }
-        } catch (_: Exception) {}
-
-        // 2. Secondary: TMDB Images API unfiltered
-        try {
-            val urlAll = appendApiKey("$BASE_URL/$typeStr/$clean/images", apiKey)
-            val req = Request.Builder().url(urlAll).header("User-Agent", DEFAULT_USER_AGENT).build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val body = resp.body?.string() ?: ""
-                    val root = json.parseToJsonElement(body).jsonObject
-                    val logosArr = root["logos"]?.jsonArray
-                    val firstLogo = logosArr?.firstOrNull()?.jsonObject?.get("file_path")?.jsonPrimitive?.contentOrNull
-                    if (firstLogo != null) {
-                        val fullUrl = "https://image.tmdb.org/t/p/w500$firstLogo"
-                        logoCache[clean] = fullUrl
-                        return@withContext fullUrl
-                    }
-                }
-            }
-        } catch (_: Exception) {}
-
-        // 3. Metahub fallback
-        if (imdbId != null && imdbId.startsWith("tt")) {
-            val metaUrl = "https://images.metahub.space/logo/medium/$imdbId/img.png"
-            logoCache[clean] = metaUrl
-            return@withContext metaUrl
+        logoCache[clean]?.let { cached ->
+            return@withContext if (cached == NO_LOGO_SENTINEL) null else cached
         }
 
-        null
+        val typeStr = if (isTv) "tv" else "movie"
+        coalesceInFlight("logo:$typeStr:$clean") {
+            logoCache[clean]?.let { cached ->
+                return@coalesceInFlight if (cached == NO_LOGO_SENTINEL) null else cached
+            }
+
+            val url = appendApiKey("$BASE_URL/$typeStr/$clean/images?include_image_language=en,null", apiKey)
+            if (isQuotaLimited() && isVaultUrl(url)) {
+                return@coalesceInFlight null
+            }
+
+            var sawSuccessfulEmptyResponse = false
+            // 1. Primary: TMDB Images API with English priority
+            try {
+                val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string() ?: ""
+                    if (resp.isSuccessful) {
+                        if (body.isNotBlank()) {
+                            val root = json.parseToJsonElement(body).jsonObject
+                            val logosArr = root["logos"]?.jsonArray
+                            if (!logosArr.isNullOrEmpty()) {
+                                var bestPath: String? = null
+                                var bestScore = -1.0
+                                for (elem in logosArr) {
+                                    val obj = elem.jsonObject
+                                    val filePath = obj["file_path"]?.jsonPrimitive?.contentOrNull ?: continue
+                                    if (filePath.endsWith(".svg", ignoreCase = true)) continue
+                                    val lang = obj["iso_639_1"]?.jsonPrimitive?.contentOrNull
+                                    val vote = obj["vote_average"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+                                    val langBonus = if (lang == "en") 10.0 else 0.0
+                                    val pngBonus = if (filePath.endsWith(".png", ignoreCase = true)) 5.0 else 0.0
+                                    val score = vote + langBonus + pngBonus
+                                    if (score > bestScore) {
+                                        bestScore = score
+                                        bestPath = filePath
+                                    }
+                                }
+                                if (bestPath != null) {
+                                    val fullUrl = "https://image.tmdb.org/t/p/w500$bestPath"
+                                    logoCache[clean] = fullUrl
+                                    scheduleLogoMapPersist()
+                                    return@coalesceInFlight fullUrl
+                                }
+                            }
+                        }
+                        sawSuccessfulEmptyResponse = true
+                    } else {
+                        inspectResponseForQuotaLimit(url, resp.code, body)
+                    }
+                }
+            } catch (_: Exception) {}
+
+            // 2. Metahub fallback
+            if (imdbId != null && imdbId.startsWith("tt")) {
+                val metaUrl = "https://images.metahub.space/logo/medium/$imdbId/img.png"
+                logoCache[clean] = metaUrl
+                scheduleLogoMapPersist()
+                return@coalesceInFlight metaUrl
+            }
+
+            if (sawSuccessfulEmptyResponse) {
+                logoCache[clean] = NO_LOGO_SENTINEL
+                scheduleLogoMapPersist()
+            }
+            null
+        }
     }
 
     /**
@@ -1412,41 +2256,74 @@ object TmdbBridge {
             enrichedCache["$altPrefix:anilist:$inputAnilistId"]?.let { return@withContext it }
         }
 
-        for (attempt in 1..3) {
-            try {
-                var endpoint = if (isTv) "tv" else "movie"
-                val append = "credits,external_ids,videos,recommendations,images,alternative_titles,translations," +
-                        if (isTv) "content_ratings" else "release_dates"
-                val url = appendApiKey("$BASE_URL/$endpoint/$numericTmdbId?append_to_response=$append&include_image_language=en,null", apiKey)
+        val nowMs = System.currentTimeMillis()
+        val diskHit = readDiskEnrichedSnapshot(endpointPrefix, numericTmdbId, nowMs)?.let { endpointPrefix to it }
+            ?: readDiskEnrichedSnapshot(altPrefix, numericTmdbId, nowMs)?.let { altPrefix to it }
+        if (diskHit != null) {
+            val (hitEndpoint, meta) = diskHit
+            hydrateMemoryFromEnriched(endpointPrefix, hitEndpoint, numericTmdbId, cleanBase, meta)
+            return@withContext meta
+        }
 
-                val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
-                var (statusCode, body) = client.newCall(req).execute().use { resp ->
-                    resp.code to (resp.body?.string() ?: "")
-                }
+        coalesceInFlight("details:$endpointPrefix:$numericTmdbId") {
+            enrichedCache["$endpointPrefix:$numericTmdbId"]?.let { return@coalesceInFlight it }
+            enrichedCache["$altPrefix:$numericTmdbId"]?.let { return@coalesceInFlight it }
+            if (isQuotaLimited() && isVaultUrl(BASE_URL)) return@coalesceInFlight null
 
-                if (statusCode == 429) {
-                    delay(400L * attempt)
-                    continue
-                }
-                if (statusCode == 404) {
-                    val altEndpoint = if (endpoint == "tv") "movie" else "tv"
-                    val altAppend = "credits,external_ids,videos,recommendations,images,alternative_titles,translations," +
-                            if (altEndpoint == "tv") "content_ratings" else "release_dates"
-                    val altUrl = appendApiKey("$BASE_URL/$altEndpoint/$numericTmdbId?append_to_response=$altAppend&include_image_language=en,null", apiKey)
-                    val altReq = Request.Builder().url(altUrl).header("User-Agent", DEFAULT_USER_AGENT).build()
-                    val (altStatus, altBody) = client.newCall(altReq).execute().use { resp ->
+            var lastFailedUrl: String? = null
+            var lastFailedStatus = 0
+            var lastFailedBody = ""
+
+            for (attempt in 1..3) {
+                try {
+                    var endpoint = if (isTv) "tv" else "movie"
+                    val append = "credits,external_ids,videos,recommendations,images,alternative_titles,translations," +
+                            if (isTv) "content_ratings" else "release_dates"
+                    var activeUrl = appendApiKey("$BASE_URL/$endpoint/$numericTmdbId?append_to_response=$append&include_image_language=en,null", apiKey)
+
+                    val req = Request.Builder().url(activeUrl).header("User-Agent", DEFAULT_USER_AGENT).build()
+                    var (statusCode, body) = client.newCall(req).execute().use { resp ->
                         resp.code to (resp.body?.string() ?: "")
                     }
-                    if (altStatus in 200..299 && altBody.isNotBlank()) {
-                        endpoint = altEndpoint
-                        statusCode = altStatus
-                        body = altBody
+
+                    if (statusCode == 429) {
+                        lastFailedUrl = activeUrl
+                        lastFailedStatus = statusCode
+                        lastFailedBody = body
+                        if (attempt < 3) delay(400L * attempt)
+                        continue
                     }
-                }
-                if (statusCode !in 200..299 || body.isBlank()) {
-                    if (attempt < 3) delay(200L * attempt)
-                    continue
-                }
+                    if (statusCode == 404) {
+                        val altEndpoint = if (endpoint == "tv") "movie" else "tv"
+                        val altAppend = "credits,external_ids,videos,recommendations,images,alternative_titles,translations," +
+                                if (altEndpoint == "tv") "content_ratings" else "release_dates"
+                        val altUrl = appendApiKey("$BASE_URL/$altEndpoint/$numericTmdbId?append_to_response=$altAppend&include_image_language=en,null", apiKey)
+                        val altReq = Request.Builder().url(altUrl).header("User-Agent", DEFAULT_USER_AGENT).build()
+                        val (altStatus, altBody) = client.newCall(altReq).execute().use { resp ->
+                            resp.code to (resp.body?.string() ?: "")
+                        }
+                        if (altStatus in 200..299 && altBody.isNotBlank()) {
+                            endpoint = altEndpoint
+                            activeUrl = altUrl
+                            statusCode = altStatus
+                            body = altBody
+                        } else if (altStatus != 404) {
+                            activeUrl = altUrl
+                            statusCode = altStatus
+                            body = altBody
+                        }
+                    }
+                    if (statusCode !in 200..299 || body.isBlank()) {
+                        lastFailedUrl = activeUrl
+                        lastFailedStatus = statusCode
+                        lastFailedBody = body
+                        if (isHardQuotaError(activeUrl, statusCode, body)) {
+                            inspectResponseForQuotaLimit(activeUrl, statusCode, body)
+                            break
+                        }
+                        if (attempt < 3) delay(200L * attempt)
+                        continue
+                    }
 
                 cacheTmdbDetailsJson(endpoint, numericTmdbId, body)
                 val root = json.parseToJsonElement(body).jsonObject
@@ -1632,30 +2509,14 @@ object TmdbBridge {
                 }
 
                 // YouTube Trailer: Horizontal Only (Strictly exclude vertical / shorts)
-                // YouTube Trailer: Horizontal Only (Strictly exclude vertical / shorts)
                 var trailerUrl: String? = null
-                var videosArr = root["videos"]?.jsonObject?.get("results")?.jsonArray
-
-                // If videos is empty from append_to_response, query the standalone /videos endpoint (supports all languages)
-                if (videosArr.isNullOrEmpty()) {
-                    try {
-                        val vidUrl = appendApiKey("$BASE_URL/$endpoint/$numericTmdbId/videos", apiKey)
-                        val vidReq = Request.Builder().url(vidUrl).header("User-Agent", DEFAULT_USER_AGENT).build()
-                        client.newCall(vidReq).execute().use { vResp ->
-                            if (vResp.isSuccessful) {
-                                val vBody = vResp.body?.string().orEmpty()
-                                val vRoot = json.parseToJsonElement(vBody).jsonObject
-                                videosArr = vRoot["results"]?.jsonArray
-                            }
-                        }
-                    } catch (_: Exception) {}
-                }
+                val videosArr = root["videos"]?.jsonObject?.get("results")?.jsonArray
 
                 if (videosArr != null) {
                     data class VideoCandidate(val key: String, val score: Int, val isTrueTrailer: Boolean)
                     val candidates = mutableListOf<VideoCandidate>()
 
-                    for (vElem in videosArr!!) {
+                    for (vElem in videosArr) {
                         val vObj = (vElem as? JsonObject) ?: continue
                         val site = vObj["site"]?.jsonPrimitive?.contentOrNull ?: ""
                         if (!site.equals("YouTube", ignoreCase = true)) continue
@@ -1764,6 +2625,7 @@ object TmdbBridge {
                     for (elem in appendedLogos) {
                         val obj = elem.jsonObject
                         val filePath = obj["file_path"]?.jsonPrimitive?.contentOrNull ?: continue
+                        if (filePath.endsWith(".svg", ignoreCase = true)) continue
                         val lang = obj["iso_639_1"]?.jsonPrimitive?.contentOrNull
                         val vote = obj["vote_average"]?.jsonPrimitive?.doubleOrNull ?: 0.0
                         val langBonus = if (lang == "en") 10.0 else 0.0
@@ -1776,12 +2638,12 @@ object TmdbBridge {
                     }
                     if (bestPath != null) {
                         logoUrl = "https://image.tmdb.org/t/p/w500$bestPath"
-                        logoCache[numericTmdbId] = logoUrl
                     }
                 }
-                if (logoUrl == null) {
-                    logoUrl = resolveLogo(client, numericTmdbId, isTv, resolvedImdbId, apiKey)
+                if (logoUrl == null && !resolvedImdbId.isNullOrBlank() && resolvedImdbId.startsWith("tt")) {
+                    logoUrl = "https://images.metahub.space/logo/medium/$resolvedImdbId/img.png"
                 }
+                logoCache[numericTmdbId] = logoUrl ?: NO_LOGO_SENTINEL
 
                 // Anime Metadata Bridge Enrichment (AniZip + AniList GraphQL + Jikan)
                 val isContentAnime = genres.any { it.equals("Animation", ignoreCase = true) || it.equals("Anime", ignoreCase = true) } &&
@@ -1911,12 +2773,21 @@ object TmdbBridge {
                     enrichedCache["$endpoint:anilist:$finalAl"] = enriched
                     enrichedCache["$endpointPrefix:anilist:$finalAl"] = enriched
                 }
-                return@withContext enriched
+                writeDiskEnrichedSnapshot(endpoint, numericTmdbId, enriched)
+                if (!logoUrl.isNullOrBlank()) {
+                    logoCache[numericTmdbId] = logoUrl
+                    scheduleLogoMapPersist()
+                }
+                return@coalesceInFlight enriched
             } catch (_: Exception) {
                 if (attempt < 3) delay(250L * attempt)
             }
         }
+        if (lastFailedUrl != null) {
+            inspectResponseForQuotaLimit(lastFailedUrl, lastFailedStatus, lastFailedBody)
+        }
         null
+        }
     }
 
     /**
@@ -1929,66 +2800,105 @@ object TmdbBridge {
         seasons: List<Int>,
         apiKey: String = DEFAULT_API_KEY
     ): Map<Int, Map<Int, EpisodeDetail>> = withContext(Dispatchers.IO) {
+        val cleanId = tmdbId.trim().removePrefix("tmdb:").removePrefix("tmdb/").substringBefore(':').substringBefore('/')
+        val nowMs = System.currentTimeMillis()
         val result = mutableMapOf<Int, Map<Int, EpisodeDetail>>()
         val uncachedSeasons = mutableListOf<Int>()
         for (sNum in seasons.distinct().filter { it > 0 }) {
-            val cached = seasonCache["$tmdbId:$sNum"]
+            val cached = seasonCache["$tmdbId:$sNum"] ?: seasonCache["$cleanId:$sNum"]
             if (cached != null) {
                 result[sNum] = cached
             } else {
-                uncachedSeasons.add(sNum)
+                val diskSeason = readDiskSeasonSnapshot(cleanId, sNum, nowMs)
+                if (diskSeason != null) {
+                    seasonCache["$cleanId:$sNum"] = diskSeason
+                    if (cleanId != tmdbId) {
+                        seasonCache["$tmdbId:$sNum"] = diskSeason
+                    }
+                    result[sNum] = diskSeason
+                } else {
+                    uncachedSeasons.add(sNum)
+                }
             }
         }
         if (uncachedSeasons.isEmpty()) return@withContext result
+        if (isQuotaLimited() && isVaultUrl(BASE_URL)) return@withContext result
 
         coroutineScope {
             val deferred = uncachedSeasons.map { sNum ->
                 async {
-                    for (attempt in 1..3) {
-                        try {
-                            val url = appendApiKey("$BASE_URL/tv/$tmdbId/season/$sNum", apiKey)
-                            val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
-                            val (statusCode, body) = client.newCall(req).execute().use { resp ->
-                                resp.code to (resp.body?.string() ?: "")
-                            }
-                            if (statusCode == 429) {
-                                delay(400L * attempt)
-                                continue
-                            }
-                            if (statusCode !in 200..299 || body.isBlank()) {
-                                if (attempt < 3) delay(200L * attempt)
-                                continue
-                            }
+                    val seasonEpisodes = coalesceInFlight("season:$tmdbId:$sNum") {
+                        seasonCache["$tmdbId:$sNum"]?.let { return@coalesceInFlight it }
+                        val url = appendApiKey("$BASE_URL/tv/$tmdbId/season/$sNum", apiKey)
+                        if (isQuotaLimited() && isVaultUrl(url)) return@coalesceInFlight emptyMap()
 
-                            val root = json.parseToJsonElement(body).jsonObject
-                            val episodesArr = root["episodes"]?.jsonArray ?: return@async sNum to emptyMap<Int, EpisodeDetail>()
+                        var lastFailedUrl: String? = null
+                        var lastFailedStatus = 0
+                        var lastFailedBody = ""
 
-                            val epMap = mutableMapOf<Int, EpisodeDetail>()
-                            for (epElem in episodesArr) {
-                                val epObj = epElem.jsonObject
-                                val epNum = epObj["episode_number"]?.jsonPrimitive?.intOrNull ?: continue
-                                val epName = epObj["name"]?.jsonPrimitive?.contentOrNull ?: "Episode $epNum"
-                                val epOverview = epObj["overview"]?.jsonPrimitive?.contentOrNull
-                                val stillPath = epObj["still_path"]?.jsonPrimitive?.contentOrNull
-                                val stillUrl = stillPath?.let { "https://image.tmdb.org/t/p/w500$it" }
-                                val runtime = epObj["runtime"]?.jsonPrimitive?.intOrNull?.let { "${it}m" }
+                        for (attempt in 1..3) {
+                            try {
+                                val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
+                                val (statusCode, body) = client.newCall(req).execute().use { resp ->
+                                    resp.code to (resp.body?.string() ?: "")
+                                }
+                                if (statusCode == 429) {
+                                    lastFailedUrl = url
+                                    lastFailedStatus = statusCode
+                                    lastFailedBody = body
+                                    if (attempt < 3) delay(400L * attempt)
+                                    continue
+                                }
+                                if (statusCode !in 200..299 || body.isBlank()) {
+                                    lastFailedUrl = url
+                                    lastFailedStatus = statusCode
+                                    lastFailedBody = body
+                                    if (isHardQuotaError(url, statusCode, body)) {
+                                        inspectResponseForQuotaLimit(url, statusCode, body)
+                                        break
+                                    }
+                                    if (attempt < 3) delay(200L * attempt)
+                                    continue
+                                }
 
-                                epMap[epNum] = EpisodeDetail(
-                                    episodeNumber = epNum,
-                                    name = epName,
-                                    overview = epOverview,
-                                    stillUrl = stillUrl,
-                                    duration = runtime
-                                )
+                                val root = json.parseToJsonElement(body).jsonObject
+                                val episodesArr = root["episodes"]?.jsonArray ?: return@coalesceInFlight emptyMap<Int, EpisodeDetail>()
+
+                                val epMap = mutableMapOf<Int, EpisodeDetail>()
+                                for (epElem in episodesArr) {
+                                    val epObj = epElem.jsonObject
+                                    val epNum = epObj["episode_number"]?.jsonPrimitive?.intOrNull ?: continue
+                                    val epName = epObj["name"]?.jsonPrimitive?.contentOrNull ?: "Episode $epNum"
+                                    val epOverview = epObj["overview"]?.jsonPrimitive?.contentOrNull
+                                    val stillPath = epObj["still_path"]?.jsonPrimitive?.contentOrNull
+                                    val stillUrl = stillPath?.let { "https://image.tmdb.org/t/p/w500$it" }
+                                    val runtime = epObj["runtime"]?.jsonPrimitive?.intOrNull?.let { "${it}m" }
+
+                                    epMap[epNum] = EpisodeDetail(
+                                        episodeNumber = epNum,
+                                        name = epName,
+                                        overview = epOverview,
+                                        stillUrl = stillUrl,
+                                        duration = runtime
+                                    )
+                                }
+                                val resultMap = epMap as Map<Int, EpisodeDetail>
+                                seasonCache["$tmdbId:$sNum"] = resultMap
+                                if (cleanId != tmdbId) {
+                                    seasonCache["$cleanId:$sNum"] = resultMap
+                                }
+                                writeDiskSeasonSnapshot(cleanId, sNum, resultMap)
+                                return@coalesceInFlight resultMap
+                            } catch (_: Exception) {
+                                if (attempt < 3) delay(250L * attempt)
                             }
-                            val resultMap = epMap as Map<Int, EpisodeDetail>
-                            seasonCache["$tmdbId:$sNum"] = resultMap
-                            return@async sNum to resultMap
-                        } catch (_: Exception) {
-                            if (attempt < 3) delay(250L * attempt)
                         }
+                        if (lastFailedUrl != null) {
+                            inspectResponseForQuotaLimit(lastFailedUrl, lastFailedStatus, lastFailedBody)
+                        }
+                        emptyMap()
                     }
-                    sNum to emptyMap<Int, EpisodeDetail>()
+                    sNum to seasonEpisodes
                 }
             }
             deferred.awaitAll().forEach { (sNum, epMap) ->
@@ -2016,6 +2926,7 @@ object TmdbBridge {
         catalogKey: String? = null,
         forceItemType: MediaType? = null
     ): CatalogRow? = withContext(Dispatchers.IO) {
+        if (isQuotaLimited() && isVaultUrl(url)) return@withContext null
         val feedForcedStatus = when {
             url.contains("/movie/now_playing") || url.contains("with_release_type=2|3") || title.contains("In Cinemas", ignoreCase = true) -> ReleaseStatus.IN_CINEMAS
             url.contains("/movie/upcoming") || url.contains("primary_release_date.gt=") || title.contains("Upcoming", ignoreCase = true) -> ReleaseStatus.UPCOMING
@@ -2024,8 +2935,12 @@ object TmdbBridge {
         try {
             val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext null
-                val body = resp.body?.string() ?: return@withContext null
+                val body = resp.body?.string() ?: ""
+                if (!resp.isSuccessful) {
+                    inspectResponseForQuotaLimit(url, resp.code, body)
+                    return@withContext null
+                }
+                if (body.isBlank()) return@withContext null
                 val root = json.parseToJsonElement(body).jsonObject
                 val resultsArr = root["results"]?.jsonArray ?: return@withContext null
 
@@ -2228,13 +3143,13 @@ object TmdbBridge {
         return feeds
     }
 
-    const val INITIAL_PROGRESSIVE_RAIL_COUNT: Int = 6
-
     /**
-     * Fetches standard TMDB home catalog feeds concurrently for the Home Carousel and content rows.
-     * Uses memory cache to guarantee instant (< 50ms) catalog loads on repeat navigation.
-     * Loads core feeds + an initial batch of discovery rails so first paint is fast, while
-     * remaining rails paginate smoothly via [fetchProgressiveRails].
+     * Fetches the Pan-India TMDB home catalog (the 17 Indian core feeds)
+     * concurrently for the Home Carousel and content rows. Serves, in order:
+     * the in-memory cache, the persistent disk snapshot, the static CDN
+     * bundle (home_india_all.json), a warm disk fallback, then live TMDB.
+     * Every row carries its [tmdbCatalogKey] so the Catalog Manager can
+     * reorder/hide/rename it.
      */
     suspend fun fetchHomeCatalog(
         client: OkHttpClient,
@@ -2242,43 +3157,84 @@ object TmdbBridge {
     ): List<CatalogRow> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         cachedHomeCatalog["india"]?.let { (cachedTime, list) ->
-            if (now - cachedTime < 15 * 60 * 1000L && list.isNotEmpty()) {
+            if (now - cachedTime < CATALOG_CACHE_TTL_MS && list.isNotEmpty()) {
                 return@withContext list
             }
         }
+        val diskFileName = "home_india_all.json"
+        val diskSnapshot = readDiskCatalogSnapshot(diskFileName, now)
+        if (diskSnapshot != null && (diskSnapshot.fromStaticCdn || !isStaticCatalogActive())) {
+            val rows = withCatalogKeys(diskSnapshot.rows)
+            cachedHomeCatalog["india"] = Pair(diskSnapshot.savedAtMs, rows)
+            return@withContext rows
+        }
 
-        val coreFeeds = buildIndianCoreFeeds(apiKey)
-        val allFeeds: List<FeedDef> = coreFeeds
-
-        val result = try {
-            coroutineScope {
-                allFeeds.map { feed ->
-                    async {
-                        kotlinx.coroutines.withTimeoutOrNull(8_000L) {
-                            fetchCatalogRow(
-                                client = client,
-                                title = feed.title,
-                                url = feed.url,
-                                providerName = "tmdb",
-                                resolveLogos = feed.resolveLogos,
-                                apiKey = apiKey,
-                                eyebrow = feed.eyebrow,
-                                subtitle = feed.subtitle,
-                                catalogKey = tmdbCatalogKey(feed.title)
-                            )
-                        }
-                    }
-                }.awaitAll().filterNotNull()
+        coalesceInFlight("home:india") {
+            val recheckNow = System.currentTimeMillis()
+            cachedHomeCatalog["india"]?.let { (cachedTime, list) ->
+                if (recheckNow - cachedTime < CATALOG_CACHE_TTL_MS && list.isNotEmpty()) {
+                    return@coalesceInFlight list
+                }
             }
-        } catch (_: Exception) {
-            emptyList()
-        }
+            loadStaticCatalogBundle(client, diskFileName)?.let { bundle ->
+                val rows = withCatalogKeys(bundle.rows)
+                val savedAt = System.currentTimeMillis()
+                cachedHomeCatalog["india"] = Pair(savedAt, rows)
+                writeDiskCatalogSnapshot(diskFileName, savedAt, rows, fromStaticCdn = true)
+                return@coalesceInFlight rows
+            }
+            // If the static CDN couldn't be reached right now, reuse any warm
+            // disk fallback before hitting live TMDB.
+            if (diskSnapshot != null) {
+                val rows = withCatalogKeys(diskSnapshot.rows)
+                cachedHomeCatalog["india"] = Pair(diskSnapshot.savedAtMs, rows)
+                return@coalesceInFlight rows
+            }
+            if (isQuotaLimited() && isVaultUrl(BASE_URL)) return@coalesceInFlight emptyList()
 
-        if (result.isNotEmpty()) {
-            cachedHomeCatalog["india"] = Pair(now, result)
+            val allFeeds: List<FeedDef> = buildIndianCoreFeeds(apiKey)
+            val result = try {
+                coroutineScope {
+                    allFeeds.map { feed ->
+                        async {
+                            kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                                fetchCatalogRow(
+                                    client = client,
+                                    title = feed.title,
+                                    url = feed.url,
+                                    providerName = "tmdb",
+                                    resolveLogos = feed.resolveLogos,
+                                    apiKey = apiKey,
+                                    eyebrow = feed.eyebrow,
+                                    subtitle = feed.subtitle,
+                                    catalogKey = tmdbCatalogKey(feed.title)
+                                )
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                emptyList()
+            }
+            if (result.isNotEmpty()) {
+                val savedAt = System.currentTimeMillis()
+                cachedHomeCatalog["india"] = Pair(savedAt, result)
+                writeDiskCatalogSnapshot(diskFileName, savedAt, result)
+            }
+            result
         }
-        result
     }
+
+    /**
+     * Static/disk rows may arrive without a catalog key; derive the same
+     * [tmdbCatalogKey] the live feeds carry so Catalog Manager order,
+     * visibility and custom titles apply to them identically.
+     */
+    private fun withCatalogKeys(rows: List<CatalogRow>): List<CatalogRow> =
+        rows.map { row ->
+            if (row.catalogKey.isNullOrBlank()) row.copy(catalogKey = tmdbCatalogKey(row.title)) else row
+        }
 
     internal fun buildAnimeCatalogFeeds(apiKey: String = DEFAULT_API_KEY): List<Pair<FeedDef, MediaType>> = listOf(
         FeedDef(
@@ -2338,38 +3294,67 @@ object TmdbBridge {
     ): List<CatalogRow> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         cachedAnimeCatalog?.let { (cachedTime, list) ->
-            if (now - cachedTime < 15 * 60 * 1000L && list.isNotEmpty()) {
+            if (now - cachedTime < CATALOG_CACHE_TTL_MS && list.isNotEmpty()) {
                 return@withContext list
             }
         }
-        val feeds = buildAnimeCatalogFeeds(apiKey)
-        val result = try {
-            coroutineScope {
-                feeds.map { (feed, itemType) ->
-                    async {
-                        kotlinx.coroutines.withTimeoutOrNull(8_000L) {
-                            fetchCatalogRow(
-                                client = client,
-                                title = feed.title,
-                                url = feed.url,
-                                providerName = "tmdb",
-                                resolveLogos = feed.resolveLogos,
-                                apiKey = apiKey,
-                                eyebrow = feed.eyebrow,
-                                subtitle = feed.subtitle,
-                                forceItemType = itemType
-                            )
-                        }
-                    }
-                }.awaitAll().filterNotNull()
+        val animeDiskSnapshot = readDiskCatalogSnapshot("anime.json", now)
+        if (animeDiskSnapshot != null && (animeDiskSnapshot.fromStaticCdn || !isStaticCatalogActive())) {
+            cachedAnimeCatalog = Pair(animeDiskSnapshot.savedAtMs, animeDiskSnapshot.rows)
+            return@withContext animeDiskSnapshot.rows
+        }
+
+        coalesceInFlight("anime") {
+            val recheckNow = System.currentTimeMillis()
+            cachedAnimeCatalog?.let { (cachedTime, list) ->
+                if (recheckNow - cachedTime < CATALOG_CACHE_TTL_MS && list.isNotEmpty()) {
+                    return@coalesceInFlight list
+                }
             }
-        } catch (_: Exception) {
-            emptyList()
+            loadStaticCatalogBundle(client, "anime.json")?.let { bundle ->
+                val savedAt = System.currentTimeMillis()
+                cachedAnimeCatalog = Pair(savedAt, bundle.rows)
+                writeDiskCatalogSnapshot("anime.json", savedAt, bundle.rows, fromStaticCdn = true)
+                return@coalesceInFlight bundle.rows
+            }
+            if (animeDiskSnapshot != null) {
+                cachedAnimeCatalog = Pair(animeDiskSnapshot.savedAtMs, animeDiskSnapshot.rows)
+                return@coalesceInFlight animeDiskSnapshot.rows
+            }
+            if (isQuotaLimited() && isVaultUrl(BASE_URL)) return@coalesceInFlight emptyList()
+
+            val feeds = buildAnimeCatalogFeeds(apiKey)
+            val result = try {
+                coroutineScope {
+                    feeds.map { (feed, itemType) ->
+                        async {
+                            kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                                fetchCatalogRow(
+                                    client = client,
+                                    title = feed.title,
+                                    url = feed.url,
+                                    providerName = "tmdb",
+                                    resolveLogos = feed.resolveLogos,
+                                    apiKey = apiKey,
+                                    eyebrow = feed.eyebrow,
+                                    subtitle = feed.subtitle,
+                                    forceItemType = itemType
+                                )
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                emptyList()
+            }
+            if (result.isNotEmpty()) {
+                val savedAt = System.currentTimeMillis()
+                cachedAnimeCatalog = Pair(savedAt, result)
+                writeDiskCatalogSnapshot("anime.json", savedAt, result)
+            }
+            result
         }
-        if (result.isNotEmpty()) {
-            cachedAnimeCatalog = Pair(now, result)
-        }
-        result
     }
 
     /**
@@ -2382,14 +3367,31 @@ object TmdbBridge {
     ): List<MediaItem> = withContext(Dispatchers.IO) {
         val clean = query.trim()
         if (clean.isBlank()) return@withContext emptyList()
+        val normKey = clean.lowercase(Locale.US).replace(Regex("\\s+"), " ")
+        val nowMs = System.currentTimeMillis()
+        searchCache[normKey]?.let { (savedAt, cachedItems) ->
+            if (nowMs - savedAt < SEARCH_DISK_TTL_MS) {
+                return@withContext cachedItems
+            }
+        }
+        readDiskSearchSnapshot(normKey, nowMs)?.let { diskItems ->
+            searchCache[normKey] = nowMs to diskItems
+            return@withContext diskItems
+        }
+
         val encoded = URLEncoder.encode(clean, "UTF-8")
         val url = appendApiKey("$BASE_URL/search/multi?query=$encoded&include_adult=false", apiKey)
+        if (isQuotaLimited() && isVaultUrl(url)) return@withContext emptyList()
 
         try {
             val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext emptyList()
-                val body = resp.body?.string() ?: return@withContext emptyList()
+                val body = resp.body?.string() ?: ""
+                if (!resp.isSuccessful) {
+                    inspectResponseForQuotaLimit(url, resp.code, body)
+                    return@withContext emptyList()
+                }
+                if (body.isBlank()) return@withContext emptyList()
                 val root = json.parseToJsonElement(body).jsonObject
                 val resultsArr = root["results"]?.jsonArray ?: return@withContext emptyList()
 
@@ -2432,6 +3434,11 @@ object TmdbBridge {
                             releaseStatus = relStatus
                         )
                     )
+                }
+                if (items.isNotEmpty()) {
+                    val savedAt = System.currentTimeMillis()
+                    searchCache[normKey] = savedAt to items
+                    writeDiskSearchSnapshot(normKey, items)
                 }
                 items
             }

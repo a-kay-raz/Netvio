@@ -59,17 +59,24 @@ internal fun rememberIsHostedInSeparateWindow(): Boolean {
     return remember(view) { isHostedInSeparateWindow(view) }
 }
 
+@Volatile
+private var cachedIsLowEndHardware: Boolean? = null
+
 /**
  * Shared low-end hardware heuristic used to gracefully downgrade heavy backdrop blur
  * to high-contrast calibrated dark fills on RAM-constrained devices.
+ * Cached once per process to avoid repeated Binder IPC inside Compose modifiers.
  */
 fun Context.isLowEndHardware(): Boolean {
-    return try {
-        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    cachedIsLowEndHardware?.let { return it }
+    val result = try {
+        val am = applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         am?.isLowRamDevice == true
     } catch (_: Throwable) {
         false
     }
+    cachedIsLowEndHardware = result
+    return result
 }
 
 /**
@@ -172,6 +179,16 @@ object EuthopiarGlassTokens {
         if (isAmoled) NetvioColors.GlassAmoledBase.copy(alpha = 0.72f)
         else BaseDark.copy(alpha = 0.66f)
 
+    fun resolveSheetContainerColor(
+        isLiquidGlass: Boolean,
+        isAmoled: Boolean,
+        blurEnabled: Boolean
+    ): Color = if (isLiquidGlass && blurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        EuthopiarLiquidGlassTokens.sheetWindowFill(isAmoled = isAmoled, blurEnabled = true)
+    } else {
+        sheetWindowFill(isAmoled = isAmoled, blurEnabled = blurEnabled)
+    }
+
     fun sheetWindowFill(isAmoled: Boolean, blurEnabled: Boolean): Color =
         if (blurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (isAmoled) NetvioColors.GlassAmoledBase.copy(alpha = 0.66f)
@@ -209,29 +226,34 @@ internal fun resolveWindowBlurRadiusPx(
     isLiquidGlass: Boolean
 ): Int {
     if (!enabled || dismissing || requestedBlurPx <= 0) return 0
-    return if (isLiquidGlass) (requestedBlurPx * 0.85f).toInt().coerceAtLeast(48) else requestedBlurPx
+    return if (isLiquidGlass) (requestedBlurPx * 0.68f).toInt().coerceAtLeast(30) else requestedBlurPx
 }
 
 private fun applyWindowBlurAttributes(window: Window, targetBlurPx: Int) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-    runCatching {
-        val lp = window.attributes
-        if (targetBlurPx > 0) {
-            // Prevent Android's default dialog fade-out animation from holding FLAG_BLUR_BEHIND
-            // active in SurfaceFlinger after Compose removes or begins dismissing the overlay.
-            if (lp.windowAnimations != 0) {
-                window.setWindowAnimations(0)
+    Api31WindowBlur.apply(window, targetBlurPx)
+}
+
+@androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
+private object Api31WindowBlur {
+    fun apply(window: Window, targetBlurPx: Int) {
+        runCatching {
+            val lp = window.attributes
+            if (targetBlurPx > 0) {
+                if (lp.windowAnimations != 0) {
+                    window.setWindowAnimations(0)
+                }
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window.setDimAmount(0f)
+                window.setBackgroundBlurRadius(targetBlurPx)
+                lp.blurBehindRadius = targetBlurPx
+                window.attributes = lp
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window.setBackgroundBlurRadius(0)
+                lp.blurBehindRadius = 0
+                window.attributes = lp
             }
-            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-            window.setDimAmount(0f)
-            window.setBackgroundBlurRadius(targetBlurPx)
-            lp.blurBehindRadius = targetBlurPx
-            window.attributes = lp
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-            window.setBackgroundBlurRadius(0)
-            lp.blurBehindRadius = 0
-            window.attributes = lp
         }
     }
 }
@@ -361,7 +383,8 @@ fun Modifier.euthopiarGlassCard(
     cornerRadius: Dp = EuthopiarGlassTokens.RadiusDialog,
     useLiveRefraction: Boolean = false,
     pressProgress: Float = 0f,
-    surfaceRole: GlassSurfaceRole = GlassSurfaceRole.MODAL_DIALOG
+    surfaceRole: GlassSurfaceRole = GlassSurfaceRole.MODAL_DIALOG,
+    useLocalActiveHaze: Boolean = true
 ): Modifier = composed {
     val uiBlurEnabled = LocalUiBlurEnabled.current
     val resolvedAmoled = isAmoled ?: LocalAmoledMode.current
@@ -370,7 +393,12 @@ fun Modifier.euthopiarGlassCard(
     val inSeparateWindow = rememberIsHostedInSeparateWindow()
     // Never sample Activity-window HazeState across separate OS Dialog/Popup windows (would block
     // ApplyWindowBlurEffect with opaque backdropBaseColor or draw stale/missing window pixels).
-    val resolvedHazeState = if (inSeparateWindow) null else (hazeState ?: LocalActiveHazeState.current)
+    val resolvedHazeState = when {
+        inSeparateWindow -> null
+        hazeState != null -> hazeState
+        useLocalActiveHaze -> LocalActiveHazeState.current
+        else -> null
+    }
     val maxSourceZIndex = if (inSeparateWindow) null else LocalHazeMaxSourceZIndex.current
     val canDrawAreaFilter = remember(maxSourceZIndex) {
         maxSourceZIndex?.let { limit ->

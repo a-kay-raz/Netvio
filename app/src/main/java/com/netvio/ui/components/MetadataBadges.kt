@@ -86,46 +86,6 @@ fun FrostedBadge(
 }
 
 /**
- * Calm Media Type Badge (e.g. "Movie", "Series", "Anime").
- */
-@Composable
-fun MediaTypeBadge(
-    type: MediaType,
-    modifier: Modifier = Modifier,
-    isTvSerial: Boolean = false
-) {
-    val label = when (type) {
-        MediaType.MOVIE -> "Movie"
-        MediaType.TV_SERIES -> "Series"
-        MediaType.ANIME -> "Anime"
-        MediaType.LIVE_TV -> "Live"
-        else -> type.name.replace("_", " ").lowercase(Locale.ROOT)
-            .replaceFirstChar { it.titlecase(Locale.ROOT) }
-    }
-    FrostedBadge(
-        text = label,
-        modifier = modifier
-    )
-}
-
-/**
- * Calm Star Rating Badge using standard text and TextSecondary icon.
- */
-@Composable
-fun RatingBadge(
-    rating: String,
-    modifier: Modifier = Modifier
-) {
-    val cleanRating = rating.take(3)
-    FrostedBadge(
-        text = cleanRating,
-        icon = LucideIcons.StarFilled,
-        iconTint = TextSecondary,
-        modifier = modifier
-    )
-}
-
-/**
  * Quality Badge (e.g. "4K", "HD", "HDR").
  * Strictly text-only, ShapeS, SurfaceHigh, TextSecondary, no gold/glow.
  */
@@ -136,49 +96,6 @@ fun QualityBadge(
 ) {
     FrostedBadge(
         text = quality,
-        modifier = modifier
-    )
-}
-
-/**
- * Status Badge for Downloads (Ready / Downloading / Queued / Paused / Failed).
- * Always presents an icon + text, never colour alone.
- */
-@Composable
-fun StatusBadge(
-    state: DownloadState,
-    modifier: Modifier = Modifier
-) {
-    val (label, icon) = when (state) {
-        DownloadState.COMPLETED -> Pair("Ready", LucideIcons.Check)
-        DownloadState.DOWNLOADING -> Pair("Downloading", LucideIcons.Download)
-        DownloadState.QUEUED -> Pair("Queued", LucideIcons.Clock)
-        DownloadState.PAUSED -> Pair("Paused", LucideIcons.Pause)
-        DownloadState.FAILED -> Pair("Failed", LucideIcons.Close)
-    }
-    FrostedBadge(
-        text = label,
-        icon = icon,
-        iconTint = TextSecondary,
-        textColor = TextSecondary,
-        modifier = modifier
-    )
-}
-
-/**
- * Generic Status Badge with icon + text.
- */
-@Composable
-fun StatusBadge(
-    label: String,
-    icon: ImageVector? = null,
-    modifier: Modifier = Modifier
-) {
-    FrostedBadge(
-        text = label,
-        icon = icon,
-        iconTint = TextSecondary,
-        textColor = TextSecondary,
         modifier = modifier
     )
 }
@@ -196,175 +113,6 @@ fun ContentRatingBadge(
         modifier = modifier
     )
 }
-
-/**
- * Year Pill with token typography.
- */
-@Composable
-fun YearBadge(
-    year: Int,
-    modifier: Modifier = Modifier
-) {
-    Text(
-        text = "$year",
-        style = AppTypography.badge,
-        color = TextSecondary,
-        modifier = modifier
-    )
-}
-
-/**
- * Below-card metadata line using tokens.
- */
-@Composable
-fun MediaCardMetadataLine(
-    year: Int?,
-    rating: String?,
-    type: MediaType? = null,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4),
-        modifier = modifier.padding(top = Dimens.spacing4)
-    ) {
-        year?.let { y ->
-            YearBadge(year = y)
-        }
-
-        if (year != null && rating != null) {
-            Dot(style = AppTypography.badge)
-        }
-
-        rating?.let { r ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing2)
-            ) {
-                Icon(
-                    imageVector = LucideIcons.StarFilled,
-                    contentDescription = "Rating",
-                    tint = TextSecondary,
-                    modifier = Modifier.size(Dimens.iconXS)
-                )
-                Text(
-                    text = r.take(3),
-                    style = AppTypography.badge,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        }
-
-        if (type != null) {
-            if (year != null || rating != null) {
-                Dot(style = AppTypography.badge)
-            }
-            Text(
-                text = if (type == MediaType.TV_SERIES) "Series" else "Movie",
-                style = AppTypography.badge,
-                color = TextTertiary,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-    }
-}
-
-/**
- * High-contrast, compact IMDb rating badge pill.
- */
-@Composable
-fun ImdbRatingPill(
-    rating: String,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4),
-        modifier = modifier
-            .height(Dimens.spacing24)
-            .clip(ShapeFull)
-            .background(SurfaceLow)
-            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeFull)
-            .padding(horizontal = Dimens.spacing8)
-    ) {
-        Box(
-            modifier = Modifier
-                .clip(ShapeXS)
-                .background(ImdbGold)
-                .padding(horizontal = Dimens.spacing4),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "IMDb",
-                style = AppTypography.badge,
-                fontWeight = FontWeight.Bold,
-                color = Background,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-        Text(
-            text = rating.take(3),
-            style = AppTypography.labelSmall.tabularNumbers(),
-            fontWeight = FontWeight.Bold,
-            color = TextPrimary,
-            maxLines = 1,
-            softWrap = false
-        )
-    }
-}
-
-/**
- * Compact Rotten Tomatoes score badge pill with custom painted tomato icon.
- */
-@Composable
-fun RottenTomatoesRatingPill(
-    rating: String,
-    modifier: Modifier = Modifier
-) {
-    val cleanScore = rating.replace("%", "").trim()
-    val scoreInt = cleanScore.toIntOrNull() ?: 0
-    val isFresh = scoreInt >= 60
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4),
-        modifier = modifier
-            .height(Dimens.spacing24)
-            .clip(ShapeFull)
-            .background(SurfaceLow)
-            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeFull)
-            .padding(horizontal = Dimens.spacing8)
-    ) {
-        androidx.compose.foundation.Canvas(
-            modifier = Modifier.size(Dimens.iconXS)
-        ) {
-            val tomatoColor = if (isFresh) RottenTomatoesFresh else RottenTomatoesRotten
-            drawCircle(
-                color = tomatoColor,
-                radius = size.width * 0.42f,
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.56f)
-            )
-            drawCircle(
-                color = Success,
-                radius = size.width * 0.16f,
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.18f)
-            )
-        }
-        Text(
-            text = "$cleanScore%",
-            style = AppTypography.labelSmall.tabularNumbers(),
-            fontWeight = FontWeight.Bold,
-            color = TextPrimary,
-            maxLines = 1,
-            softWrap = false
-        )
-    }
-}
-
 
 /**
  * Helper to format release dates into short readable format (e.g. "Oct 31").
@@ -415,37 +163,36 @@ fun ReleaseStatusBadge(
     val isLowEnd = remember(context) { context.isLowEndHardware() }
     val isLiquidGlass = com.netvio.ui.theme.LocalGlassStyle.current == com.netvio.data.preferences.GlassStyle.LIQUID
     val isUsingHaze = uiBlurEnabled && !isLowEnd && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val fallbackScrim = EuthopiarGlassTokens.fallbackFill(isAmoled)
-    val glassFill = EuthopiarGlassTokens.chromeFill(isAmoled)
+    val fallbackScrim = NetvioGlassTokens.fallbackFill(isAmoled)
+    val glassFill = NetvioGlassTokens.chromeFill(isAmoled)
 
     val formattedDate = remember(releaseDate) {
         formatShortReleaseDate(releaseDate)
     }
-
 
     val surfaceModifier = modifier
         .clip(pillShape)
         .then(
             if (isUsingHaze) {
                 Modifier.hazeEffect(state = hazeState!!) {
-                    backgroundColor = EuthopiarGlassTokens.backdropBaseColor(isAmoled)
+                    backgroundColor = NetvioGlassTokens.backdropBaseColor(isAmoled)
                     blurRadius = if (isLiquidGlass) {
-                        com.netvio.ui.theme.EuthopiarLiquidGlassTokens.CrystalBlurRadius
+                        com.netvio.ui.theme.NetvioLiquidGlassTokens.CrystalBlurRadius
                     } else {
-                        EuthopiarGlassTokens.AppleFrostBlurRadius
+                        NetvioGlassTokens.AppleFrostBlurRadius
                     }
                     tints = if (isLiquidGlass) {
-                        com.netvio.ui.theme.EuthopiarLiquidGlassTokens.crystalHazeTints(
+                        com.netvio.ui.theme.NetvioLiquidGlassTokens.crystalHazeTints(
                             isAmoled = isAmoled,
                             variant = com.netvio.ui.theme.LiquidGlassVariant.DARK_CRYSTAL
                         )
                     } else {
-                        EuthopiarGlassTokens.appleDarkTints(
-                            material = EuthopiarGlassTokens.AppleHazeMaterial.ULTRA_THIN,
+                        NetvioGlassTokens.appleDarkTints(
+                            material = NetvioGlassTokens.AppleHazeMaterial.ULTRA_THIN,
                             isAmoled = isAmoled
                         )
                     }
-                    noiseFactor = if (isLiquidGlass) 0f else EuthopiarGlassTokens.NoiseFactor
+                    noiseFactor = if (isLiquidGlass) 0f else NetvioGlassTokens.NoiseFactor
                     fallbackTint = HazeTint(fallbackScrim)
                 }
             } else {

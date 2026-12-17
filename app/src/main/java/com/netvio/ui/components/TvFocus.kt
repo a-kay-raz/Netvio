@@ -14,13 +14,16 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import com.netvio.ui.theme.EuthopiarMotionTokens
+import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.LocalWindowDimensions
 import com.netvio.ui.theme.ShapeS
 import com.netvio.ui.theme.TextPrimary
 
@@ -31,6 +34,7 @@ import com.netvio.ui.theme.TextPrimary
  * - Respects LocalReduceMotion
  * - Crisp 2dp focus ring when focused (zero glow shadow slop)
  * - Full D-pad Center / Enter click event forwarding
+ * - Zero overhead on touch-mode phones/tablets: short-circuits immediately unless on TV or keyboard/D-pad input.
  */
 fun Modifier.tvFocusable(
     shape: Shape = ShapeS,
@@ -39,12 +43,15 @@ fun Modifier.tvFocusable(
     enabled: Boolean = true,
     focusedBorderColor: Color = TextPrimary
 ): Modifier = composed {
+    if (!LocalWindowDimensions.current.isTV && LocalInputModeManager.current.inputMode == InputMode.Touch) {
+        return@composed this
+    }
     var isFocused by remember { mutableStateOf(false) }
     val reduceMotion = LocalReduceMotion.current
 
     val scale by animateFloatAsState(
         targetValue = if (isFocused && !reduceMotion) focusedScale else 1f,
-        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringSnappy,
+        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringSnappy,
         label = "tvFocusScale"
     )
 
@@ -65,6 +72,7 @@ fun Modifier.tvFocusable(
         )
         .focusable(enabled = enabled)
         .graphicsLayer {
+            clip = false
             scaleX = scale
             scaleY = scale
         }

@@ -13,7 +13,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,14 +27,20 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.netvio.R
 import com.netvio.data.preferences.CardScaleMode
 import com.netvio.data.preferences.GlassStyle
 import com.netvio.data.preferences.SectionLabelStyle
@@ -99,7 +108,7 @@ fun AppearanceSettingsPage(
     }
 
     SettingsScaffold(
-        title = "Appearance",
+        title = stringResource(R.string.settings_appearance_title),
         onBack = onBack,
         modifier = modifier
     ) { hazeState ->
@@ -113,7 +122,7 @@ fun AppearanceSettingsPage(
         )
 
         // Section 1: Home Catalog & Scaling
-        OpenSettingsSectionHeader(title = "Home Catalog & Scaling")
+        OpenSettingsSectionHeader(title = stringResource(R.string.settings_appearance_section_catalog))
 
         // 1. Poster Card Scale Row
         Column(
@@ -136,7 +145,7 @@ fun AppearanceSettingsPage(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                     Text(
-                        text = "Poster card scale",
+                        text = stringResource(R.string.settings_card_scale_title),
                         style = TextStyle(
                             fontFamily = AppFontFamily,
                             fontWeight = FontWeight.Medium,
@@ -189,7 +198,7 @@ fun AppearanceSettingsPage(
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Section header style",
+                    text = stringResource(R.string.settings_section_header_style_title),
                     style = TextStyle(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Medium,
@@ -200,7 +209,7 @@ fun AppearanceSettingsPage(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Ornamentation applied across catalog section rows",
+                    text = stringResource(R.string.settings_section_header_style_subtitle),
                     style = TextStyle(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Normal,
@@ -236,7 +245,7 @@ fun AppearanceSettingsPage(
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Top 10 row styling",
+                    text = stringResource(R.string.settings_top10_style_title),
                     style = TextStyle(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Medium,
@@ -268,7 +277,7 @@ fun AppearanceSettingsPage(
         }
 
         // Section 2: Cards & Micro-Interactions
-        OpenSettingsSectionHeader(title = "Cards & Micro-Interactions")
+        OpenSettingsSectionHeader(title = stringResource(R.string.settings_appearance_section_cards))
 
         // Glass material selector: Classic Frosted vs Apple Liquid Glass
         Column(
@@ -286,7 +295,7 @@ fun AppearanceSettingsPage(
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Glass material",
+                    text = stringResource(R.string.settings_glass_material_title),
                     style = TextStyle(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Medium,
@@ -298,7 +307,7 @@ fun AppearanceSettingsPage(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (!uiBlurEnabled) {
-                        "Turn on glass blur below to preview live light refraction"
+                        stringResource(R.string.settings_glass_blur_off_hint)
                     } else {
                         glassStyle.description
                     },
@@ -321,39 +330,72 @@ fun AppearanceSettingsPage(
             )
         }
 
-        OpenSettingsRow(
-            title = "Long-press card style",
-            subtitle = "Preview sheet when holding down any media poster",
-            trailingContent = {
-                FrostedGlassDropdown(
-                    options = longPressOptions,
-                    selected = longPressStyle,
-                    onSelected = { viewModel.setLongPressStyle(it) },
-                    hazeState = hazeState,
-                    popoverWidth = 290.dp
+        // Long-press preview style selector: Glass menu vs Trailer card (1-tap inline segmented pill)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    drawLine(
+                        color = SettingsTokens.HairlineDivider,
+                        start = Offset(0f, size.height),
+                        end = Offset(size.width, size.height),
+                        strokeWidth = SettingsTokens.HairlineWidth.toPx()
+                    )
+                }
+                .padding(vertical = 15.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.settings_long_press_preview_title),
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        color = SettingsTokens.TextWhite96
+                    )
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = longPressStyle.description,
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = SettingsTokens.TextWhite54
+                    )
                 )
             }
-        )
+
+            MonochromeSegmentedPillRow(
+                options = LongPressSheetStyle.entries,
+                selected = longPressStyle,
+                onSelected = { viewModel.setLongPressStyle(it) },
+                hazeState = hazeState,
+                labelProvider = { it.displayName }
+            )
+        }
 
         OpenSettingsToggleRow(
-            title = "Reduce motion",
-            subtitle = "Disables intense physics-based spring animations",
+            title = stringResource(R.string.settings_reduce_motion_title),
+            subtitle = stringResource(R.string.settings_reduce_motion_appearance_subtitle),
             checked = reduceMotion,
             onCheckedChange = { viewModel.setReduceMotion(it) },
             hazeState = hazeState
         )
 
         OpenSettingsToggleRow(
-            title = "Glass blur effects",
-            subtitle = "Frosted blur behind menus and dialogs",
+            title = stringResource(R.string.settings_glass_blur_title),
+            subtitle = stringResource(R.string.settings_glass_blur_subtitle),
             checked = uiBlurEnabled,
             onCheckedChange = { viewModel.setUiBlurEnabled(it) },
             hazeState = hazeState
         )
 
         OpenSettingsToggleRow(
-            title = "AMOLED true black",
-            subtitle = "Pure black background without ambient haze for OLED screens",
+            title = stringResource(R.string.settings_amoled_title),
+            subtitle = stringResource(R.string.settings_amoled_subtitle),
             checked = amoledMode,
             onCheckedChange = { viewModel.setAmoledMode(it) },
             hazeState = hazeState
@@ -361,7 +403,7 @@ fun AppearanceSettingsPage(
 
         // Bottom "Reset interface defaults" pill
         SettingsResetPill(
-            text = "Reset interface defaults",
+            text = stringResource(R.string.settings_appearance_reset_pill),
             onClick = { showResetDialog = true },
             hazeState = hazeState
         )
@@ -369,10 +411,10 @@ fun AppearanceSettingsPage(
         // Shared Glass Confirmation Dialog
         if (showResetDialog) {
             NetvioGlassDialog(
-                title = "Reset interface defaults?",
-                message = "This will return all catalog scaling, header ornamentation, long-press preview styles, and motion preferences on this screen to their default values.",
-                confirmText = "Reset defaults",
-                dismissText = "Cancel",
+                title = stringResource(R.string.settings_appearance_reset_title),
+                message = stringResource(R.string.settings_appearance_reset_message),
+                confirmText = stringResource(R.string.settings_appearance_reset_confirm),
+                dismissText = stringResource(R.string.action_cancel),
                 onConfirm = {
                     try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
                     viewModel.resetDefaults()
@@ -439,7 +481,7 @@ private fun LiveInterfaceStageCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Live preview",
+                    text = stringResource(R.string.settings_live_preview),
                     style = AppGlassTypography.sectionLabel.copy(color = NetvioColors.TextWhite45)
                 )
 
@@ -478,7 +520,7 @@ private fun LiveInterfaceStageCard(
                                     .background(Color.White)
                             )
                             Text(
-                                text = "Trending movies",
+                                text = stringResource(R.string.settings_preview_trending_movies),
                                 style = TextStyle(
                                     fontFamily = AppFontFamily,
                                     fontWeight = FontWeight.Medium,
@@ -491,7 +533,7 @@ private fun LiveInterfaceStageCard(
                         SectionLabelStyle.Eyebrow -> {
                             Column {
                                 Text(
-                                    text = "TRENDING MOVIES",
+                                    text = stringResource(R.string.settings_preview_trending_movies_upper),
                                     style = TextStyle(
                                         fontFamily = AppFontFamily,
                                         fontWeight = FontWeight.Medium,
@@ -505,7 +547,7 @@ private fun LiveInterfaceStageCard(
                         }
                         SectionLabelStyle.RuleLine -> {
                             Text(
-                                text = "Trending movies",
+                                text = stringResource(R.string.settings_preview_trending_movies),
                                 style = TextStyle(
                                     fontFamily = AppFontFamily,
                                     fontWeight = FontWeight.Medium,
@@ -585,28 +627,36 @@ private fun LiveInterfaceStageCard(
                                 modifier = Modifier.padding(start = 5.dp, bottom = 3.dp)
                             )
                         } else {
-                            // Frosted glass corner badge for Top 10 rank
-                            Box(
-                                modifier = Modifier
-                                    .padding(4.dp)
-                                    .settingsGlass(
-                                        shape = RoundedCornerShape(6.dp),
-                                        hazeState = hazeState,
-                                        blurRadius = 18.dp,
-                                        customFill = Color.White.copy(alpha = 0.08f)
-                                    )
-                                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
+                            // Architectural etched monochrome outline numeral preview
+                            val density = LocalDensity.current
+                            val miniStrokePx = with(density) { 1.35.dp.toPx() }
+                            val outlineBrush = Brush.verticalGradient(
+                                0.0f to Color.White.copy(alpha = 0.90f),
+                                0.65f to Color(0xFFC8D2E3).copy(alpha = 0.48f),
+                                1.0f to Color(0xFF7B859A).copy(alpha = 0.22f)
+                            )
+                            Box(modifier = Modifier.padding(start = 5.dp, bottom = 3.dp)) {
                                 Text(
-                                    text = "#${rankLabels[i]}",
+                                    text = rankLabels[i],
                                     style = TextStyle(
                                         fontFamily = AppFontFamily,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 9.sp,
-                                        lineHeight = 11.sp,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 20.sp,
+                                        lineHeight = 22.sp,
                                         fontFeatureSettings = "tnum",
-                                        color = Color.White.copy(alpha = rankAlphas[i])
+                                        drawStyle = Stroke(width = miniStrokePx * 2f, join = StrokeJoin.Round),
+                                        brush = outlineBrush
+                                    )
+                                )
+                                Text(
+                                    text = rankLabels[i],
+                                    style = TextStyle(
+                                        fontFamily = AppFontFamily,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 20.sp,
+                                        lineHeight = 22.sp,
+                                        fontFeatureSettings = "tnum",
+                                        color = Color(0xFF0A0C12).copy(alpha = 0.85f)
                                     )
                                 )
                             }

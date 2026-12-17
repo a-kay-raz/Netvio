@@ -36,17 +36,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -61,8 +65,11 @@ import androidx.compose.ui.zIndex
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.request.bitmapConfig
 import coil3.toBitmap
 import com.netvio.core.model.MediaItem
+import com.netvio.ui.theme.rememberAdaptiveHorizontalPadding
 import com.netvio.data.preferences.SectionLabelStyle
 import com.netvio.data.preferences.Top10Style
 import com.netvio.ui.theme.Accent
@@ -78,7 +85,6 @@ import com.netvio.ui.theme.SurfaceLow
 import com.netvio.ui.theme.TextPrimary
 import com.netvio.ui.theme.TextSecondary
 import com.netvio.ui.theme.pressable
-import com.netvio.ui.theme.rememberAdaptiveHorizontalPadding
 import com.netvio.ui.theme.rememberWindowDimensions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -112,6 +118,9 @@ fun rememberPosterTint(
                 val request = ImageRequest.Builder(context)
                     .data(imageUrl)
                     .size(100, 150)
+                    .allowHardware(false)
+                    .bitmapConfig(Bitmap.Config.RGB_565)
+                    .memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
                     .build()
                 val result = context.imageLoader.execute(request)
                 if (result is SuccessResult) {
@@ -121,7 +130,13 @@ fun rememberPosterTint(
                     } else {
                         rawBitmap
                     }
-                    val palette = androidx.palette.graphics.Palette.from(bitmap).generate()
+                    val palette = try {
+                        androidx.palette.graphics.Palette.from(bitmap).generate()
+                    } finally {
+                        if (bitmap !== rawBitmap && !bitmap.isRecycled) {
+                            bitmap.recycle()
+                        }
+                    }
                     val swatch = palette.vibrantSwatch
                         ?: palette.lightVibrantSwatch
                         ?: palette.darkVibrantSwatch
@@ -171,7 +186,7 @@ fun rememberPosterTint(
 
 /**
  * Modern Netflix / Apple TV style "Top 10 Today" Row.
- * Supports PosterTinted and GlassTab treatments with zero layout shift.
+ * Supports PosterTinted and CinemaOutline treatments with zero layout shift.
  */
 @Composable
 fun TopTenRow(
@@ -196,6 +211,12 @@ fun TopTenRow(
         saver = androidx.compose.foundation.lazy.LazyListState.Saver
     ) {
         androidx.compose.foundation.lazy.LazyListState()
+    }
+    val firstRankItemId = topItems.firstOrNull()?.id
+    LaunchedEffect(firstRankItemId) {
+        if (firstRankItemId != null && !topTenRowState.isScrollInProgress && topTenRowState.firstVisibleItemIndex > 0) {
+            topTenRowState.scrollToItem(0)
+        }
     }
 
     Column(
@@ -232,8 +253,8 @@ fun TopTenRow(
                             onLongClick = onItemLongClick?.let { { it(item) } }
                         )
                     }
-                    Top10Style.GlassTab -> {
-                        TopTenRankCardGlassTab(
+                    Top10Style.CinemaOutline -> {
+                        TopTenRankCardCinemaOutline(
                             rank = index + 1,
                             item = item,
                             onClick = { onItemClick(item) },
@@ -365,6 +386,7 @@ private fun TopTenRankCardPosterTinted(
                 .clip(ShapeS)
                 .background(SurfaceLow)
                 .border(Dimens.HairlineWidth, com.netvio.ui.theme.NetvioColors.HairlineDividerSubtle, ShapeS)
+                .topTenPosterOpticalLip()
         ) {
             AppAsyncImage(
                 model = item.posterUrl ?: item.backdropUrl,
@@ -386,7 +408,7 @@ private fun TopTenRankCardPosterTinted(
 }
 
 @Composable
-private fun TopTenRankCardGlassTab(
+private fun TopTenRankCardCinemaOutline(
     rank: Int,
     item: MediaItem,
     onClick: () -> Unit,
@@ -395,11 +417,12 @@ private fun TopTenRankCardGlassTab(
     val scaleMode = LocalCardScaleMode.current
     val posterWidth = CardDimensions.verticalWidth(scaleMode)
     val posterHeight = posterWidth / Dimens.posterAspectRatio
+    val isAmoled = com.netvio.ui.theme.LocalAmoledMode.current
+    val density = LocalDensity.current
 
     val isTwoDigit = rank >= 10
-    val tabPeekWidth = if (isTwoDigit) 82.dp else 58.dp
+    val tabPeekWidth = if (isTwoDigit) 90.dp else 58.dp
     val totalItemWidth = posterWidth + tabPeekWidth
-    val glassTabWidth = if (isTwoDigit) 108.dp else 84.dp
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -407,26 +430,23 @@ private fun TopTenRankCardGlassTab(
     val cardScale by animateFloatAsState(
         targetValue = if (isPressed && !reduceMotion) NetvioMotionTokens.PressScaleLarge else 1f,
         animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
-        label = "topTenGlassCardScale"
+        label = "topTenOutlineCardScale"
     )
 
-    val glassGlowBrush = remember {
-        Brush.radialGradient(
-            colors = listOf(
-                Accent.copy(alpha = 0.55f),
-                Accent.copy(alpha = 0.22f),
-                Color.Transparent
-            )
+    val strokeWidthPx = remember(density, scaleMode) {
+        with(density) { (2.1.dp * scaleMode.verticalFactor).toPx().coerceIn(2.5f, 7.5f) }
+    }
+    val strokeBrush = remember(isAmoled) {
+        Brush.verticalGradient(
+            0.0f to Color.White.copy(alpha = if (isAmoled) 0.88f else 0.92f),
+            0.52f to Color(0xFFC8D2E3).copy(alpha = if (isAmoled) 0.42f else 0.48f),
+            1.0f to Color(0xFF7B859A).copy(alpha = 0.14f)
         )
     }
-
-    val glassBorderBrush = remember {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = 0.25f),
-                Color.White.copy(alpha = 0.08f)
-            )
-        )
+    val interiorFillColor = if (isAmoled) {
+        Color.Black.copy(alpha = 0.78f)
+    } else {
+        Background.copy(alpha = 0.84f)
     }
 
     Box(
@@ -445,71 +465,65 @@ private fun TopTenRankCardGlassTab(
             )
             .tvFocusable(shape = ShapeS)
     ) {
-        // LAYER 1: GLOW (Subtle radial gradient behind tab using Accent, radius ~90dp, alpha ~55% fading to 0%)
-        val glowXOffset = if (isTwoDigit) 0.dp else (-10).dp
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .size(180.dp)
-                .offset(x = glowXOffset)
-                .zIndex(0f)
-                .drawBehind {
-                    drawCircle(
-                        brush = glassGlowBrush,
-                        radius = size.minDimension / 2f,
-                        center = center,
-                        blendMode = BlendMode.Screen
-                    )
-                }
-        )
+        // LAYER 1: ARCHITECTURAL ETCHED-OUTLINE NUMERAL (Zero clunky slab, crisp OLED depth)
+        val rankFontSize = if (isTwoDigit) 132.sp else 150.sp
+        val rankLetterSpacing = if (isTwoDigit) (-0.06).em else (-0.04).em
+        val rankXOffset = if (isTwoDigit) (-8).dp else (-4).dp
 
-        val isAmoled = com.netvio.ui.theme.LocalAmoledMode.current
-        // LAYER 2: GLASS TAB + RANK NUMBER
         Box(
             modifier = Modifier
-                .align(Alignment.CenterStart)
-                .width(glassTabWidth)
-                .fillMaxHeight()
+                .align(Alignment.BottomStart)
+                .offset(x = rankXOffset)
+                .clearAndSetSemantics { }
                 .zIndex(1f)
-                .clip(com.netvio.ui.theme.ShapeCard)
-                .background(
-                    if (isAmoled) com.netvio.ui.theme.NetvioColors.SurfaceSubtle
-                    else com.netvio.ui.theme.NetvioColors.SurfaceElevated
-                )
-                .border(
-                    width = Dimens.HairlineWidth,
-                    brush = glassBorderBrush,
-                    shape = com.netvio.ui.theme.ShapeCard
-                ),
-            contentAlignment = Alignment.Center
         ) {
-            val glassFontSize = 72.sp
-            val glassLetterSpacing = if (isTwoDigit) (-0.04).em else 0.em
-            val glassXOffset = if (isTwoDigit) (-14).dp else (-12).dp
-
+            // Outer metallic-silver vertical gradient stroke
             Text(
                 text = rank.toString(),
                 style = AppTypography.numeralDisplay.copy(
-                    fontSize = glassFontSize,
-                    lineHeight = glassFontSize,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = glassLetterSpacing,
+                    fontSize = rankFontSize,
+                    lineHeight = rankFontSize,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = rankLetterSpacing,
                     platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    color = Color.White.copy(alpha = 0.92f)
-                ),
-                modifier = Modifier
-                    .offset(x = glassXOffset)
-                    .clearAndSetSemantics { }
+                    drawStyle = Stroke(width = strokeWidthPx * 2f, join = StrokeJoin.Round),
+                    brush = strokeBrush
+                )
+            )
+            // Deep obsidian cutout core so the etched rim reads razor-sharp against any background
+            Text(
+                text = rank.toString(),
+                style = AppTypography.numeralDisplay.copy(
+                    fontSize = rankFontSize,
+                    lineHeight = rankFontSize,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = rankLetterSpacing,
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    color = interiorFillColor
+                )
             )
         }
 
-        // LAYER 3: POSTER CARD (Overlaps the right 26dp of the 84dp tab)
+        // LAYER 2: POSTER CARD with subtle left-edge cast shadow separating it physically above the numeral
         Box(
             modifier = Modifier
                 .width(posterWidth)
                 .fillMaxHeight()
                 .align(Alignment.CenterEnd)
                 .zIndex(2f)
+                .drawBehind {
+                    val shadowW = 18.dp.toPx()
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0.0f to Color.Transparent,
+                            1.0f to Color.Black.copy(alpha = 0.62f),
+                            startX = -shadowW,
+                            endX = 0f
+                        ),
+                        topLeft = Offset(-shadowW, 6.dp.toPx()),
+                        size = Size(shadowW, (size.height - 12.dp.toPx()).coerceAtLeast(1f))
+                    )
+                }
                 .graphicsLayer {
                     scaleX = cardScale
                     scaleY = cardScale
@@ -517,6 +531,7 @@ private fun TopTenRankCardGlassTab(
                 .clip(ShapeS)
                 .background(SurfaceLow)
                 .border(Dimens.HairlineWidth, com.netvio.ui.theme.NetvioColors.HairlineDividerSubtle, ShapeS)
+                .topTenPosterOpticalLip()
         ) {
             AppAsyncImage(
                 model = item.posterUrl ?: item.backdropUrl,
@@ -537,141 +552,22 @@ private fun TopTenRankCardGlassTab(
     }
 }
 
-/**
- * Legacy Top 10 Rank Card preserved unused as requested.
- */
-@Composable
-@Suppress("unused")
-private fun LegacyTopTenRankCard(
-    rank: Int,
-    item: MediaItem,
-    onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null
-) {
-    val scaleMode = LocalCardScaleMode.current
-    val posterWidth = CardDimensions.verticalWidth(scaleMode)
-    val posterHeight = posterWidth / Dimens.posterAspectRatio
-
-    // Numeral height enlarged by 50% (from 40% to 60% of poster height) across all card settings
-    val numeralHeight = posterHeight * 0.60f
-    val numeralFontSize = (posterHeight.value * 0.60f).sp
-
-    // Proportional visible width peeking out from behind the cards (~75% visible, ~25% tucked behind)
-    val numeralVisibleWidth = when {
-        rank >= 10 -> numeralHeight * 0.82f
-        rank == 1 -> numeralHeight * 0.35f
-        else -> numeralHeight * 0.48f
-    }
-    val totalCardWidth = posterWidth + numeralVisibleWidth
-
-    val strokeWidthPx = (1.8f * scaleMode.verticalFactor).coerceIn(1.5f, 3.0f)
-    val shadowStrokeWidthPx = strokeWidthPx * 2.2f
-
-    // 5-degree forward italic slant: tan(5°) ≈ 0.08748866f
-    val italicSkewFactor = -0.08749f
-
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val reduceMotion = LocalReduceMotion.current
-    val cardScale by animateFloatAsState(
-        targetValue = if (isPressed && !reduceMotion) NetvioMotionTokens.PressScaleLarge else 1f,
-        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
-        label = "legacyTopTenCardScale"
+private fun Modifier.topTenPosterOpticalLip(): Modifier = drawWithCache {
+    val outline = ShapeS.createOutline(size, layoutDirection, this)
+    val path = Path().apply { addOutline(outline) }
+    val strokePx = 0.85.dp.toPx()
+    val topCatchlight = Brush.verticalGradient(
+        0.0f to Color.White.copy(alpha = 0.13f),
+        0.26f to Color.White.copy(alpha = 0.02f),
+        1.0f to Color.Transparent
     )
-
-    Box(
-        modifier = Modifier
-            .width(totalCardWidth)
-            .height(posterHeight)
-            .semantics(mergeDescendants = true) {
-                this.role = Role.Button
-                this.contentDescription = "Rank $rank, ${item.title}"
-            }
-            .pressable(
-                scaleDown = 1f,
-                interactionSource = interactionSource,
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
-            .tvFocusable(shape = ShapeS)
-    ) {
-        // LAYER 1: NUMERAL (Rendered behind the poster, anchored to bottom-left with 5° italic slant)
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .zIndex(0f)
-                .drawWithContent {
-                    drawIntoCanvas { canvas ->
-                        val nativeCanvas = canvas.nativeCanvas
-                        nativeCanvas.save()
-                        nativeCanvas.translate(0f, size.height)
-                        nativeCanvas.skew(italicSkewFactor, 0f)
-                        nativeCanvas.translate(0f, -size.height)
-                        drawContent()
-                        nativeCanvas.restore()
-                    }
-                }
-        ) {
-            // Shadow / dark outer stroke for high contrast against any backdrop
-            Text(
-                text = rank.toString(),
-                style = AppTypography.numeralDisplay.copy(
-                    fontSize = numeralFontSize,
-                    lineHeight = numeralFontSize,
-                    fontWeight = FontWeight.Black,
-                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    drawStyle = Stroke(width = shadowStrokeWidthPx, join = StrokeJoin.Round),
-                    color = Background
-                )
-            )
-
-            // Crisp silver / metallic hairline outline
-            Text(
-                text = rank.toString(),
-                style = AppTypography.numeralDisplay.copy(
-                    fontSize = numeralFontSize,
-                    lineHeight = numeralFontSize,
-                    fontWeight = FontWeight.Black,
-                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    drawStyle = Stroke(width = strokeWidthPx, join = StrokeJoin.Round),
-                    color = TextPrimary.copy(alpha = 0.85f)
-                )
-            )
-
-            // Velvet dark charcoal interior fill
-            Text(
-                text = rank.toString(),
-                style = AppTypography.numeralDisplay.copy(
-                    fontSize = numeralFontSize,
-                    lineHeight = numeralFontSize,
-                    fontWeight = FontWeight.Black,
-                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    color = SurfaceLow
-                )
-            )
-        }
-
-        // LAYER 2: 2:3 POSTER CARD (Rendered on top of the numeral's right side)
-        Box(
-            modifier = Modifier
-                .width(posterWidth)
-                .fillMaxHeight()
-                .align(Alignment.CenterEnd)
-                .zIndex(1f)
-                .graphicsLayer {
-                    scaleX = cardScale
-                    scaleY = cardScale
-                }
-                .clip(ShapeS)
-                .background(SurfaceLow)
-                .border(0.5.dp, Color.White.copy(alpha = 0.03f), ShapeS)
-        ) {
-            AppAsyncImage(
-                model = item.posterUrl ?: item.backdropUrl,
-                contentDescription = null, // decorative - merged in parent semantics
-                contentScale = ContentScale.Crop,
-                titleForFallback = item.title,
-                modifier = Modifier.fillMaxSize()
+    onDrawWithContent {
+        drawContent()
+        clipPath(path) {
+            drawPath(
+                path = path,
+                brush = topCatchlight,
+                style = Stroke(width = strokePx * 2f)
             )
         }
     }

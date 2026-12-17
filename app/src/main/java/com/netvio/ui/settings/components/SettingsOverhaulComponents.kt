@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -63,6 +64,9 @@ import com.netvio.ui.components.IsolateSeparateWindowOverlayLocals
 import com.netvio.ui.components.RegisterInWindowGlassOverlay
 import com.netvio.ui.components.rememberWindowSafeGlassOverlayHost
 import com.netvio.ui.components.tvFocusable
+import com.netvio.ui.theme.GlassSurfaceRole
+import com.netvio.ui.theme.adaptiveGlassPressable
+import com.netvio.ui.theme.glassElevationShadow
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.data.preferences.GlassStyle
 import com.netvio.ui.theme.AppGlassTypography
@@ -86,7 +90,6 @@ import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.ShapeL
 import com.netvio.ui.theme.ShapeM
 import com.netvio.ui.theme.euthopiarGlassCard
-import com.netvio.ui.theme.netvioGlassCard
 import com.netvio.ui.theme.isLowEndHardware
 import com.netvio.ui.theme.liquidBackdropSource
 import com.netvio.ui.theme.liquidButtonIconMotion
@@ -157,11 +160,6 @@ object SettingsTokens {
 }
 
 /**
- * Checks if the device is low RAM to disable heavy GPU RenderEffects.
- */
-fun isDeviceLowEnd(context: Context): Boolean = context.isLowEndHardware()
-
-/**
  * Universal frosted glass modifier with Haze blur, AMOLED true black, and low-end fallback.
  * Reserves Haze blur exclusively for elevated overlays/bars/popovers and avoids double-painting
  * opaque backgrounds on top of [hazeEffect].
@@ -179,7 +177,7 @@ fun Modifier.settingsGlass(
     val uiBlurEnabled = LocalUiBlurEnabled.current
     val isLowEnd = LocalContext.current.isLowEndHardware()
 
-    val canBlur = uiBlurEnabled && !isLowEnd && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val canBlur = uiBlurEnabled && !isLowEnd && !isAmoled && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val fallback = customFill ?: if (isLowEnd) NetvioGlassTokens.fallbackFill(isAmoled) else {
         if (isAmoled) SettingsTokens.GlassFillAmoled else SettingsTokens.GlassFillLcd
     }
@@ -216,7 +214,7 @@ fun Modifier.settingsGlass(
         )
         .then(
             when {
-                isLiquidGlass && borderWidth > 0.dp -> Modifier.liquidGlassButtonEdgeOverlay(
+                isLiquidGlass && canBlur && borderWidth > 0.dp -> Modifier.liquidGlassButtonEdgeOverlay(
                     shape = shape,
                     isAmoled = isAmoled
                 )
@@ -305,30 +303,30 @@ fun SettingsScaffold(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .hazeSource(state = settingsAmbientHazeState)
+                    .then(if (!isAmoled) Modifier.hazeSource(state = settingsAmbientHazeState) else Modifier)
                     .background(animatedBgColor)
                     .then(
                         if (!isAmoled) {
-                            Modifier.drawBehind {
+                            Modifier.drawWithCache {
                                 val maxDim = maxOf(size.width, size.height)
-                                drawRect(
-                                    brush = Brush.radialGradient(
-                                        0.00f to SettingsTokens.HazeIndigoBlob.copy(alpha = 0.14f),
-                                        0.45f to SettingsTokens.HazeIndigoBlob.copy(alpha = 0.07f),
-                                        0.80f to Color.Transparent,
-                                        center = Offset(size.width * 0.88f, size.height * 0.12f),
-                                        radius = maxDim * 0.80f
-                                    )
+                                val topBrush = Brush.radialGradient(
+                                    0.00f to SettingsTokens.HazeIndigoBlob.copy(alpha = 0.14f),
+                                    0.45f to SettingsTokens.HazeIndigoBlob.copy(alpha = 0.07f),
+                                    0.80f to Color.Transparent,
+                                    center = Offset(size.width * 0.88f, size.height * 0.12f),
+                                    radius = maxDim * 0.80f
                                 )
-                                drawRect(
-                                    brush = Brush.radialGradient(
-                                        0.00f to SettingsTokens.HazeTealBlob.copy(alpha = 0.12f),
-                                        0.45f to SettingsTokens.HazeVioletBlob.copy(alpha = 0.06f),
-                                        0.80f to Color.Transparent,
-                                        center = Offset(size.width * 0.12f, size.height * 0.52f),
-                                        radius = maxDim * 0.72f
-                                    )
+                                val midBrush = Brush.radialGradient(
+                                    0.00f to SettingsTokens.HazeTealBlob.copy(alpha = 0.12f),
+                                    0.45f to SettingsTokens.HazeVioletBlob.copy(alpha = 0.06f),
+                                    0.80f to Color.Transparent,
+                                    center = Offset(size.width * 0.12f, size.height * 0.52f),
+                                    radius = maxDim * 0.72f
                                 )
+                                onDrawBehind {
+                                    drawRect(brush = topBrush)
+                                    drawRect(brush = midBrush)
+                                }
                             }
                         } else Modifier
                     )
@@ -939,7 +937,9 @@ fun <T> FrostedGlassDropdown(
     Box(
         modifier = modifier
             .defaultMinSize(minHeight = Dimens.minTouchTarget)
-            .settingsPressable(
+            .adaptiveGlassPressable(
+                liquidSwellScale = 1.04f,
+                frostedScaleDown = NetvioMotionTokens.PressScaleLarge,
                 onClickLabel = "Change selection",
                 onClick = {
                     try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
@@ -1046,12 +1046,21 @@ fun <T> FrostedGlassDropdown(
                         indication = null,
                         onClick = {}
                     )
-                    .netvioGlassCard(
+                    .glassElevationShadow(
+                        cornerRadius = NetvioRadii.l,
+                        elevationAlpha = if (LocalGlassStyle.current == GlassStyle.LIQUID) 0.34f else 0.22f,
+                        ambientBlur = 18.dp,
+                        ambientDrop = 8.dp
+                    )
+                    .euthopiarGlassCard(
                         shape = ShapeL,
                         hazeState = hostHazeState ?: hazeState,
                         isAmoled = isAmoled,
                         blurRadius = NetvioGlassTokens.AppleFrostBlurRadius,
-                        useSpecularBrush = true
+                        useSpecularBrush = true,
+                        cornerRadius = NetvioRadii.l,
+                        useLiveRefraction = hostHazeState != null,
+                        surfaceRole = GlassSurfaceRole.COMPACT_PILL
                     )
             ) {
                 Column(

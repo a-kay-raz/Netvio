@@ -19,9 +19,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import com.netvio.core.network.DohDns
 import com.netvio.core.network.AppUserAgent
 import com.netvio.core.network.WebViewCookieJar
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -175,6 +173,13 @@ data class AudioTrackOption(
     val isAuto: Boolean = false
 )
 
+@androidx.compose.runtime.Immutable
+data class PlaybackProgressState(
+    val currentPositionMs: Long = 0L,
+    val bufferedPositionMs: Long = 0L,
+    val durationMs: Long = 0L
+)
+
 data class PlayerUiState(
     val isLoading: Boolean = true,
     val isBuffering: Boolean = false,
@@ -206,6 +211,9 @@ data class PlayerUiState(
     val playbackSpeed: Float = 1.0f,
     val isFastForwarding2x: Boolean = false,
     val aspectRatioMode: AspectRatioMode = AspectRatioMode.FIT,
+    val videoDecoderMode: VideoDecoderMode = VideoDecoderMode.AUTO,
+    val activeVideoDecoderName: String? = null,
+    val playerInstanceVersion: Int = 0,
     val controlsVisible: Boolean = true,
     val hasPrevEpisode: Boolean = false,
     val hasNextEpisode: Boolean = false,
@@ -218,6 +226,8 @@ data class PlayerUiState(
     val subtitleBackgroundEnabled: Boolean = false,
     val subtitleColor: String = "WHITE",
     val subtitleOutline: Boolean = true,
+    val captionStyle: com.netvio.ui.player.subtitles.CaptionStyleConfig =
+        com.netvio.ui.player.subtitles.CaptionStyleConfig(),
     val seekIntervalSeconds: Int = 10,
     val availableEpisodes: List<EpisodeItem> = emptyList(),
     val availableSeasons: List<Int> = emptyList(),
@@ -299,6 +309,10 @@ class PlayerViewModel(
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     private var exoPlayer: ExoPlayer? = null
+    private var activePlaybackSource: StreamSource? = null
+    private var activePlaybackSubtitles: List<SubtitleTrack> = emptyList()
+    private var activePlaybackIsOffline: Boolean = false
+    private var attemptedSoftwareFallbackForCurrentSource: Boolean = false
     private var userDefaultQuality: String = "Auto"
     private var streamJob: Job? = null
     private var tickerJob: Job? = null
@@ -320,6 +334,23 @@ class PlayerViewModel(
     val currentSubtitleCue: StateFlow<SubtitleCue?> = _currentSubtitleCue.asStateFlow()
     private val _currentSubtitleText = MutableStateFlow<String?>(null)
     val currentSubtitleText: StateFlow<String?> = _currentSubtitleText.asStateFlow()
+    private val _playbackProgress = MutableStateFlow(PlaybackProgressState())
+    val playbackProgress: StateFlow<PlaybackProgressState> = _playbackProgress.asStateFlow()
+
+    private fun updatePlaybackProgressState(
+        positionMs: Long = _playbackProgress.value.currentPositionMs,
+        bufferedMs: Long = _playbackProgress.value.bufferedPositionMs,
+        durationMs: Long = _playbackProgress.value.durationMs
+    ) {
+        val prev = _playbackProgress.value
+        if (prev.currentPositionMs != positionMs || prev.bufferedPositionMs != bufferedMs || prev.durationMs != durationMs) {
+            _playbackProgress.value = PlaybackProgressState(
+                currentPositionMs = positionMs,
+                bufferedPositionMs = bufferedMs,
+                durationMs = durationMs
+            )
+        }
+    }
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
@@ -333,7 +364,11 @@ class PlayerViewModel(
     private var currentImdbId: String? = null
     private var currentProvider: String? = null
     private var currentType: MediaType = MediaType.MOVIE
+    @Volatile
     private var loadedEpisodes: List<EpisodeItem> = emptyList()
+    @Volatile
+    private var currentLoadedDetail: com.netvio.core.model.MediaDetail? = null
+    private val loadingSelectorSeasons = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private var streamResult: StreamResult? = null
 
     private val streamingHttpClient = OkHttpClient.Builder()
@@ -496,28 +531,28 @@ class PlayerViewModel(
 
     private fun observeUserPreferences() {
         viewModelScope.launch {
-            preferencesRepository.subtitleSizeSp.collect { size ->
-                _uiState.update { it.copy(subtitleSizeSp = size) }
-            }
-        }
-        viewModelScope.launch {
-            preferencesRepository.subtitleBackgroundEnabled.collect { bgEnabled ->
-                _uiState.update { it.copy(subtitleBackgroundEnabled = bgEnabled) }
-            }
-        }
-        viewModelScope.launch {
-            preferencesRepository.subtitleColor.collect { color ->
-                _uiState.update { it.copy(subtitleColor = color) }
-            }
-        }
-        viewModelScope.launch {
-            preferencesRepository.subtitleOutline.collect { outline ->
-                _uiState.update { it.copy(subtitleOutline = outline) }
+            preferencesRepository.captionStyleConfig.collect { config ->
+                _uiState.update {
+                    it.copy(
+                        captionStyle = config,
+                        subtitleSizeSp = config.safeFontSizeSp,
+                        subtitleBackgroundEnabled = config.backgroundEnabled,
+                        subtitleColor = config.color,
+                        subtitleOutline = config.outlineEnabled
+                    )
+                }
             }
         }
         viewModelScope.launch {
             preferencesRepository.seekIntervalSeconds.collect { interval ->
                 _uiState.update { it.copy(seekIntervalSeconds = interval) }
+            }
+        }
+        viewModelScope.launch {
+            preferencesRepository.playerAspectRatio.collect { savedMode ->
+                val resolved = AspectRatioMode.entries.firstOrNull { it.name == savedMode }
+                    ?: AspectRatioMode.FIT
+                _uiState.update { it.copy(aspectRatioMode = resolved) }
             }
         }
         viewModelScope.launch {
@@ -598,8 +633,15 @@ class PlayerViewModel(
         }
     }
 
-    private fun initExoPlayer() {
+    private fun initExoPlayer(decoderModeOverride: VideoDecoderMode? = null) {
         val context = getApplication<Application>()
+
+        tickerJob?.cancel()
+        exoPlayer?.let { previous ->
+            runCatching { previous.stop() }
+            runCatching { previous.release() }
+        }
+        exoPlayer = null
 
         val bufferMb = kotlinx.coroutines.runBlocking {
             try {
@@ -608,13 +650,16 @@ class PlayerViewModel(
                 50
             }
         }
-        val hwAccel = kotlinx.coroutines.runBlocking {
+        val activeDecoderMode = decoderModeOverride ?: kotlinx.coroutines.runBlocking {
             try {
-                preferencesRepository.hardwareAccelerationEnabled.first()
+                val rawMode = preferencesRepository.playerDecoderMode.first()
+                val hwFallback = preferencesRepository.hardwareAccelerationEnabled.first()
+                VideoDecoderMode.fromPreference(rawMode, hwFallback)
             } catch (_: Throwable) {
-                true
+                VideoDecoderMode.AUTO
             }
         }
+        val hwAccel = activeDecoderMode != VideoDecoderMode.SOFTWARE
         val audioPassthrough = kotlinx.coroutines.runBlocking {
             try {
                 preferencesRepository.audioPassthroughEnabled.first()
@@ -710,9 +755,9 @@ class PlayerViewModel(
                         ChannelMixingMatrix(
                             3, 2,
                             floatArrayOf(
-                                1.0f, 0.0f,
-                                0.0f, 1.0f,
-                                0.7071f, 0.7071f
+                                0.7071f, 0.0f,
+                                0.0f, 0.7071f,
+                                0.5f, 0.5f
                             )
                         )
                     )
@@ -720,10 +765,10 @@ class PlayerViewModel(
                         ChannelMixingMatrix(
                             4, 2,
                             floatArrayOf(
-                                1.0f, 0.0f,
-                                0.0f, 1.0f,
                                 0.7071f, 0.0f,
-                                0.0f, 0.7071f
+                                0.0f, 0.7071f,
+                                0.5f, 0.0f,
+                                0.0f, 0.5f
                             )
                         )
                     )
@@ -731,11 +776,11 @@ class PlayerViewModel(
                         ChannelMixingMatrix(
                             5, 2,
                             floatArrayOf(
-                                1.0f, 0.0f,
-                                0.0f, 1.0f,
-                                0.7071f, 0.7071f,
-                                0.7071f, 0.0f,
-                                0.0f, 0.7071f
+                                0.5858f, 0.0f,
+                                0.0f, 0.5858f,
+                                0.4142f, 0.4142f,
+                                0.4142f, 0.0f,
+                                0.0f, 0.4142f
                             )
                         )
                     )
@@ -743,12 +788,12 @@ class PlayerViewModel(
                         ChannelMixingMatrix(
                             6, 2,
                             floatArrayOf(
-                                1.0f, 0.0f,
-                                0.0f, 1.0f,
-                                0.7071f, 0.7071f,
+                                0.5858f, 0.0f,
+                                0.0f, 0.5858f,
+                                0.4142f, 0.4142f,
                                 0.0f, 0.0f,
-                                0.7071f, 0.0f,
-                                0.0f, 0.7071f
+                                0.4142f, 0.0f,
+                                0.0f, 0.4142f
                             )
                         )
                     )
@@ -756,13 +801,13 @@ class PlayerViewModel(
                         ChannelMixingMatrix(
                             7, 2,
                             floatArrayOf(
-                                1.0f, 0.0f,
-                                0.0f, 1.0f,
-                                0.7071f, 0.7071f,
+                                0.55f, 0.0f,
+                                0.0f, 0.55f,
+                                0.3889f, 0.3889f,
                                 0.0f, 0.0f,
-                                0.5f, 0.5f,
-                                0.7071f, 0.0f,
-                                0.0f, 0.7071f
+                                0.275f, 0.275f,
+                                0.3889f, 0.0f,
+                                0.0f, 0.3889f
                             )
                         )
                     )
@@ -770,14 +815,14 @@ class PlayerViewModel(
                         ChannelMixingMatrix(
                             8, 2,
                             floatArrayOf(
-                                1.0f, 0.0f,
-                                0.0f, 1.0f,
-                                0.7071f, 0.7071f,
+                                0.55f, 0.0f,
+                                0.0f, 0.55f,
+                                0.3889f, 0.3889f,
                                 0.0f, 0.0f,
-                                0.5f, 0.0f,
-                                0.0f, 0.5f,
-                                0.7071f, 0.0f,
-                                0.0f, 0.7071f
+                                0.275f, 0.0f,
+                                0.0f, 0.275f,
+                                0.3889f, 0.0f,
+                                0.0f, 0.3889f
                             )
                         )
                     )
@@ -797,6 +842,7 @@ class PlayerViewModel(
                     .build()
             }
         }.apply {
+            setMediaCodecSelector(VideoDecoderMediaCodecSelector(activeDecoderMode))
             if (hwAccel) {
                 setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             } else {
@@ -888,8 +934,9 @@ class PlayerViewModel(
                 val windowIndex = player.currentMediaItemIndex.coerceIn(0, (timeline.windowCount - 1).coerceAtLeast(0))
                 timeline.getWindow(windowIndex, window)
                 val duration = window.durationMs.takeIf { it > 0 } ?: player.duration.takeIf { it > 0 }
-                val isExplicitVod = currentType == MediaType.MOVIE || currentType == MediaType.TV_SERIES || currentType == MediaType.ANIME || currentEpisodeData != null
-                val isSourceExplicitLive = currentType == MediaType.LIVE_TV || _uiState.value.selectedServer?.streamSource?.isLive == true
+                val isOfflineLocal = activePlaybackIsOffline || _uiState.value.isOfflinePlayback
+                val isExplicitVod = isOfflineLocal || currentType == MediaType.MOVIE || currentType == MediaType.TV_SERIES || currentType == MediaType.ANIME || currentEpisodeData != null
+                val isSourceExplicitLive = !isOfflineLocal && (currentType == MediaType.LIVE_TV || _uiState.value.selectedServer?.streamSource?.isLive == true)
                 val isLive = if (isExplicitVod && !isSourceExplicitLive) {
                     false
                 } else {
@@ -965,8 +1012,10 @@ class PlayerViewModel(
                         probeAllPendingServers()
                         updateMediaFormatInfo()
                         resetAutoHideTimer()
-                        applyDialogueBoost()
-                        applyNightModeDrc()
+                        if (_uiState.value.dialogueBoostLevel != DialogueBoostLevel.OFF || _uiState.value.isNightModeDrcEnabled) {
+                            applyDialogueBoost()
+                            applyNightModeDrc()
+                        }
                     }
                     Player.STATE_ENDED -> {
                         _uiState.update { it.copy(isBuffering = false, isPlaying = false) }
@@ -1001,8 +1050,10 @@ class PlayerViewModel(
                 _uiState.update { it.copy(isPlaying = isPlaying) }
                 if (isPlaying) {
                     resetAutoHideTimer()
-                    applyDialogueBoost()
-                    applyNightModeDrc()
+                    if (_uiState.value.dialogueBoostLevel != DialogueBoostLevel.OFF || _uiState.value.isNightModeDrcEnabled) {
+                        applyDialogueBoost()
+                        applyNightModeDrc()
+                    }
                     playbackSyncCoordinator.onPlaybackResumed()
                     val pos = exoPlayer?.currentPosition ?: _uiState.value.currentPositionMs
                     val dur = exoPlayer?.duration?.takeIf { it > 0L } ?: _uiState.value.durationMs
@@ -1245,6 +1296,27 @@ class PlayerViewModel(
                         return
                     }
 
+                    // Automatic live recovery from hardware video codec failure to Software (SW) decoding
+                    val currentDecoder = _uiState.value.videoDecoderMode
+                    if (currentDecoder != VideoDecoderMode.SOFTWARE &&
+                        !attemptedSoftwareFallbackForCurrentSource &&
+                        activePlaybackSource != null
+                    ) {
+                        attemptedSoftwareFallbackForCurrentSource = true
+                        val resumePos = (pendingDeferredSeekMs ?: exoPlayer?.currentPosition?.takeIf { it > 0L } ?: _uiState.value.currentPositionMs).coerceAtLeast(0L)
+                        android.util.Log.w(
+                            "PlayerViewModel",
+                            "Hardware video decoder failed (${error.errorCodeName}). Switching live to Software (SW) at ${resumePos}ms"
+                        )
+                        showToast("Hardware decoder failed — switching to Software (SW)…")
+                        switchDecoderRuntime(
+                            mode = VideoDecoderMode.SOFTWARE,
+                            persistPreference = false,
+                            resumePositionMs = resumePos
+                        )
+                        return
+                    }
+
                     if (_uiState.value.smartFailoverEnabled) {
                         val currentServer = _uiState.value.selectedServer
                         if (currentServer != null) {
@@ -1390,6 +1462,7 @@ class PlayerViewModel(
                     "PlayerAnalytics",
                     "onVideoDecoderInitialized: decoder=$decoderName, durationMs=$initializationDurationMs"
                 )
+                _uiState.update { it.copy(activeVideoDecoderName = decoderName) }
             }
 
             override fun onAudioDecoderInitialized(
@@ -1431,7 +1504,76 @@ class PlayerViewModel(
         })
 
         exoPlayer = player
+        _uiState.update {
+            it.copy(
+                videoDecoderMode = activeDecoderMode,
+                activeVideoDecoderName = null,
+                playerInstanceVersion = it.playerInstanceVersion + 1
+            )
+        }
         startPositionTicker()
+    }
+
+    fun setVideoDecoderMode(mode: VideoDecoderMode) {
+        val currentMode = _uiState.value.videoDecoderMode
+        val alreadyUsingRequested = currentMode == mode && _uiState.value.userError == null
+        if (alreadyUsingRequested) {
+            resetAutoHideTimer()
+            return
+        }
+        attemptedSoftwareFallbackForCurrentSource = mode == VideoDecoderMode.SOFTWARE
+        val toastText = when (mode) {
+            VideoDecoderMode.SOFTWARE -> "Switched to Software (SW) video decoder"
+            VideoDecoderMode.HARDWARE -> "Switched to Hardware (HW) video decoder"
+            VideoDecoderMode.AUTO -> "Video decoder set to Auto (HW + SW fallback)"
+        }
+        showToast(toastText)
+        switchDecoderRuntime(mode = mode, persistPreference = true)
+        resetAutoHideTimer()
+    }
+
+    private fun switchDecoderRuntime(
+        mode: VideoDecoderMode,
+        persistPreference: Boolean,
+        resumePositionMs: Long? = null
+    ) {
+        if (persistPreference) {
+            viewModelScope.launch {
+                preferencesRepository.setPlayerDecoderMode(mode.prefValue)
+            }
+        }
+        val savedSource = activePlaybackSource ?: _uiState.value.selectedServer?.streamSource
+        val savedSubtitles = activePlaybackSubtitles
+        val savedOffline = activePlaybackIsOffline || _uiState.value.isOfflinePlayback
+        val savedPos = (resumePositionMs
+            ?: pendingDeferredSeekMs
+            ?: exoPlayer?.currentPosition?.takeIf { it > 0L }
+            ?: _uiState.value.currentPositionMs).coerceAtLeast(0L)
+        val savedSpeed = _uiState.value.playbackSpeed.coerceIn(0.25f, 3.0f)
+
+        _uiState.update {
+            it.copy(
+                videoDecoderMode = mode,
+                activeVideoDecoderName = null,
+                isLoading = savedSource != null,
+                isBuffering = savedSource != null,
+                userError = null,
+                errorMessage = null
+            )
+        }
+
+        initExoPlayer(decoderModeOverride = mode)
+        if (savedSpeed != 1.0f) {
+            exoPlayer?.playbackParameters = PlaybackParameters(savedSpeed)
+        }
+        if (savedSource != null) {
+            playStreamSourceInternal(
+                source = savedSource,
+                subtitles = savedSubtitles,
+                seekToPosition = savedPos.takeIf { it > 0L },
+                isOffline = savedOffline
+            )
+        }
     }
 
     private fun isInstantFailure(error: PlaybackException): Boolean {
@@ -1460,6 +1602,22 @@ class PlayerViewModel(
         val instant = isInstantFailure(error)
         if (instant) {
             android.util.Log.d("PlayerViewModel", "Instant failover triggered (0ms) for error: ${error.errorCodeName} - ${error.message}")
+        }
+        if (_uiState.value.isOfflinePlayback &&
+            _uiState.value.videoDecoderMode != VideoDecoderMode.SOFTWARE &&
+            !attemptedSoftwareFallbackForCurrentSource &&
+            activePlaybackSource != null
+        ) {
+            attemptedSoftwareFallbackForCurrentSource = true
+            val resumePos = (pendingDeferredSeekMs ?: exoPlayer?.currentPosition?.takeIf { it > 0L } ?: _uiState.value.currentPositionMs).coerceAtLeast(0L)
+            android.util.Log.w("PlayerViewModel", "Offline playback error (${error.errorCodeName}); retrying with Software (SW) decoder at ${resumePos}ms")
+            showToast("Retrying download with Software (SW) decoder…")
+            switchDecoderRuntime(
+                mode = VideoDecoderMode.SOFTWARE,
+                persistPreference = false,
+                resumePositionMs = resumePos
+            )
+            return
         }
         if (!_uiState.value.smartFailoverEnabled) {
             android.util.Log.w("PlayerViewModel", "Smart failover disabled; playback error on ${currentServer?.serverName}: ${error.localizedMessage}", error)
@@ -1536,6 +1694,8 @@ class PlayerViewModel(
         preselectedStreamKey: String? = null
     ) {
         val isTv = (type == MediaType.TV_SERIES || type == MediaType.ANIME) && type != MediaType.LIVE_TV
+        val isSameShowTransition = isTv && !currentMediaId.isNullOrBlank() && currentMediaId == mediaId
+        val nextSessionSpeed = if (isSameShowTransition) pre2xSpeed.coerceIn(0.25f, 3.0f) else 1.0f
         val targetEpisodeData = when {
             isTv && season != null && episode != null -> {
                 if (!episodeData.isNullOrBlank() && episodeData.contains(":")) episodeData else "$mediaId:$season:$episode"
@@ -1570,10 +1730,17 @@ class PlayerViewModel(
         currentAniSkipTimestamps = null
         currentImdbId = Regex("""tt\d+""").find("$mediaId $targetEpisodeData")?.value
 
-        // Check in-memory TMDB enriched cache (0ms lookup, 0 network bytes)
+        // Check in-memory TMDB enriched & catalog caches (0ms lookup, 0 network bytes)
         val cachedEnriched = com.netvio.core.util.TmdbBridge.getCachedEnrichedDetails(mediaId, isTv)
+        val cachedCatalogItem = com.netvio.core.util.TmdbBridge.getCachedCatalogItem(mediaId, isTv)
+        val cachedLogo = cachedEnriched?.logoUrl?.takeIf { it.isNotBlank() }
+            ?: cachedCatalogItem?.logoUrl?.takeIf { it.isNotBlank() }
+            ?: com.netvio.core.util.TmdbBridge.getCachedLogo(mediaId, isTv)
         currentPosterUrl = cachedEnriched?.posterUrl?.takeIf { it.isNotBlank() }
-        currentBackdropUrl = cachedEnriched?.backdropUrl?.takeIf { it.isNotBlank() } ?: currentPosterUrl
+            ?: cachedCatalogItem?.posterUrl?.takeIf { it.isNotBlank() }
+        currentBackdropUrl = cachedEnriched?.backdropUrl?.takeIf { it.isNotBlank() }
+            ?: cachedCatalogItem?.backdropUrl?.takeIf { it.isNotBlank() }
+            ?: currentPosterUrl
         if (cachedEnriched != null) {
             if (currentImdbId == null && !cachedEnriched.imdbId.isNullOrBlank()) {
                 currentImdbId = cachedEnriched.imdbId
@@ -1584,6 +1751,8 @@ class PlayerViewModel(
             if (currentYear == null && (cachedEnriched.premiereYear != null || cachedEnriched.year != null)) {
                 currentYear = cachedEnriched.premiereYear ?: cachedEnriched.year
             }
+        } else if (currentYear == null && cachedCatalogItem?.year != null) {
+            currentYear = cachedCatalogItem.year
         }
 
         if (isTv && episode != null) {
@@ -1615,28 +1784,29 @@ class PlayerViewModel(
         p2pStateJob?.cancel()
         streamJob?.cancel()
         subtitleJob?.cancel()
+        currentLoadedDetail = null
         lastReportedTracks = null
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
-        exoPlayer?.playbackParameters = PlaybackParameters(1.0f)
-        pre2xSpeed = 1.0f
+        exoPlayer?.playbackParameters = PlaybackParameters(nextSessionSpeed)
+        pre2xSpeed = nextSessionSpeed
         activeSubtitleCues = emptyList()
         _currentSubtitleCue.value = null
         _uiState.update {
             it.copy(
-                playbackSpeed = 1.0f,
+                playbackSpeed = nextSessionSpeed,
                 isLoading = true,
                 isBuffering = true,
                 userError = null,
                 errorMessage = null,
                 mediaType = type,
                 isLiveStream = (type == MediaType.LIVE_TV),
-                mediaTitle = title ?: cachedEnriched?.title ?: mediaId,
-                backdropUrl = currentBackdropUrl ?: cachedEnriched?.backdropUrl,
-                logoUrl = cachedEnriched?.logoUrl,
-                genres = cachedEnriched?.genres ?: emptyList(),
-                rating = cachedEnriched?.rating,
-                contentRating = cachedEnriched?.contentRating,
+                mediaTitle = title ?: cachedEnriched?.title ?: cachedCatalogItem?.title ?: mediaId,
+                backdropUrl = currentBackdropUrl ?: cachedEnriched?.backdropUrl ?: cachedCatalogItem?.backdropUrl,
+                logoUrl = cachedLogo,
+                genres = cachedEnriched?.genres?.takeIf { it.isNotEmpty() } ?: cachedCatalogItem?.genres ?: emptyList(),
+                rating = cachedEnriched?.rating ?: cachedCatalogItem?.rating,
+                contentRating = cachedEnriched?.contentRating ?: cachedCatalogItem?.contentRating,
                 episodeTitle = if (isTv) epTitle else null,
                 seasonNumber = if (isTv) season else null,
                 episodeNumber = if (isTv) episode else null,
@@ -1663,6 +1833,7 @@ class PlayerViewModel(
                 isOfflinePlayback = false
             )
         }
+        _playbackProgress.value = PlaybackProgressState()
 
         streamJob = viewModelScope.launch(Dispatchers.IO) {
             val historyId = PlaybackHistoryEntity.buildId(provider, mediaId, season, episode)
@@ -1683,11 +1854,40 @@ class PlayerViewModel(
                 null
             }
 
+            val effectiveEnriched = cachedEnriched
+                ?: com.netvio.core.util.TmdbBridge.loadCachedEnrichedDetails(mediaId, isTv)
+            if (cachedEnriched == null && effectiveEnriched != null) {
+                if (currentImdbId == null && !effectiveEnriched.imdbId.isNullOrBlank()) {
+                    currentImdbId = effectiveEnriched.imdbId
+                }
+                if (currentOriginalLanguage == null && !effectiveEnriched.originalLanguage.isNullOrBlank()) {
+                    currentOriginalLanguage = effectiveEnriched.originalLanguage
+                }
+                if (currentYear == null && (effectiveEnriched.premiereYear != null || effectiveEnriched.year != null)) {
+                    currentYear = effectiveEnriched.premiereYear ?: effectiveEnriched.year
+                }
+                currentPosterUrl = effectiveEnriched.posterUrl?.takeIf { it.isNotBlank() } ?: currentPosterUrl
+                currentBackdropUrl = effectiveEnriched.backdropUrl?.takeIf { it.isNotBlank() }
+                    ?: currentBackdropUrl
+                    ?: currentPosterUrl
+                _uiState.update {
+                    it.copy(
+                        mediaTitle = title ?: effectiveEnriched.title.ifBlank { it.mediaTitle },
+                        backdropUrl = currentBackdropUrl ?: it.backdropUrl,
+                        logoUrl = effectiveEnriched.logoUrl?.takeIf { l -> l.isNotBlank() } ?: it.logoUrl,
+                        genres = effectiveEnriched.genres.ifEmpty { it.genres },
+                        rating = effectiveEnriched.rating ?: it.rating,
+                        contentRating = effectiveEnriched.contentRating ?: it.contentRating
+                    )
+                }
+            }
+
             if (isTv) {
                 _uiState.update { it.copy(isEpisodesLoading = true) }
                 launch {
                     try {
-                        val detail = repository.getDetails(mediaId, type, provider)
+                        val detail = repository.getDetails(mediaId, type, provider, preferredSeason = season)
+                        currentLoadedDetail = detail
                         loadedEpisodes = detail.episodes
                         val seasons = detail.episodes.map { it.seasonNumber }.distinct().sorted()
                         val curSeason = season ?: 1
@@ -1705,10 +1905,10 @@ class PlayerViewModel(
                             it.copy(
                                 mediaTitle = detail.title.ifBlank { it.mediaTitle },
                                 episodeTitle = currentEpItem?.title ?: it.episodeTitle,
-                                logoUrl = detail.logoUrl ?: cachedEnriched?.logoUrl ?: it.logoUrl,
-                                genres = if (detail.genres.isNotEmpty()) detail.genres else (cachedEnriched?.genres ?: it.genres),
-                                rating = detail.rating ?: cachedEnriched?.rating ?: it.rating,
-                                contentRating = detail.contentRating ?: cachedEnriched?.contentRating ?: it.contentRating,
+                                logoUrl = detail.logoUrl ?: effectiveEnriched?.logoUrl ?: it.logoUrl,
+                                genres = if (detail.genres.isNotEmpty()) detail.genres else (effectiveEnriched?.genres ?: it.genres),
+                                rating = detail.rating ?: effectiveEnriched?.rating ?: it.rating,
+                                contentRating = detail.contentRating ?: effectiveEnriched?.contentRating ?: it.contentRating,
                                 hasNextEpisode = nextEp != null,
                                 upNextEpisode = nextEp,
                                 hasPrevEpisode = prevEp != null,
@@ -1733,30 +1933,49 @@ class PlayerViewModel(
                     }
                 }
             } else {
-                launch {
-                    try {
-                        val detail = repository.getDetails(mediaId, type, provider)
-                        currentPosterUrl = detail.posterUrl?.takeIf { it.isNotBlank() } ?: currentPosterUrl
-                        currentBackdropUrl = (detail.backdropUrl ?: detail.posterUrl)?.takeIf { it.isNotBlank() } ?: currentBackdropUrl
-                        _uiState.update {
-                            it.copy(
-                                mediaTitle = detail.title.ifBlank { it.mediaTitle },
-                                episodeTitle = null,
-                                logoUrl = detail.logoUrl ?: cachedEnriched?.logoUrl ?: it.logoUrl,
-                                genres = if (detail.genres.isNotEmpty()) detail.genres else (cachedEnriched?.genres ?: it.genres),
-                                rating = detail.rating ?: cachedEnriched?.rating ?: it.rating,
-                                contentRating = detail.contentRating ?: cachedEnriched?.contentRating ?: it.contentRating,
-                                seasonNumber = null,
-                                episodeNumber = null,
-                                hasNextEpisode = false,
-                                hasPrevEpisode = false,
-                                availableEpisodes = emptyList(),
-                                availableSeasons = emptyList(),
-                                isEpisodesLoading = false,
-                                backdropUrl = currentBackdropUrl
-                            )
-                        }
-                    } catch (_: Exception) {}
+                val hasCachedMovieMeta = effectiveEnriched != null ||
+                    (cachedCatalogItem != null && !cachedLogo.isNullOrBlank() &&
+                        !cachedCatalogItem.rating.isNullOrBlank() && cachedCatalogItem.genres.isNotEmpty())
+                if (hasCachedMovieMeta) {
+                    _uiState.update {
+                        it.copy(
+                            episodeTitle = null,
+                            seasonNumber = null,
+                            episodeNumber = null,
+                            hasNextEpisode = false,
+                            hasPrevEpisode = false,
+                            availableEpisodes = emptyList(),
+                            availableSeasons = emptyList(),
+                            isEpisodesLoading = false,
+                            backdropUrl = currentBackdropUrl
+                        )
+                    }
+                } else {
+                    launch {
+                        try {
+                            val detail = repository.getDetails(mediaId, type, provider)
+                            currentPosterUrl = detail.posterUrl?.takeIf { it.isNotBlank() } ?: currentPosterUrl
+                            currentBackdropUrl = (detail.backdropUrl ?: detail.posterUrl)?.takeIf { it.isNotBlank() } ?: currentBackdropUrl
+                            _uiState.update {
+                                it.copy(
+                                    mediaTitle = detail.title.ifBlank { it.mediaTitle },
+                                    episodeTitle = null,
+                                    logoUrl = detail.logoUrl ?: effectiveEnriched?.logoUrl ?: it.logoUrl,
+                                    genres = if (detail.genres.isNotEmpty()) detail.genres else (effectiveEnriched?.genres ?: it.genres),
+                                    rating = detail.rating ?: effectiveEnriched?.rating ?: it.rating,
+                                    contentRating = detail.contentRating ?: effectiveEnriched?.contentRating ?: it.contentRating,
+                                    seasonNumber = null,
+                                    episodeNumber = null,
+                                    hasNextEpisode = false,
+                                    hasPrevEpisode = false,
+                                    availableEpisodes = emptyList(),
+                                    availableSeasons = emptyList(),
+                                    isEpisodesLoading = false,
+                                    backdropUrl = currentBackdropUrl
+                                )
+                            }
+                        } catch (_: Exception) {}
+                    }
                 }
             }
 
@@ -1827,8 +2046,18 @@ class PlayerViewModel(
                 if (hasLocalFile && localFile != null) {
                     if (localFile.name.endsWith(".m3u8", ignoreCase = true) || localFile.name.contains("index.m3u8")) {
                         try {
+                            val rawPlaylist = localFile.readText()
+                            val normalizedPlaylist = com.netvio.download.DownloadEngine.normalizeDownloadedHlsPlaylistToVod(rawPlaylist)
+                            if (normalizedPlaylist != rawPlaylist) {
+                                val tmpPlaylist = java.io.File(localFile.parentFile, "${localFile.name}.tmp")
+                                tmpPlaylist.writeText(normalizedPlaylist)
+                                if (!tmpPlaylist.renameTo(localFile)) {
+                                    localFile.writeText(normalizedPlaylist)
+                                }
+                                tmpPlaylist.delete()
+                            }
                             var sumDuration = 0.0
-                            localFile.forEachLine { line ->
+                            normalizedPlaylist.lineSequence().forEach { line ->
                                 if (line.startsWith("#EXTINF:")) {
                                     val sec = line.removePrefix("#EXTINF:").substringBefore(',').trim().toDoubleOrNull() ?: 0.0
                                     sumDuration += sec
@@ -1847,8 +2076,17 @@ class PlayerViewModel(
                         } finally {
                             try { retriever.release() } catch (_: Throwable) {}
                         }
-                        if (localDurationMs <= 0L && (localFile.name.endsWith(".ts", ignoreCase = true) || sniffContainer(localFile) == ContainerType.TS)) {
-                            localDurationMs = getTsFileDurationMs(localFile)
+                        val sniffed = sniffContainer(localFile)
+                        if (sniffed == ContainerType.MKV && localDurationMs <= 0L) {
+                            val mkvIdx = getOrBuildMkvIndex(localFile)
+                            if (mkvIdx.durationUs > 0L) {
+                                localDurationMs = mkvIdx.durationUs / 1000L
+                            }
+                        } else if (sniffed == ContainerType.TS || localFile.name.endsWith(".ts", ignoreCase = true)) {
+                            val tsIdx = getOrBuildTsIndex(localFile, (localDurationMs.takeIf { it > 0L } ?: 0L) * 1000L)
+                            if (localDurationMs <= 0L) {
+                                localDurationMs = (tsIdx.durationUs / 1000L).takeIf { it > 0L } ?: getTsFileDurationMs(localFile)
+                            }
                         }
                     }
                 }
@@ -1857,12 +2095,18 @@ class PlayerViewModel(
                 } else {
                     downloadedItem.streamUrl
                 }
+                val isLocalPlaylist = targetUrl.contains(".m3u8", ignoreCase = true) ||
+                    (localFile?.name?.endsWith(".m3u8", ignoreCase = true) == true)
                 val offlineSource = StreamSource(
                     url = targetUrl,
                     quality = "${downloadedItem.qualityLabel} (Offline)",
-                    isM3u8 = downloadedItem.isM3u8 || targetUrl.contains(".m3u8"),
+                    isM3u8 = isLocalPlaylist || (!hasLocalFile && downloadedItem.isM3u8),
                     headers = downloadedItem.headers,
-                    container = downloadedItem.container
+                    container = if (hasLocalFile && !isLocalPlaylist && downloadedItem.container == com.netvio.core.model.StreamContainer.HLS) {
+                        com.netvio.core.model.StreamContainer.AUTO
+                    } else {
+                        downloadedItem.container
+                    }
                 )
                 val serverOption = ServerSourceOption(
                     id = "offline_cache",
@@ -2139,7 +2383,8 @@ class PlayerViewModel(
                         val backupEp = loadedEpisodes.firstOrNull { it.seasonNumber == curSeason && it.episodeNumber == curEpisode }
                             ?: run {
                                 try {
-                                    val detail = repository.getDetails(mediaId, type, provider)
+                                    val detail = repository.getDetails(mediaId, type, provider, preferredSeason = curSeason)
+                                    currentLoadedDetail = detail
                                     loadedEpisodes = detail.episodes
                                     detail.episodes.firstOrNull { it.seasonNumber == curSeason && it.episodeNumber == curEpisode }
                                 } catch (_: Exception) { null }
@@ -2414,43 +2659,52 @@ class PlayerViewModel(
                 .build()
         }
 
+        var sniffedLocalBinaryMime: String? = null
+        if (isLocalFile && !cleanUrlPath.endsWith(".m3u8", ignoreCase = true) && !cleanUrlPath.endsWith(".m3u", ignoreCase = true)) {
+            try {
+                val filePath = if (cleanStreamUrl.startsWith("file://")) {
+                    Uri.parse(cleanStreamUrl).path ?: cleanStreamUrl.removePrefix("file://")
+                } else {
+                    cleanStreamUrl
+                }
+                val localFileOnDisk = java.io.File(filePath)
+                if (localFileOnDisk.exists() && localFileOnDisk.length() >= 188) {
+                    val headerBytes = ByteArray(188)
+                    java.io.FileInputStream(localFileOnDisk).use { it.read(headerBytes) }
+                    val headerStr = String(headerBytes, Charsets.ISO_8859_1)
+                    if (!headerStr.startsWith("#EXTM3U")) {
+                        sniffedLocalBinaryMime = when {
+                            headerBytes[0] == 0x1A.toByte() && headerBytes[1] == 0x45.toByte() && headerBytes[2] == 0xDF.toByte() && headerBytes[3] == 0xA3.toByte() -> MimeTypes.VIDEO_MATROSKA
+                            headerBytes[0] == 0x47.toByte() -> MimeTypes.VIDEO_MP2T
+                            headerStr.contains("ftyp") || headerStr.contains("moov") || headerStr.contains("moof") -> MimeTypes.VIDEO_MP4
+                            else -> null
+                        }
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+
         val isLive = source.isLive || currentType == MediaType.LIVE_TV || isCurrentLiveStream
-        val isHlsDetected = source.isM3u8 || looksLikeHlsUrl(cleanStreamUrl, requestHeaders, source.responseHeaders) ||
+        val isHlsDetected = sniffedLocalBinaryMime == null && (
+            source.isM3u8 || looksLikeHlsUrl(cleanStreamUrl, requestHeaders, source.responseHeaders) ||
                 (isLive && !cleanUrlPath.lowercase().endsWith(".mpd") && !cleanUrlPath.lowercase().endsWith(".ts"))
+            )
 
         val mediaItem = MediaItem.Builder()
             .setUri(playUri)
             .apply {
-                if (isLocalFile) {
-                    try {
-                        val filePath = if (cleanStreamUrl.startsWith("file://")) {
-                            Uri.parse(cleanStreamUrl).path ?: cleanStreamUrl.removePrefix("file://")
-                        } else {
-                            cleanStreamUrl
+                if (sniffedLocalBinaryMime != null) {
+                    setMimeType(sniffedLocalBinaryMime)
+                } else {
+                    val contentType = (source.responseHeaders["Content-Type"]
+                        ?: requestHeaders.entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }?.value)?.lowercase()
+                    when {
+                        isHlsDetected -> {
+                            setMimeType(MimeTypes.APPLICATION_M3U8)
                         }
-                        val localFileOnDisk = java.io.File(filePath)
-                        if (localFileOnDisk.exists() && localFileOnDisk.length() >= 188) {
-                            val headerBytes = ByteArray(188)
-                            java.io.FileInputStream(localFileOnDisk).use { it.read(headerBytes) }
-                            val headerStr = String(headerBytes, Charsets.ISO_8859_1)
-                            if (headerStr.contains("ftyp") || headerStr.contains("moov") || headerStr.contains("moof")) {
-                                setMimeType(MimeTypes.VIDEO_MP4)
-                            } else if (headerBytes[0] == 0x47.toByte()) {
-                                setMimeType(MimeTypes.VIDEO_MP2T)
-                            } else if (headerBytes[0] == 0x1A.toByte() && headerBytes[1] == 0x45.toByte() && headerBytes[2] == 0xDF.toByte() && headerBytes[3] == 0xA3.toByte()) {
-                                setMimeType(MimeTypes.VIDEO_MATROSKA)
-                            }
+                        source.container == com.netvio.core.model.StreamContainer.DASH || isDashStream(cleanStreamUrl, source.container) || contentType?.contains("dash") == true || contentType?.contains("mpd") == true -> {
+                            setMimeType(MimeTypes.APPLICATION_MPD)
                         }
-                    } catch (_: Throwable) {}
-                }
-                val contentType = (source.responseHeaders["Content-Type"]
-                    ?: requestHeaders.entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }?.value)?.lowercase()
-                when {
-                    isHlsDetected -> {
-                        setMimeType(MimeTypes.APPLICATION_M3U8)
-                    }
-                    source.container == com.netvio.core.model.StreamContainer.DASH || isDashStream(cleanStreamUrl, source.container) || contentType?.contains("dash") == true || contentType?.contains("mpd") == true -> {
-                        setMimeType(MimeTypes.APPLICATION_MPD)
                     }
                 }
             }
@@ -2478,8 +2732,8 @@ class PlayerViewModel(
 
         // 2. Format Sniffing & MediaSource Dispatch
         return when {
-            // HLS (Adaptive Master Playlists & Media Playlists)
-            source.container == com.netvio.core.model.StreamContainer.HLS || isHlsDetected || mediaItem.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8 -> {
+            // HLS (Adaptive Master Playlists & Media Playlists) — never override verified local binary containers
+            sniffedLocalBinaryMime == null && (source.container == com.netvio.core.model.StreamContainer.HLS || isHlsDetected || mediaItem.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8) -> {
                 val loadErrorPolicy = object : androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
                     override fun getRetryDelayMsFor(loadErrorInfo: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo): Long {
                         return if (loadErrorInfo.errorCount <= 3) 300L else androidx.media3.common.C.TIME_UNSET
@@ -2529,30 +2783,12 @@ class PlayerViewModel(
                         source.url
                     }
                     val localFile = java.io.File(filePath)
-                    val knownDurationUs = if (_uiState.value.durationMs > 0L) {
-                        _uiState.value.durationMs * 1000L
-                    } else {
-                        try {
-                            val retriever = MediaMetadataRetriever()
-                            retriever.setDataSource(localFile.absolutePath)
-                            val durStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                            val parsedMs = durStr?.toLongOrNull() ?: 0L
-                            retriever.release()
-                            if (parsedMs > 0L) {
-                                _uiState.update { it.copy(durationMs = parsedMs) }
-                                parsedMs * 1000L
-                            } else 0L
-                        } catch (_: Exception) {
-                            0L
-                        }
-                    }
-                    val container = sniffContainer(localFile)
-                    when (container) {
+                    val knownDurationUs = (_uiState.value.durationMs.takeIf { it > 0L } ?: 0L) * 1000L
+                    when (sniffContainer(localFile)) {
                         ContainerType.TS -> {
-                            val tsIndex = getOrBuildTsIndex(localFile, knownDurationUs)
                             ExtractorsFactory {
                                 val list = mutableListOf<Extractor>()
-                                list.add(IndexedTsExtractor(tsIndex))
+                                list.add(IndexedTsExtractor { getOrBuildTsIndex(localFile, knownDurationUs) })
                                 list.addAll(
                                     DefaultExtractorsFactory()
                                         .setConstantBitrateSeekingEnabled(true)
@@ -2560,7 +2796,8 @@ class PlayerViewModel(
                                         .setTsExtractorFlags(
                                             DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS or
                                             DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
-                                            DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+                                            DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
+                                            DefaultTsPayloadReaderFactory.FLAG_IGNORE_SPLICE_INFO_STREAM
                                         )
                                         .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE)
                                         .createExtractors()
@@ -2568,19 +2805,11 @@ class PlayerViewModel(
                                 list.toTypedArray()
                             }
                         }
-                        ContainerType.FMP4 -> {
-                            SeekableExtractorsFactory(knownDurationUs, localFile)
+                        ContainerType.MKV -> {
+                            IndexedMkvExtractorsFactory(localFile, knownDurationUs)
                         }
-                        else -> {
-                            DefaultExtractorsFactory()
-                                .setConstantBitrateSeekingEnabled(true)
-                                .setConstantBitrateSeekingAlwaysEnabled(true)
-                                .setTsExtractorFlags(
-                                    DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS or
-                                    DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
-                                    DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
-                                )
-                                .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE)
+                        ContainerType.FMP4, ContainerType.MP4, ContainerType.UNKNOWN -> {
+                            SeekableExtractorsFactory(knownDurationUs, localFile)
                         }
                     }
                 } else if (isLoopback) {
@@ -2634,6 +2863,7 @@ class PlayerViewModel(
         sourcePrepJob = null
         fastStartJob?.cancel()
         fastStartJob = null
+        attemptedSoftwareFallbackForCurrentSource = false
         _uiState.update { it.copy(userError = null, errorMessage = null) }
 
         val activeScraper = com.netvio.core.js.JsPluginStorage.getInstanceOrNull()?.scrapersFlow?.value?.find {
@@ -3061,8 +3291,10 @@ class PlayerViewModel(
                 }
                 currentSource = currentSource.copy(url = cleanSeqUrl, headers = sanitizedHeaders)
 
-                val isExplicitVod = currentType == MediaType.MOVIE || currentType == MediaType.TV_SERIES || currentType == MediaType.ANIME || currentEpisodeData != null
-                val isLiveTv = if (isExplicitVod && !currentSource.isLive) {
+                val isExplicitVod = isOffline || currentType == MediaType.MOVIE || currentType == MediaType.TV_SERIES || currentType == MediaType.ANIME || currentEpisodeData != null
+                val isLiveTv = if (isOffline) {
+                    false
+                } else if (isExplicitVod && !currentSource.isLive) {
                     false
                 } else {
                     currentSource.isLive || currentType == MediaType.LIVE_TV ||
@@ -3090,8 +3322,10 @@ class PlayerViewModel(
         }
         val cleanSource = source.copy(url = cleanSeqUrl, headers = sanitizedHeaders)
 
-        val isExplicitVod = currentType == MediaType.MOVIE || currentType == MediaType.TV_SERIES || currentType == MediaType.ANIME || currentEpisodeData != null
-        val isLiveTv = if (isExplicitVod && !cleanSource.isLive) {
+        val isExplicitVod = isOffline || currentType == MediaType.MOVIE || currentType == MediaType.TV_SERIES || currentType == MediaType.ANIME || currentEpisodeData != null
+        val isLiveTv = if (isOffline) {
+            false
+        } else if (isExplicitVod && !cleanSource.isLive) {
             false
         } else {
             cleanSource.isLive || currentType == MediaType.LIVE_TV ||
@@ -3111,6 +3345,9 @@ class PlayerViewModel(
         isOffline: Boolean = false
     ) {
         val player = exoPlayer ?: return
+        activePlaybackSource = source
+        activePlaybackSubtitles = subtitles
+        activePlaybackIsOffline = isOffline
         videoFrameRendered = false
         player.stop()
         continuousPlayTimeMs = 0L
@@ -3212,9 +3449,10 @@ class PlayerViewModel(
         }
         player.trackSelectionParameters = trackParamsBuilder.build()
 
+        val isLocalSource = source.url.startsWith("file://") || source.url.startsWith("/")
         val isLoopback = source.url.contains("://127.0.0.1") || source.url.contains("://localhost") || source.url.contains("://[::1]")
-        val isSeekLive = source.isLive || currentType == MediaType.LIVE_TV || isCurrentLiveStream
-        val isSequential = !isSeekLive && com.netvio.ui.player.sequential.SequentialStreamManager.isSequentialStream(source.url, source.container, source.responseHeaders, isLive = isSeekLive)
+        val isSeekLive = !isOffline && (source.isLive || currentType == MediaType.LIVE_TV || isCurrentLiveStream)
+        val isSequential = !isOffline && !isLocalSource && !isSeekLive && com.netvio.ui.player.sequential.SequentialStreamManager.isSequentialStream(source.url, source.container, source.responseHeaders, isLive = isSeekLive)
         val isTorrentOrP2p = source.container == com.netvio.core.model.StreamContainer.P2P ||
                 source.infoHash != null || source.url.contains("://127.0.0.1:6881") || source.url.contains("info_hash=")
         val isAddonRequiringDeferredSeek = (!source.addonId.isNullOrBlank() || !source.addonName.isNullOrBlank()) &&
@@ -4730,8 +4968,17 @@ class PlayerViewModel(
     }
 
     fun setSubtitleSize(sizeSp: Int) {
-        _uiState.update { it.copy(subtitleSizeSp = sizeSp) }
-        viewModelScope.launch { preferencesRepository.setSubtitleSizeSp(sizeSp) }
+        val clamped = sizeSp.coerceIn(
+            com.netvio.ui.player.subtitles.CaptionStyleConfig.MIN_FONT_SIZE_SP,
+            com.netvio.ui.player.subtitles.CaptionStyleConfig.MAX_FONT_SIZE_SP
+        )
+        _uiState.update {
+            it.copy(
+                subtitleSizeSp = clamped,
+                captionStyle = it.captionStyle.copy(fontSizeSp = clamped)
+            )
+        }
+        viewModelScope.launch { preferencesRepository.setSubtitleSizeSp(clamped) }
     }
 
     fun setSubtitleBackground(enabled: Boolean) {
@@ -4770,10 +5017,11 @@ class PlayerViewModel(
         seekDebounceJob?.cancel()
         pendingSeekTargetMs = null
         pendingDeferredSeekMs = null
-        val effectiveDuration = player.duration.takeIf { it > 0 } ?: _uiState.value.durationMs
+        val effectiveDuration = player.duration.takeIf { it > 0 } ?: _playbackProgress.value.durationMs.takeIf { it > 0L } ?: _uiState.value.durationMs
         val clamped = if (effectiveDuration > 0) positionMs.coerceIn(0L, effectiveDuration) else positionMs.coerceAtLeast(0L)
         android.util.Log.d("PlayerViewModel", "seekTo: target=$positionMs, clamped=$clamped, duration=$effectiveDuration, isSeekable=${player.isCurrentMediaItemSeekable}")
         player.seekTo(clamped)
+        updatePlaybackProgressState(positionMs = clamped, durationMs = effectiveDuration)
         _uiState.update { it.copy(currentPositionMs = clamped, isScrubbing = false) }
         updateSubtitleForPosition(clamped)
         resetAutoHideTimer()
@@ -4784,11 +5032,12 @@ class PlayerViewModel(
         val player = exoPlayer ?: return
         val playerPos = player.currentPosition.coerceAtLeast(0L)
         val current = pendingSeekTargetMs ?: playerPos
-        val effectiveDuration = player.duration.takeIf { it > 0 } ?: _uiState.value.durationMs
+        val effectiveDuration = player.duration.takeIf { it > 0 } ?: _playbackProgress.value.durationMs.takeIf { it > 0L } ?: _uiState.value.durationMs
         val target = current + deltaMs
         val newPos = if (effectiveDuration > 0) target.coerceIn(0L, effectiveDuration) else target.coerceAtLeast(0L)
         android.util.Log.d("PlayerViewModel", "seekRelative: delta=$deltaMs, current=$current, target=$newPos, duration=$effectiveDuration, isSeekable=${player.isCurrentMediaItemSeekable}")
         pendingSeekTargetMs = newPos
+        updatePlaybackProgressState(positionMs = newPos, durationMs = effectiveDuration)
         _uiState.update { it.copy(currentPositionMs = newPos) }
         updateSubtitleForPosition(newPos)
         resetAutoHideTimer()
@@ -4870,6 +5119,9 @@ class PlayerViewModel(
             AspectRatioMode.STRETCH -> AspectRatioMode.FIT
         }
         _uiState.update { it.copy(aspectRatioMode = nextMode) }
+        viewModelScope.launch {
+            preferencesRepository.setPlayerAspectRatio(nextMode.name)
+        }
         showAspectIndicator(nextMode)
         resetAutoHideTimer()
     }
@@ -5091,34 +5343,65 @@ class PlayerViewModel(
 
     fun setAspectRatio(mode: AspectRatioMode) {
         _uiState.update { it.copy(aspectRatioMode = mode) }
+        viewModelScope.launch {
+            preferencesRepository.setPlayerAspectRatio(mode.name)
+        }
         showAspectIndicator(mode)
         resetAutoHideTimer()
     }
 
     fun toggleEpisodeSelector() {
-        val nextState = !_uiState.value.isEpisodeSelectorOpen
-        _uiState.update {
-            it.copy(
-                isEpisodeSelectorOpen = nextState,
-                activeSidePanel = PlayerSidePanelType.NONE
-            )
-        }
-        resetAutoHideTimer(if (nextState) 8000L else 4000L)
+        setEpisodeSelectorOpen(!_uiState.value.isEpisodeSelectorOpen)
     }
 
     fun setEpisodeSelectorOpen(isOpen: Boolean) {
         _uiState.update {
             it.copy(
                 isEpisodeSelectorOpen = isOpen,
-                activeSidePanel = if (isOpen) PlayerSidePanelType.NONE else it.activeSidePanel
+                selectedSeasonForSelector = if (isOpen) {
+                    it.seasonNumber ?: it.selectedSeasonForSelector
+                } else {
+                    it.selectedSeasonForSelector
+                },
+                activeSidePanel = if (isOpen) PlayerSidePanelType.NONE else it.activeSidePanel,
+                controlsVisible = if (isOpen) true else it.controlsVisible
             )
         }
-        resetAutoHideTimer(if (isOpen) 8000L else 4000L)
+        resetAutoHideTimer(if (isOpen) null else 3500L)
     }
 
     fun selectSeasonInSelector(season: Int) {
         _uiState.update { it.copy(selectedSeasonForSelector = season) }
-        resetAutoHideTimer(8000L)
+        resetAutoHideTimer()
+
+        val detail = currentLoadedDetail
+        if (detail != null && season > 0 && !repository.isSeasonLoaded(detail, season)) {
+            val key = "${detail.id}:$season"
+            if (loadingSelectorSeasons.add(key)) {
+                _uiState.update { it.copy(isEpisodesLoading = true) }
+                viewModelScope.launch(Dispatchers.IO) {
+                    try {
+                        val enriched = repository.loadSeasonEpisodes(detail, season)
+                        val loadedSeasonEps = enriched.episodes.filter { it.seasonNumber == season }
+                        if (loadedSeasonEps.isNotEmpty() && currentLoadedDetail?.id == detail.id) {
+                            val currentEps = currentLoadedDetail?.episodes ?: loadedEpisodes
+                            val merged = (currentEps.filter { it.seasonNumber != season } + loadedSeasonEps)
+                                .distinctBy { it.seasonNumber to it.episodeNumber }
+                                .sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }))
+                            loadedEpisodes = merged
+                            currentLoadedDetail = currentLoadedDetail?.copy(episodes = merged)
+                            _uiState.update { it.copy(availableEpisodes = merged) }
+                        }
+                    } catch (_: Throwable) {
+                    } finally {
+                        loadingSelectorSeasons.remove(key)
+                        if (loadingSelectorSeasons.isEmpty()) {
+                            _uiState.update { it.copy(isEpisodesLoading = false) }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun selectEpisode(episode: EpisodeItem) {
@@ -5129,7 +5412,14 @@ class PlayerViewModel(
             return
         }
         savePlaybackProgress(notifyCloud = false, triggerScrobble = true)
-        setEpisodeSelectorOpen(false)
+        _uiState.update {
+            it.copy(
+                isEpisodeSelectorOpen = false,
+                activeSidePanel = PlayerSidePanelType.NONE,
+                controlsVisible = false
+            )
+        }
+        autoHideJob?.cancel()
         val mediaId = currentMediaId ?: return
         loadStream(
             mediaId = mediaId,
@@ -5387,33 +5677,49 @@ class PlayerViewModel(
                     val deferred = pendingDeferredSeekMs
                     if (!_uiState.value.isScrubbing && pendingSeekTargetMs == null && (player.playbackState == Player.STATE_READY || player.isPlaying || deferred != null)) {
                         val effectivePos = deferred ?: pos
-                        _uiState.update {
-                            val resolvedDurationMs = if (player.duration > 0) {
-                                player.duration
-                            } else if (!_uiState.value.isLiveStream && !isCurrentLiveStream) {
-                                val clusterIndex = com.netvio.ui.player.sequential.SequentialStreamManager.getActiveSession()?.clusterIndex
-                                val sessionDurationUs = clusterIndex?.let { idx ->
-                                    when {
-                                        idx.parsedDurationUs > 0L -> idx.parsedDurationUs
-                                        idx.getMaxIndexedTimeUs() > 0L -> idx.getMaxIndexedTimeUs()
-                                        else -> 0L
-                                    }
-                                } ?: 0L
-                                val sessionDurationMs = sessionDurationUs / 1000L
-                                maxOf(it.durationMs, sessionDurationMs)
-                            } else {
-                                it.durationMs
-                            }
-                            it.copy(
-                                currentPositionMs = effectivePos,
-                                bufferedPositionMs = if (deferred != null) it.bufferedPositionMs else player.bufferedPosition.coerceAtLeast(0L),
-                                durationMs = resolvedDurationMs
-                            )
+                        val currentState = _uiState.value
+                        val prevProgress = _playbackProgress.value
+                        val resolvedDurationMs = if (player.duration > 0) {
+                            player.duration
+                        } else if (!currentState.isLiveStream && !isCurrentLiveStream) {
+                            val clusterIndex = com.netvio.ui.player.sequential.SequentialStreamManager.getActiveSession()?.clusterIndex
+                            val sessionDurationUs = clusterIndex?.let { idx ->
+                                when {
+                                    idx.parsedDurationUs > 0L -> idx.parsedDurationUs
+                                    idx.getMaxIndexedTimeUs() > 0L -> idx.getMaxIndexedTimeUs()
+                                    else -> 0L
+                                }
+                            } ?: 0L
+                            val sessionDurationMs = sessionDurationUs / 1000L
+                            maxOf(currentState.durationMs, prevProgress.durationMs, sessionDurationMs)
+                        } else {
+                            maxOf(currentState.durationMs, prevProgress.durationMs)
                         }
-                        val effectiveDur = if (player.duration > 0) player.duration else _uiState.value.durationMs
-                        if (!_uiState.value.isLiveStream && !isCurrentLiveStream) {
-                            checkAndTriggerUpNext(effectivePos, effectiveDur)
-                            checkSkipIntroAndOutro(effectivePos, effectiveDur)
+                        val resolvedBufferedMs = if (deferred != null) {
+                            prevProgress.bufferedPositionMs
+                        } else {
+                            player.bufferedPosition.coerceAtLeast(0L)
+                        }
+                        updatePlaybackProgressState(
+                            positionMs = effectivePos,
+                            bufferedMs = resolvedBufferedMs,
+                            durationMs = resolvedDurationMs
+                        )
+                        // Only touch root PlayerUiState on rare one-time state transitions (first frame / duration discovery)
+                        // so 20-50Hz progress ticks never recompose the entire PlayerScreen tree.
+                        if ((currentState.currentPositionMs == 0L && effectivePos > 0L) ||
+                            (resolvedDurationMs > 0L && currentState.durationMs != resolvedDurationMs)
+                        ) {
+                            _uiState.update {
+                                it.copy(
+                                    currentPositionMs = if (it.currentPositionMs == 0L && effectivePos > 0L) effectivePos else it.currentPositionMs,
+                                    durationMs = if (resolvedDurationMs > 0L) resolvedDurationMs else it.durationMs
+                                )
+                            }
+                        }
+                        if (!currentState.isLiveStream && !isCurrentLiveStream) {
+                            checkAndTriggerUpNext(effectivePos, resolvedDurationMs)
+                            checkSkipIntroAndOutro(effectivePos, resolvedDurationMs)
                         }
                     }
                     val subtitlePos = deferred ?: pos
@@ -5560,9 +5866,15 @@ class PlayerViewModel(
     }
 
     fun setSubtitleColor(color: String) {
-        _uiState.update { it.copy(subtitleColor = color) }
+        val clean = color.trim().uppercase()
+        _uiState.update {
+            it.copy(
+                subtitleColor = clean,
+                captionStyle = it.captionStyle.copy(color = clean)
+            )
+        }
         viewModelScope.launch {
-            preferencesRepository.setSubtitleColor(color)
+            preferencesRepository.setSubtitleColor(clean)
         }
     }
 
@@ -5649,10 +5961,10 @@ class PlayerViewModel(
         if (_uiState.value.hasNextEpisode) {
             playNextEpisode()
         } else {
-            val dur = _uiState.value.durationMs
+            val dur = _playbackProgress.value.durationMs.takeIf { it > 0L } ?: _uiState.value.durationMs
             val outroDurMs = _uiState.value.skipOutroSeconds.coerceIn(10, 180) * 1000L
             if (dur > 0L) {
-                val target = ((exoPlayer?.currentPosition ?: _uiState.value.currentPositionMs) + outroDurMs)
+                val target = ((exoPlayer?.currentPosition ?: _playbackProgress.value.currentPositionMs) + outroDurMs)
                     .coerceAtMost((dur - 2000L).coerceAtLeast(0L))
                 exoPlayer?.seekTo(target)
                 showToast("Skipped outro (+${_uiState.value.skipOutroSeconds}s)")
@@ -5706,12 +6018,93 @@ class PlayerViewModel(
     }
 
     fun applySubtitlePreset(preset: com.netvio.ui.player.subtitles.SubtitlePreset) {
-        viewModelScope.launch {
-            preferencesRepository.setSubtitleSizeSp(preset.sizeSp)
-            preferencesRepository.setSubtitleColor(preset.color)
-            preferencesRepository.setSubtitleBackgroundEnabled(preset.backgroundEnabled)
-            preferencesRepository.setSubtitleOutline(preset.outline)
+        _uiState.update { state ->
+            val updated = preset.toConfigPreservingPlacement(state.captionStyle)
+            state.copy(
+                captionStyle = updated,
+                subtitleSizeSp = updated.safeFontSizeSp,
+                subtitleColor = updated.color,
+                subtitleBackgroundEnabled = updated.backgroundEnabled,
+                subtitleOutline = updated.outlineEnabled
+            )
         }
+        viewModelScope.launch {
+            preferencesRepository.applyCaptionPreset(preset)
+        }
+    }
+
+    fun setCaptionFontStyle(style: com.netvio.ui.player.subtitles.CaptionFontStyle) {
+        _uiState.update { it.copy(captionStyle = it.captionStyle.copy(fontStyle = style)) }
+        viewModelScope.launch { preferencesRepository.setCaptionFontStyle(style) }
+    }
+
+    fun setCaptionBold(bold: Boolean) {
+        _uiState.update { it.copy(captionStyle = it.captionStyle.copy(isBold = bold)) }
+        viewModelScope.launch { preferencesRepository.setCaptionBold(bold) }
+    }
+
+    fun setCaptionEdgeStyle(style: com.netvio.ui.player.subtitles.CaptionEdgeStyle) {
+        _uiState.update {
+            it.copy(
+                captionStyle = it.captionStyle.copy(edgeStyle = style),
+                subtitleOutline = style != com.netvio.ui.player.subtitles.CaptionEdgeStyle.NONE
+            )
+        }
+        viewModelScope.launch { preferencesRepository.setCaptionEdgeStyle(style) }
+    }
+
+    fun setCaptionBackgroundStyle(style: com.netvio.ui.player.subtitles.CaptionBackgroundStyle) {
+        _uiState.update {
+            it.copy(
+                captionStyle = it.captionStyle.copy(backgroundStyle = style),
+                subtitleBackgroundEnabled = style != com.netvio.ui.player.subtitles.CaptionBackgroundStyle.NONE
+            )
+        }
+        viewModelScope.launch { preferencesRepository.setCaptionBackgroundStyle(style) }
+    }
+
+    fun setCaptionBackgroundOpacity(opacityPercent: Int) {
+        val clamped = opacityPercent.coerceIn(0, 100)
+        _uiState.update { it.copy(captionStyle = it.captionStyle.copy(backgroundOpacityPercent = clamped)) }
+        viewModelScope.launch { preferencesRepository.setCaptionBackgroundOpacity(clamped) }
+    }
+
+    fun setCaptionAnimationStyle(style: com.netvio.ui.player.subtitles.CaptionAnimationStyle) {
+        _uiState.update { it.copy(captionStyle = it.captionStyle.copy(animationStyle = style)) }
+        viewModelScope.launch { preferencesRepository.setCaptionAnimationStyle(style) }
+    }
+
+    fun setCaptionVerticalPosition(position: com.netvio.ui.player.subtitles.CaptionVerticalPosition) {
+        _uiState.update { it.copy(captionStyle = it.captionStyle.copy(verticalPosition = position)) }
+        viewModelScope.launch { preferencesRepository.setCaptionVerticalPosition(position) }
+    }
+
+    fun setCaptionHorizontalAlign(align: com.netvio.ui.player.subtitles.CaptionHorizontalAlign) {
+        _uiState.update { it.copy(captionStyle = it.captionStyle.copy(horizontalAlign = align)) }
+        viewModelScope.launch { preferencesRepository.setCaptionHorizontalAlign(align) }
+    }
+
+    fun setCaptionVerticalOffsetPercent(offsetPercent: Int) {
+        val clamped = offsetPercent.coerceIn(
+            0,
+            com.netvio.ui.player.subtitles.CaptionStyleConfig.MAX_VERTICAL_OFFSET_PERCENT
+        )
+        _uiState.update { it.copy(captionStyle = it.captionStyle.copy(verticalOffsetPercent = clamped)) }
+        viewModelScope.launch { preferencesRepository.setCaptionVerticalOffsetPercent(clamped) }
+    }
+
+    fun resetCaptionStyleDefaults() {
+        val def = com.netvio.ui.player.subtitles.CaptionStyleConfig()
+        _uiState.update {
+            it.copy(
+                captionStyle = def,
+                subtitleSizeSp = def.safeFontSizeSp,
+                subtitleColor = def.color,
+                subtitleBackgroundEnabled = def.backgroundEnabled,
+                subtitleOutline = def.outlineEnabled
+            )
+        }
+        viewModelScope.launch { preferencesRepository.resetCaptionStyleDefaults() }
     }
 
     private fun dispatchScrobble(action: String, progressPercent: Float, forceAction: Boolean = false) {
@@ -5980,8 +6373,8 @@ class PlayerViewModel(
         if (isCurrentLiveStream || currentType == MediaType.LIVE_TV || _uiState.value.isLiveStream) return null
         val mediaId = currentMediaId ?: return null
         if (pendingDeferredSeekMs != null) return null
-        val pos = exoPlayer?.currentPosition ?: _uiState.value.currentPositionMs
-        val duration = exoPlayer?.duration?.takeIf { it > 0L } ?: _uiState.value.durationMs
+        val pos = exoPlayer?.currentPosition ?: _playbackProgress.value.currentPositionMs.takeIf { it > 0L } ?: _uiState.value.currentPositionMs
+        val duration = exoPlayer?.duration?.takeIf { it > 0L } ?: _playbackProgress.value.durationMs.takeIf { it > 0L } ?: _uiState.value.durationMs
         if (pos <= 0L) return null
 
         val isTv = currentType == MediaType.TV_SERIES ||

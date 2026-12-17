@@ -2,11 +2,12 @@ package com.netvio.ui.longpress
 
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,8 +27,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
 import com.netvio.ui.icons.LucideIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -61,7 +62,7 @@ import com.netvio.ui.theme.Dimens
 import com.netvio.data.preferences.GlassStyle
 import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
-import com.netvio.ui.theme.EuthopiarLiquidGlassTokens
+import com.netvio.ui.theme.NetvioLiquidGlassTokens
 import com.netvio.ui.theme.LiquidGlassVariant
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalGlassStyle
@@ -77,6 +78,10 @@ import com.netvio.ui.theme.TextWhite72
 import com.netvio.ui.theme.isLowEndHardware
 import com.netvio.ui.theme.pressable
 import com.netvio.ui.theme.tabularNumbers
+import com.netvio.ui.theme.LocalLiquidLightState
+import com.netvio.ui.theme.appleFrostedEdgeIllumination
+import com.netvio.ui.theme.liquidGlassDialogEdgeOverlay
+import com.netvio.ui.theme.liquidGlassSheetTopRim
 
 import com.netvio.ui.theme.GlassDefaults
 import androidx.compose.ui.graphics.Shape
@@ -138,12 +143,12 @@ fun Modifier.frostedGlassSurface(
                 Modifier.hazeEffect(state = hazeState!!) {
                     backgroundColor = NetvioGlassTokens.backdropBaseColor(isAmoled)
                     blurRadius = if (isLiquidGlass) {
-                        EuthopiarLiquidGlassTokens.CrystalBlurRadius
+                        NetvioLiquidGlassTokens.CrystalBlurRadius
                     } else {
                         NetvioGlassTokens.AppleFrostBlurRadius
                     }
                     tints = if (isLiquidGlass && customTint == GlassDefaults.TintColor) {
-                        EuthopiarLiquidGlassTokens.crystalHazeTints(
+                        NetvioLiquidGlassTokens.crystalHazeTints(
                             isAmoled = isAmoled,
                             variant = LiquidGlassVariant.DARK_CRYSTAL
                         )
@@ -166,6 +171,87 @@ fun Modifier.frostedGlassSurface(
                 Modifier.liquidGlassButtonEdgeOverlay(shape = shape, isAmoled = isAmoled)
             } else {
                 Modifier.border(width = Dimens.HairlineWidth, brush = GlassDefaults.BorderBrush, shape = shape)
+            }
+        )
+}
+
+/**
+ * Calibrated optical glass container for long-press menus and preview sheets.
+ * Respects the user's [GlassStyle] cleanly:
+ * - [GlassStyle.LIQUID]: Clear crystal blur (16dp, zero grain) + tilt-reactive caustic rim / top meniscus.
+ * - [GlassStyle.FROSTED]: Deeper frosted blur (24dp, subtle grain) + Apple Spotlight hairline edge lighting.
+ */
+@Composable
+fun Modifier.longPressOpticalGlassSurface(
+    shape: Shape,
+    hazeState: HazeState?,
+    isAmoled: Boolean = LocalAmoledMode.current,
+    isBottomSheet: Boolean = false
+): Modifier {
+    val context = LocalContext.current
+    val uiBlurEnabled = LocalUiBlurEnabled.current
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val lightState = LocalLiquidLightState.current
+    val resolvedHaze = hazeState ?: com.netvio.ui.components.LocalActiveHazeState.current
+    val canBlur = uiBlurEnabled &&
+        !context.isLowEndHardware() &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        resolvedHaze != null
+
+    val fallbackColor = if (isAmoled) {
+        NetvioColors.GlassFallbackAmoled
+    } else {
+        NetvioColors.GlassFallbackDark
+    }
+
+    return this
+        .clip(shape)
+        .then(
+            if (canBlur) {
+                Modifier.hazeEffect(state = resolvedHaze!!) {
+                    backgroundColor = NetvioGlassTokens.backdropBaseColor(isAmoled)
+                    blurRadius = if (isLiquidGlass) {
+                        NetvioLiquidGlassTokens.DialogCrystalBlurRadius
+                    } else {
+                        NetvioGlassTokens.AppleFrostBlurRadius
+                    }
+                    tints = if (isLiquidGlass) {
+                        NetvioLiquidGlassTokens.dialogHazeTints(isAmoled)
+                    } else {
+                        NetvioGlassTokens.appleDarkTints(
+                            material = NetvioGlassTokens.AppleHazeMaterial.REGULAR,
+                            isAmoled = isAmoled
+                        )
+                    }
+                    noiseFactor = if (isLiquidGlass) {
+                        NetvioLiquidGlassTokens.DialogCrystalNoiseFactor
+                    } else {
+                        NetvioGlassTokens.AppleFrostNoiseFactor
+                    }
+                    fallbackTint = HazeTint(fallbackColor)
+                }
+            } else {
+                Modifier.background(fallbackColor, shape)
+            }
+        )
+        .then(
+            when {
+                isLiquidGlass && isBottomSheet -> Modifier.liquidGlassSheetTopRim(
+                    isAmoled = isAmoled,
+                    lightState = lightState
+                )
+                isLiquidGlass -> Modifier.liquidGlassDialogEdgeOverlay(
+                    shape = shape,
+                    isAmoled = isAmoled,
+                    lightState = lightState
+                )
+                else -> Modifier.appleFrostedEdgeIllumination(
+                    shape = shape,
+                    isAmoled = isAmoled,
+                    borderWidth = 0.85.dp,
+                    showBodySheen = false,
+                    showInnerTopGlow = canBlur
+                )
             }
         )
 }
@@ -400,7 +486,7 @@ fun ThinProgress(
 }
 
 /**
- * Animated Watchlist icon: Plus <-> Check with 180ms rotation + crossfade.
+ * Animated Watchlist icon: crisp upright Plus <-> Check crossfade + scale morph.
  */
 @Composable
 fun WatchlistIcon(
@@ -409,11 +495,6 @@ fun WatchlistIcon(
     modifier: Modifier = Modifier
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val rotation by animateFloatAsState(
-        targetValue = if (inWatchlist) 90f else 0f,
-        animationSpec = if (reduceMotion) snap() else tween(durationMillis = Motion.DurationFast, easing = Motion.EaseOutQuint),
-        label = "WatchlistIconRotate"
-    )
 
     AnimatedContent(
         targetState = inWatchlist,
@@ -421,18 +502,22 @@ fun WatchlistIcon(
             if (reduceMotion) {
                 fadeIn(snap()) togetherWith fadeOut(snap())
             } else {
-                fadeIn(animationSpec = tween(Motion.DurationFast)) togetherWith
-                    fadeOut(animationSpec = tween(Motion.DurationExit))
+                (fadeIn(animationSpec = tween(Motion.DurationFast)) +
+                    scaleIn(initialScale = 0.72f, animationSpec = tween(Motion.DurationFast, easing = Motion.EaseOutQuint)))
+                    .togetherWith(
+                        fadeOut(animationSpec = tween(Motion.DurationExit)) +
+                            scaleOut(targetScale = 0.72f, animationSpec = tween(Motion.DurationExit))
+                    )
             }
         },
         label = "WatchlistIconCrossfade",
-        modifier = modifier.graphicsLayer { rotationZ = rotation }
+        modifier = modifier
     ) { active ->
         Icon(
-            imageVector = if (active) Icons.Rounded.Check else Icons.Rounded.Add,
+            imageVector = if (active) Icons.Outlined.Check else Icons.Outlined.Add,
             contentDescription = if (active) "Remove from watchlist" else "Add to watchlist",
             tint = tint,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(20.dp)
         )
     }
 }
@@ -479,7 +564,7 @@ fun SharedScrim(
                     Modifier.hazeEffect(state = resolvedHazeState!!) {
                         backgroundColor = NetvioGlassTokens.backdropBaseColor(isAmoled)
                         blurRadius = if (isLiquidGlass) {
-                            EuthopiarLiquidGlassTokens.OverlayCrystalBlurRadius
+                            NetvioLiquidGlassTokens.OverlayCrystalBlurRadius
                         } else {
                             NetvioGlassTokens.AppleFrostBlurRadius
                         }

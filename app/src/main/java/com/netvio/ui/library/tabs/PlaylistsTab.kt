@@ -34,10 +34,12 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.netvio.R
 import com.netvio.data.repository.Playlist
 import com.netvio.ui.components.NetvioGlassDialog
 import com.netvio.ui.library.LibraryColors
@@ -47,16 +49,14 @@ import com.netvio.ui.library.components.LibraryGlassPill
 import com.netvio.ui.library.components.PlaylistMosaic
 import com.netvio.ui.library.sanitizeTitle
 import com.netvio.ui.theme.Dimens
-import com.netvio.ui.theme.LocalNavigationLayout
-import com.netvio.ui.theme.LocalWindowDimensions
 import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.LocalNavigationLayout
+import com.netvio.ui.theme.LocalWindowDimensions
 import com.netvio.ui.theme.ShapeCard
 import com.netvio.ui.theme.gpuStaggeredEntrance
 import com.netvio.ui.theme.pressable
-import com.netvio.ui.theme.LocalNavigationLayout
-import com.netvio.ui.theme.LocalWindowDimensions
 import com.netvio.ui.theme.rememberAdaptiveHorizontalPadding
 import com.netvio.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
@@ -78,10 +78,10 @@ fun PlaylistsTab(
         val target = playlistToDelete!!
         NetvioGlassDialog(
             onDismissRequest = { playlistToDelete = null },
-            title = "Delete Playlist?",
-            message = "Are you sure you want to delete \"${sanitizeTitle(target.title)}\"? This collection cannot be recovered.",
-            confirmText = "Delete",
-            dismissText = "Cancel",
+            title = stringResource(R.string.library_delete_playlist_title),
+            message = stringResource(R.string.library_delete_playlist_message, sanitizeTitle(target.title)),
+            confirmText = stringResource(R.string.library_action_delete),
+            dismissText = stringResource(R.string.action_cancel),
             icon = Icons.Outlined.DeleteOutline,
             isDestructive = true,
             hazeState = hazeState,
@@ -138,13 +138,13 @@ fun PlaylistsTab(
                     )
                     Spacer(modifier = Modifier.height(Dimens.spacing16))
                     Text(
-                        text = "No playlists yet",
+                        text = stringResource(R.string.library_playlists_empty_title),
                         style = LibraryTypography.title15,
                         color = LibraryColors.TextWhite
                     )
                     Spacer(modifier = Modifier.height(Dimens.spacing8))
                     Text(
-                        text = "Create a playlist to organize movies and series.",
+                        text = stringResource(R.string.library_playlists_empty_subtitle),
                         style = LibraryTypography.metadata11,
                         color = NetvioColors.TextWhite54,
                         textAlign = TextAlign.Center,
@@ -152,7 +152,7 @@ fun PlaylistsTab(
                     )
                     Spacer(modifier = Modifier.height(Dimens.spacing20))
                     LibraryGlassPill(
-                        text = "Create playlist",
+                        text = stringResource(R.string.library_create_playlist),
                         icon = Icons.Outlined.Add,
                         isPrimary = true,
                         onClick = onCreatePlaylistClick,
@@ -181,7 +181,7 @@ fun PlaylistsTab(
             item(key = "new_playlist_tile") {
                 NewPlaylistTile(
                     onClick = onCreatePlaylistClick,
-                    hazeState = hazeState
+                    hazeState = null
                 )
             }
         }
@@ -250,7 +250,11 @@ private fun StaggeredPlaylistTile(
 
         Spacer(modifier = Modifier.height(Dimens.spacing2))
 
-        val countLabel = "${playlist.items.size} ${if (playlist.items.size == 1) "title" else "titles"}"
+        val countLabel = if (playlist.items.size == 1) {
+            stringResource(R.string.library_titles_one)
+        } else {
+            stringResource(R.string.library_titles_many, playlist.items.size)
+        }
         Text(
             text = countLabel,
             style = LibraryTypography.rowSubline.copy(color = NetvioColors.TextWhite54).tabularNumbers(),
@@ -269,13 +273,14 @@ private fun NewPlaylistTile(
     modifier: Modifier = Modifier,
     hazeState: HazeState? = null
 ) {
+    val createPlaylistLabel = stringResource(R.string.library_new_playlist_desc)
     Column(
         modifier = modifier
             .fillMaxWidth()
             .pressable(
                 scaleDown = NetvioMotionTokens.PressScaleLarge,
                 role = Role.Button,
-                onClickLabel = "Create new playlist",
+                onClickLabel = createPlaylistLabel,
                 onClick = onClick
             )
     ) {
@@ -312,7 +317,7 @@ private fun NewPlaylistTile(
         Spacer(modifier = Modifier.height(Dimens.spacing8))
 
         Text(
-            text = "New playlist",
+            text = stringResource(R.string.library_new_playlist),
             style = LibraryTypography.title15,
             color = LibraryColors.TextWhite,
             maxLines = 1,
@@ -322,7 +327,7 @@ private fun NewPlaylistTile(
         Spacer(modifier = Modifier.height(Dimens.spacing2))
 
         Text(
-            text = "Create a collection",
+            text = stringResource(R.string.library_create_collection),
             style = LibraryTypography.rowSubline.copy(color = NetvioColors.TextWhite54),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

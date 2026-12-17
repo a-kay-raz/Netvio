@@ -70,12 +70,26 @@ class ConfigurationBackupManager(private val context: Context) {
         const val BACKUP_VERSION = 3
         const val MAX_BACKUP_SIZE_BYTES = 15 * 1024 * 1024 // 15 MB ceiling
 
+        private val EXCLUDED_BACKUP_KEYS = setOf(
+            "content_region_preset",
+            "content_region_presets",
+            "first_run_completed",
+            "app_language_tag",
+            "last_donation_prompt_timestamp"
+        )
+
         private enum class KeyType { STRING, BOOLEAN, INT, LONG, STRING_SET }
 
         private val PREFERENCES_SCHEMA: Map<String, KeyType> = mapOf(
             // String preferences
             "default_quality" to KeyType.STRING,
             "subtitle_color" to KeyType.STRING,
+            "subtitle_font_style" to KeyType.STRING,
+            "subtitle_edge_style" to KeyType.STRING,
+            "subtitle_bg_style" to KeyType.STRING,
+            "subtitle_animation_style" to KeyType.STRING,
+            "subtitle_vertical_position" to KeyType.STRING,
+            "subtitle_horizontal_align" to KeyType.STRING,
             "custom_download_dir" to KeyType.STRING,
             "active_provider" to KeyType.STRING,
             "card_scale_mode" to KeyType.STRING,
@@ -97,10 +111,10 @@ class ConfigurationBackupManager(private val context: Context) {
             "auto_play_next_episode" to KeyType.BOOLEAN,
             "subtitle_background_enabled" to KeyType.BOOLEAN,
             "subtitle_outline" to KeyType.BOOLEAN,
+            "subtitle_bold" to KeyType.BOOLEAN,
             "wifi_only_downloads" to KeyType.BOOLEAN,
             "first_download_alert_dismissed" to KeyType.BOOLEAN,
             "extra_content_enabled" to KeyType.BOOLEAN,
-            "first_run_completed" to KeyType.BOOLEAN,
             "reduce_motion" to KeyType.BOOLEAN,
             "library_offline_only" to KeyType.BOOLEAN,
             "trakt_scrobble_enabled" to KeyType.BOOLEAN,
@@ -118,6 +132,8 @@ class ConfigurationBackupManager(private val context: Context) {
             // Int preferences
             "seek_interval_seconds" to KeyType.INT,
             "subtitle_size_sp" to KeyType.INT,
+            "subtitle_bg_opacity" to KeyType.INT,
+            "subtitle_vertical_offset_pct" to KeyType.INT,
             "library_last_tab" to KeyType.INT,
             "skip_intro_duration_seconds" to KeyType.INT,
             "skip_outro_duration_seconds" to KeyType.INT,
@@ -154,7 +170,7 @@ class ConfigurationBackupManager(private val context: Context) {
 
             for ((key, value) in allPrefs) {
                 val keyName = key.name
-                if (isSensitiveKey(keyName)) continue
+                if (isSensitiveKey(keyName) || keyName in EXCLUDED_BACKUP_KEYS) continue
 
                 // Check orphan credential states for external sync accounts
                 when (keyName) {
@@ -398,7 +414,6 @@ class ConfigurationBackupManager(private val context: Context) {
      * - Restores Saved Watchlist items to Room Database.
      * - Restores Playback History & Continue Watching to Room Database.
      * - Restores Stremio Addons to AddonRepository.
-     * - Syncs SharedPreferences fallback.
      * - Triggers background repository plugin installation.
      */
     suspend fun applyBackup(root: JSONObject): Result<Unit> = withContext(Dispatchers.IO) {
@@ -420,8 +435,10 @@ class ConfigurationBackupManager(private val context: Context) {
                     while (keys.hasNext()) {
                         val keyName = keys.next()
                         if (isSensitiveKey(keyName)) continue
-                        // The region preset was removed: ignore it in old backups so restore keeps working.
-                        if (keyName == "content_region_preset") continue
+                        // Removed features (region presets, onboarding, language
+                        // switching, donation prompts): ignore their keys in old
+                        // backups so restore keeps working without reviving them.
+                        if (keyName in EXCLUDED_BACKUP_KEYS) continue
 
                         val rawValue = jsonPrefs.get(keyName)
                         val schemaType = PREFERENCES_SCHEMA[keyName]

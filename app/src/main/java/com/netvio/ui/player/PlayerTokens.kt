@@ -16,9 +16,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -47,7 +45,7 @@ import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.NetvioMotionTokens
-import com.netvio.ui.theme.EuthopiarRadii
+import com.netvio.ui.theme.NetvioRadii
 import com.netvio.ui.theme.HairlineWidth
 import com.netvio.ui.theme.HudExitEasing
 import com.netvio.ui.theme.LiquidGlassVariant
@@ -67,6 +65,9 @@ import com.netvio.ui.theme.adaptiveGlassSurface
 import com.netvio.ui.theme.appleFrostedEdgeIllumination
 import com.netvio.ui.theme.isLowEndHardware
 import com.netvio.ui.theme.liquidGlassButtonEdgeOverlay
+import com.netvio.ui.theme.LiquidPressState
+import com.netvio.ui.theme.liquidGlassPressable
+import com.netvio.ui.theme.rememberLiquidPressState
 import dev.chrisbanes.haze.HazeState
 
 /**
@@ -139,8 +140,8 @@ object PlayerTokens {
     val RadiusSmall = ShapeM
     val RadiusMedium = ShapeCard
     val RadiusSheet = ShapeDialog
-    val RadiusSidePanel = RoundedCornerShape(topStart = EuthopiarRadii.sheet, bottomStart = EuthopiarRadii.sheet)
-    val RadiusBottomSheet = RoundedCornerShape(topStart = EuthopiarRadii.sheet, topEnd = EuthopiarRadii.sheet)
+    val RadiusSidePanel = RoundedCornerShape(topStart = NetvioRadii.sheet, bottomStart = NetvioRadii.sheet)
+    val RadiusBottomSheet = RoundedCornerShape(topStart = NetvioRadii.sheet, topEnd = NetvioRadii.sheet)
 
     // =========================================================================
     // 3. ICON SIZES & TOUCH TARGETS (4dp/8dp grid, >=48dp touch targets)
@@ -380,7 +381,9 @@ fun Context.isLowEndDevice(): Boolean = isLowEndHardware()
  */
 fun Modifier.videoOverlayGlass(
     shape: Shape = PlayerTokens.RadiusCircle,
-    hazeStateOverride: HazeState? = null
+    hazeStateOverride: HazeState? = null,
+    pressState: LiquidPressState? = null,
+    pressProgress: Float = 0f
 ): Modifier = composed {
     val context = LocalContext.current
     val view = LocalView.current
@@ -398,8 +401,11 @@ fun Modifier.videoOverlayGlass(
             cornerRadius = 18.dp,
             hazeState = activeHaze,
             appleHazeMaterial = NetvioGlassTokens.AppleHazeMaterial.THIN,
+            pressProgress = pressProgress,
             isAmoled = isAmoled,
-            variant = LiquidGlassVariant.DARK_CRYSTAL
+            variant = LiquidGlassVariant.DARK_CRYSTAL,
+            touchPointNormalized = pressState?.touchNormalized ?: Offset(0.5f, 0.5f),
+            pressState = pressState
         )
     }
 
@@ -415,7 +421,13 @@ fun Modifier.videoOverlayGlass(
         .then(
             when {
                 glassStyle == GlassStyle.LIQUID && !isLowEnd && uiBlurEnabled -> {
-                    Modifier.liquidGlassButtonEdgeOverlay(shape = shape, isAmoled = isAmoled)
+                    Modifier.liquidGlassButtonEdgeOverlay(
+                        shape = shape,
+                        isAmoled = isAmoled,
+                        pressProgress = pressProgress,
+                        touchNormalized = pressState?.touchNormalized ?: Offset(0.5f, 0.5f),
+                        pressState = pressState
+                    )
                 }
                 canBlur -> {
                     Modifier.appleFrostedEdgeIllumination(
@@ -424,7 +436,9 @@ fun Modifier.videoOverlayGlass(
                         borderWidth = HairlineWidth,
                         borderColorOverride = PlayerTokens.VideoOverlayGlassBorder,
                         showBodySheen = false,
-                        showInnerTopGlow = true
+                        showInnerTopGlow = true,
+                        pressProgress = pressProgress,
+                        touchNormalized = pressState?.touchNormalized ?: Offset(0.5f, 0.5f)
                     )
                 }
                 else -> Modifier.border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, shape)
@@ -508,7 +522,9 @@ fun Modifier.sheetLeftHairline(
 
 /**
  * Standardized Player Press Feedback Modifier:
- * GPU-only scale (`PressScaleFactor = 0.97f`) + subtle wash via `drawBehind` (zero modifier-chain churn).
+ * - In [GlassStyle.LIQUID] (non-white controls): full viscoelastic directional droplet stretch,
+ *   3D lens tilt, and coupled 2D elastic recoil matching the rest of the app.
+ * - In [GlassStyle.FROSTED] or solid white primary controls: crisp matte press-in (`0.97f` / `0.96f`).
  * Respects `LocalReduceMotion` via instant `snap()` scale and opacity-only fade.
  */
 fun Modifier.playerPressable(
@@ -518,9 +534,27 @@ fun Modifier.playerPressable(
     onClickLabel: String? = null,
     interactionSource: MutableInteractionSource? = null,
     debounceIntervalMs: Long = 0L,
+    pressState: LiquidPressState? = null,
+    liquidSwellScale: Float = NetvioMotionTokens.LiquidButtonSwellScalePill,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ): Modifier = composed {
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    if (isLiquidGlass && !isWhiteElement) {
+        val activePressState = pressState ?: rememberLiquidPressState()
+        return@composed this.liquidGlassPressable(
+            pressState = activePressState,
+            enabled = enabled,
+            swellScale = liquidSwellScale,
+            role = role,
+            onClickLabel = onClickLabel,
+            interactionSource = interactionSource,
+            debounceIntervalMs = debounceIntervalMs,
+            onLongClick = onLongClick,
+            onClick = onClick
+        )
+    }
+
     val reduceMotion = LocalReduceMotion.current
     val actualSource = interactionSource ?: remember { MutableInteractionSource() }
     val isPressed by actualSource.collectIsPressedAsState()
@@ -589,6 +623,7 @@ fun Modifier.playerPressable(
 
     this
         .graphicsLayer {
+            clip = false
             scaleX = scale
             scaleY = scale
             if (isWhiteElement) {

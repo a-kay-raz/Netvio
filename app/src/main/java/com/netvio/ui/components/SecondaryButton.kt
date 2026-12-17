@@ -28,7 +28,7 @@ import com.netvio.data.preferences.GlassStyle
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.NetvioColors
-import com.netvio.ui.theme.EuthopiarLiquidGlassTokens
+import com.netvio.ui.theme.NetvioLiquidGlassTokens
 import com.netvio.ui.theme.GlassDefaults
 import com.netvio.ui.theme.LiquidGlassVariant
 import com.netvio.ui.theme.LocalGlassStyle
@@ -37,11 +37,15 @@ import com.netvio.ui.theme.ShapeFull
 import com.netvio.ui.theme.SurfaceMid
 import com.netvio.ui.theme.TextPrimary
 import com.netvio.ui.theme.isLowEndHardware
+import com.netvio.ui.theme.adaptiveGlassPressable
+import com.netvio.ui.theme.animateLiquidPressProgress
+import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.LocalLiquidLightState
 import com.netvio.ui.theme.liquidGlassButtonEdgeOverlay
-import com.netvio.ui.theme.pressable
 import com.netvio.ui.theme.appleFrostedEdgeIllumination
 import com.netvio.ui.theme.LocalAmoledMode
-import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.rememberLiquidPressState
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -67,38 +71,48 @@ fun SecondaryButton(
     val isAmoled = LocalAmoledMode.current
     val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
     val isLowEnd = remember(context) { context.isLowEndHardware() }
+    val pressState = rememberLiquidPressState()
+    val pressProgress = animateLiquidPressProgress(
+        isPressed = pressState.isPressed,
+        enabled = enabled && isLiquidGlass
+    )
+    val lightState = LocalLiquidLightState.current
     val canBlur = hazeState != null && uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val backgroundModifier = if (hazeState != null) {
         (if (canBlur) {
             Modifier.hazeEffect(state = hazeState) {
-                backgroundColor = EuthopiarGlassTokens.backdropBaseColor(isAmoled)
+                backgroundColor = NetvioGlassTokens.backdropBaseColor(isAmoled)
                 blurRadius = if (isLiquidGlass) {
-                    EuthopiarLiquidGlassTokens.CrystalBlurRadius
+                    NetvioLiquidGlassTokens.CrystalBlurRadius
                 } else {
-                    EuthopiarGlassTokens.AppleFrostBlurRadius
+                    NetvioGlassTokens.AppleFrostBlurRadius
                 }
                 tints = if (isLiquidGlass) {
-                    EuthopiarLiquidGlassTokens.crystalHazeTints(
+                    NetvioLiquidGlassTokens.crystalHazeTints(
                         isAmoled = isAmoled,
-                        variant = LiquidGlassVariant.DARK_CRYSTAL
+                        variant = LiquidGlassVariant.DARK_CRYSTAL,
+                        pressProgress = pressProgress
                     )
                 } else {
                     GlassDefaults.appleChromeTints(
-                        material = EuthopiarGlassTokens.AppleHazeMaterial.ULTRA_THIN,
+                        material = NetvioGlassTokens.AppleHazeMaterial.ULTRA_THIN,
                         isAmoled = isAmoled
                     )
                 }
-                fallbackTint = HazeTint(EuthopiarGlassTokens.fallbackFill(isAmoled))
-                noiseFactor = if (isLiquidGlass) 0f else EuthopiarGlassTokens.AppleFrostNoiseFactor
+                fallbackTint = HazeTint(NetvioGlassTokens.fallbackFill(isAmoled))
+                noiseFactor = if (isLiquidGlass) 0f else NetvioGlassTokens.AppleFrostNoiseFactor
             }
         } else {
-            Modifier.background(EuthopiarGlassTokens.fallbackFill(isAmoled), ShapeFull)
+            Modifier.background(NetvioGlassTokens.fallbackFill(isAmoled), ShapeFull)
         })
             .then(
                 if (isLiquidGlass) {
                     Modifier.liquidGlassButtonEdgeOverlay(
                         shape = ShapeFull,
-                        isAmoled = isAmoled
+                        isAmoled = isAmoled,
+                        pressProgress = pressProgress,
+                        touchNormalized = pressState.touchNormalized,
+                        lightState = lightState
                     )
                 } else {
                     Modifier.appleFrostedEdgeIllumination(
@@ -110,6 +124,16 @@ fun SecondaryButton(
                     )
                 }
             )
+    } else if (isLiquidGlass) {
+        Modifier
+            .background(SurfaceMid)
+            .liquidGlassButtonEdgeOverlay(
+                shape = ShapeFull,
+                isAmoled = isAmoled,
+                pressProgress = pressProgress,
+                touchNormalized = pressState.touchNormalized,
+                lightState = lightState
+            )
     } else {
         Modifier
             .background(SurfaceMid)
@@ -120,9 +144,16 @@ fun SecondaryButton(
         modifier = modifier
             .height(Dimens.buttonHeight)
             .defaultMinSize(minWidth = 80.dp)
+            .adaptiveGlassPressable(
+                pressState = pressState,
+                enabled = enabled,
+                liquidSwellScale = 1.04f,
+                frostedScaleDown = NetvioMotionTokens.PressScaleLarge,
+                onClickLabel = text,
+                onClick = onClick
+            )
             .clip(ShapeFull)
             .then(backgroundModifier)
-            .pressable(enabled = enabled, onClickLabel = text, onClick = onClick)
             .tvFocusable(shape = ShapeFull)
             .padding(horizontal = Dimens.spacing16),
         verticalAlignment = Alignment.CenterVertically,

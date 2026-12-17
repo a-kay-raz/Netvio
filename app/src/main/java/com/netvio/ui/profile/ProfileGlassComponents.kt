@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.netvio.data.preferences.GlassStyle
 import com.netvio.ui.components.tvFocusable
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.AppGlassTypography
@@ -82,16 +83,21 @@ import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalGlassStyle
+import com.netvio.ui.theme.LocalLiquidLightState
 import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.ShapeDialog
 import com.netvio.ui.theme.ShapeM
 import com.netvio.ui.theme.ShapeS
+import com.netvio.ui.theme.adaptiveGlassPressable
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
-import com.netvio.ui.theme.netvioGlassCard
+import com.netvio.ui.theme.animateLiquidPressProgress
 import com.netvio.ui.theme.euthopiarGlassCard
+import com.netvio.ui.theme.liquidGlassButtonEdgeOverlay
 import com.netvio.ui.theme.pressable
 import com.netvio.ui.theme.rememberGpuToggleProgress
+import com.netvio.ui.theme.rememberLiquidPressState
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 
@@ -131,26 +137,6 @@ object ProfileGlassTokens {
 
     val CachedDashedPathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
 }
-
-/**
- * Frosted-glass backdrop surface delegating to [netvioGlassCard] (respects [LocalUiBlurEnabled],
- * [LocalAmoledMode], API >= 31 gate, and low-end RAM fallback).
- */
-fun Modifier.profileGlassSurface(
-    shape: Shape,
-    hazeState: HazeState? = null,
-    isAmoled: Boolean = false,
-    isActive: Boolean = false,
-    customFill: Color = ProfileGlassTokens.GlassFill,
-    fallbackFill: Color = ProfileGlassTokens.GlassFallbackFill
-): Modifier = netvioGlassCard(
-    shape = shape,
-    hazeState = hazeState,
-    isAmoled = isAmoled,
-    borderWidth = ProfileGlassTokens.HairlineWidthDp,
-    borderColor = if (isActive) ProfileGlassTokens.HairlineBorderActive else ProfileGlassTokens.HairlineBorder,
-    blurRadius = NetvioGlassTokens.BlurRadiusCompact
-)
 
 /**
  * Hairline divider 0.5dp white at 10% opacity.
@@ -226,16 +212,32 @@ fun ProfileGlassPill(
     enabled: Boolean = true,
     fontSize: Int = 13
 ) {
+    val isAmoled = LocalAmoledMode.current
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val lightState = LocalLiquidLightState.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val currentFill = if (isPressed) ProfileGlassTokens.GlassFillPressed else ProfileGlassTokens.GlassFill
+    val pressState = rememberLiquidPressState()
+    val pressProgress = animateLiquidPressProgress(
+        isPressed = pressState.isPressed,
+        enabled = enabled && isLiquidGlass
+    )
+    val currentFill = if (isLiquidGlass) {
+        Color.White.copy(alpha = 0.10f)
+    } else if (isPressed) {
+        ProfileGlassTokens.GlassFillPressed
+    } else {
+        ProfileGlassTokens.GlassFill
+    }
 
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
-            .pressable(
+            .adaptiveGlassPressable(
+                pressState = pressState,
                 enabled = enabled,
-                scaleDown = NetvioMotionTokens.PressScaleLarge,
+                liquidSwellScale = 1.04f,
+                frostedScaleDown = NetvioMotionTokens.PressScaleLarge,
                 interactionSource = interactionSource,
                 role = Role.Button,
                 onClick = onClick
@@ -248,7 +250,19 @@ fun ProfileGlassPill(
                 .height(visualHeight)
                 .clip(CircleShape)
                 .background(currentFill)
-                .border(ProfileGlassTokens.HairlineWidthDp, ProfileGlassTokens.HairlineBorder, CircleShape)
+                .then(
+                    if (isLiquidGlass) {
+                        Modifier.liquidGlassButtonEdgeOverlay(
+                            shape = CircleShape,
+                            isAmoled = isAmoled,
+                            pressProgress = pressProgress,
+                            touchNormalized = pressState.touchNormalized,
+                            lightState = lightState
+                        )
+                    } else {
+                        Modifier.border(ProfileGlassTokens.HairlineWidthDp, ProfileGlassTokens.HairlineBorder, CircleShape)
+                    }
+                )
                 .padding(horizontal = horizontalPadding),
             contentAlignment = Alignment.Center
         ) {
@@ -292,18 +306,26 @@ fun ProfileWhitePillButton(
     isLoading: Boolean = false,
     enabled: Boolean = true
 ) {
+    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(Dimens.buttonHeight)
-            .pressable(
+            .adaptiveGlassPressable(
                 enabled = enabled && !isLoading,
-                scaleDown = NetvioMotionTokens.PressScaleLarge,
+                liquidSwellScale = 1.03f,
+                frostedScaleDown = NetvioMotionTokens.PressScaleLarge,
                 role = Role.Button,
                 onClick = onClick
             )
             .clip(CircleShape)
-            .background(if (enabled) Color.White else Color.White.copy(alpha = 0.40f))
+            .background(
+                when {
+                    !enabled -> Color.White.copy(alpha = 0.40f)
+                    isLiquidGlass -> Color.White.copy(alpha = 0.95f)
+                    else -> Color.White
+                }
+            )
             .tvFocusable(shape = CircleShape),
         contentAlignment = Alignment.Center
     ) {

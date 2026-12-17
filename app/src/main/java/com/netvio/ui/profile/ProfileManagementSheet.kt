@@ -83,7 +83,7 @@ import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
-import com.netvio.ui.theme.netvioGlassCard
+import com.netvio.ui.theme.euthopiarGlassCard
 import com.netvio.ui.theme.rememberWindowDimensions
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -425,7 +425,7 @@ fun ProfileManagementSheet(
                     Box(
                         modifier = Modifier
                             .height(76.dp)
-                            .netvioGlassCard(
+                            .euthopiarGlassCard(
                                 shape = RoundedCornerShape(38.dp),
                                 hazeState = sheetHazeState,
                                 useSpecularBrush = true
@@ -569,7 +569,7 @@ fun ProfileManagementSheet(
                 editingProfile = null
                 isCreatingNew = false
             },
-            onSave = { name, avatarId, role, isKids, plainPin, pinHash, pixelBannerKey ->
+            onSave = { name, avatarId, role, isKids, plainPin, pinHash ->
                 if (editingProfile != null) {
                     val updated = editingProfile!!.copy(
                         name = name,
