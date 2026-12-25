@@ -112,6 +112,7 @@ import com.netvio.ui.icons.LucideIcons
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.TextPrimary
@@ -871,9 +872,9 @@ private fun EpisodeShelfChunkPillsRow(
                             hazeState = null,
                             pressProgress = if (isSelected) 0.7f else 0f,
                             appleHazeMaterial = if (isSelected) {
-                                EuthopiarGlassTokens.AppleHazeMaterial.REGULAR
+                                NetvioGlassTokens.AppleHazeMaterial.REGULAR
                             } else {
-                                EuthopiarGlassTokens.AppleHazeMaterial.ULTRA_THIN
+                                NetvioGlassTokens.AppleHazeMaterial.ULTRA_THIN
                             },
                             isAmoled = isAmoled
                         )

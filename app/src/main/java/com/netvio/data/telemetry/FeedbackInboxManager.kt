@@ -106,7 +106,13 @@ object FeedbackInboxManager {
                     }
                 }
 
-                val accessToken = if (isSignedIn) runCatching { syncManager?.giftClient?.getValidAccessToken() }.getOrNull() else null
+                val accessToken = if (isSignedIn) {
+                    try {
+                        syncManager?.tokenAuthenticator?.getValidAccessToken()
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else null
                 if (isSignedIn && accessToken.isNullOrBlank()) {
                     // Do not fall back to the anonymous bucket and wipe a signed-in user's unread dot.
                     return@launch

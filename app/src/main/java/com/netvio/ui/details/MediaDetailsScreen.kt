@@ -144,6 +144,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -2020,36 +2021,6 @@ fun MediaDetailsScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(
-                            if (canBlurTrailer) {
-                                Modifier.hazeEffect(state = detailsHazeState) {
-                                    backgroundColor = trailerBackdropColor
-                                    blurRadius = if (isLiquidTrailer) {
-                                        NetvioLiquidGlassTokens.OverlayCrystalBlurRadius
-                                    } else {
-                                        NetvioGlassTokens.AppleFrostBlurRadius
-                                    }
-                                    tints = if (isLiquidTrailer) {
-                                        NetvioLiquidGlassTokens.crystalHazeTints(
-                                            isAmoled = isAmoled,
-                                            variant = LiquidGlassVariant.DARK_CRYSTAL
-                                        )
-                                    } else {
-                                        NetvioGlassTokens.appleDarkTints(
-                                            material = NetvioGlassTokens.AppleHazeMaterial.THICK,
-                                            isAmoled = isAmoled,
-                                            customFill = trailerBackdropColor.copy(alpha = 0.84f * (1f - dragProgress * 0.4f))
-                                        )
-                                    }
-                                    noiseFactor = if (isLiquidTrailer) 0f else NetvioGlassTokens.AppleFrostNoiseFactor
-                                    fallbackTint = HazeTint(NetvioGlassTokens.fallbackFill(isAmoled))
-                                }
-                            } else {
-                                Modifier.background(
-                                    trailerBackdropColor.copy(alpha = 0.94f * (1f - dragProgress * 0.4f))
-                                )
-                            }
-                        )
                         .draggable(
                             orientation = Orientation.Vertical,
                             state = rememberDraggableState { delta ->
@@ -2102,24 +2073,24 @@ fun MediaDetailsScreen(
                                     Modifier.hazeEffect(state = detailsHazeState) {
                                         backgroundColor = trailerBackdropColor
                                         blurRadius = if (isLiquidTrailer) {
-                                            EuthopiarLiquidGlassTokens.OverlayCrystalBlurRadius
+                                            NetvioLiquidGlassTokens.OverlayCrystalBlurRadius
                                         } else {
-                                            EuthopiarGlassTokens.AppleFrostBlurRadius
+                                            NetvioGlassTokens.AppleFrostBlurRadius
                                         }
                                         tints = if (isLiquidTrailer) {
-                                            EuthopiarLiquidGlassTokens.crystalHazeTints(
+                                            NetvioLiquidGlassTokens.crystalHazeTints(
                                                 isAmoled = isAmoled,
                                                 variant = LiquidGlassVariant.DARK_CRYSTAL
                                             )
                                         } else {
-                                            EuthopiarGlassTokens.appleDarkTints(
-                                                material = EuthopiarGlassTokens.AppleHazeMaterial.THICK,
+                                            NetvioGlassTokens.appleDarkTints(
+                                                material = NetvioGlassTokens.AppleHazeMaterial.THICK,
                                                 isAmoled = isAmoled,
                                                 customFill = trailerBackdropColor.copy(alpha = 0.84f)
                                             )
                                         }
-                                        noiseFactor = if (isLiquidTrailer) 0f else EuthopiarGlassTokens.AppleFrostNoiseFactor
-                                        fallbackTint = HazeTint(EuthopiarGlassTokens.fallbackFill(isAmoled))
+                                        noiseFactor = if (isLiquidTrailer) 0f else NetvioGlassTokens.AppleFrostNoiseFactor
+                                        fallbackTint = HazeTint(NetvioGlassTokens.fallbackFill(isAmoled))
                                     }
                                 } else {
                                     Modifier.background(trailerBackdropColor.copy(alpha = 0.94f))

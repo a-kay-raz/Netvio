@@ -478,7 +478,7 @@ private fun TrailerSheetMetaAndActions(
                     shape = ShapeFull,
                     cornerRadius = 24.dp,
                     hazeState = hazeState,
-                    appleHazeMaterial = EuthopiarGlassTokens.AppleHazeMaterial.THIN,
+                    appleHazeMaterial = NetvioGlassTokens.AppleHazeMaterial.THIN,
                     pressProgress = watchlistPressProgress,
                     isAmoled = isAmoled,
                     variant = LiquidGlassVariant.DARK_CRYSTAL,

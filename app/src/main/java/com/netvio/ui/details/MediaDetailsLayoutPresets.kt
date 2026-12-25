@@ -98,6 +98,7 @@ import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.EuthopiarMotionTokens
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalReduceMotion
@@ -614,7 +615,7 @@ fun MediaDetailsPresetBlock(
                             shape = RoundedCornerShape(12.dp),
                             cornerRadius = 12.dp,
                             hazeState = null,
-                            appleHazeMaterial = EuthopiarGlassTokens.AppleHazeMaterial.ULTRA_THIN,
+                            appleHazeMaterial = NetvioGlassTokens.AppleHazeMaterial.ULTRA_THIN,
                             isAmoled = LocalAmoledMode.current
                         )
                         .padding(horizontal = 4.dp),
@@ -944,9 +945,9 @@ private fun TokenTonalIconButton(
                 hazeState = null,
                 pressProgress = pressProgress,
                 appleHazeMaterial = if (isActive) {
-                    EuthopiarGlassTokens.AppleHazeMaterial.REGULAR
+                    NetvioGlassTokens.AppleHazeMaterial.REGULAR
                 } else {
-                    EuthopiarGlassTokens.AppleHazeMaterial.ULTRA_THIN
+                    NetvioGlassTokens.AppleHazeMaterial.ULTRA_THIN
                 },
                 isAmoled = isAmoled
             )

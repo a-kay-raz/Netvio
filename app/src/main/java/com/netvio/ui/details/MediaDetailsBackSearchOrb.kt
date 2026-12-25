@@ -80,6 +80,7 @@ import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.AppSmallFontFamily
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.EuthopiarMotionTokens
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalReduceMotion
@@ -226,15 +227,15 @@ fun MediaDetailsBackSearchOrb(
                     hazeState = hazeState,
                     pressProgress = (pressProgress.value + holdRatio.value * 0.35f).coerceIn(0f, 1f),
                     appleHazeMaterial = if (isOverArtwork) {
-                        EuthopiarGlassTokens.AppleHazeMaterial.THIN
+                        NetvioGlassTokens.AppleHazeMaterial.THIN
                     } else {
-                        EuthopiarGlassTokens.AppleHazeMaterial.REGULAR
+                        NetvioGlassTokens.AppleHazeMaterial.REGULAR
                     },
                     isAmoled = isAmoled,
                     customFillColor = scrollDockFraction?.let { frac ->
                         lerp(
-                            EuthopiarGlassTokens.appleDarkFillColor(EuthopiarGlassTokens.AppleHazeMaterial.THIN, isAmoled),
-                            EuthopiarGlassTokens.appleDarkFillColor(EuthopiarGlassTokens.AppleHazeMaterial.REGULAR, isAmoled),
+                            EuthopiarGlassTokens.appleDarkFillColor(NetvioGlassTokens.AppleHazeMaterial.THIN, isAmoled),
+                            EuthopiarGlassTokens.appleDarkFillColor(NetvioGlassTokens.AppleHazeMaterial.REGULAR, isAmoled),
                             frac.coerceIn(0f, 1f)
                         )
                     }
@@ -489,15 +490,15 @@ fun LiquidMuteOrb(
                     hazeState = hazeState,
                     pressProgress = pressProgress.value,
                     appleHazeMaterial = if (isOverArtwork) {
-                        EuthopiarGlassTokens.AppleHazeMaterial.THIN
+                        NetvioGlassTokens.AppleHazeMaterial.THIN
                     } else {
-                        EuthopiarGlassTokens.AppleHazeMaterial.REGULAR
+                        NetvioGlassTokens.AppleHazeMaterial.REGULAR
                     },
                     isAmoled = isAmoled,
                     customFillColor = scrollDockFraction?.let { frac ->
                         lerp(
-                            EuthopiarGlassTokens.appleDarkFillColor(EuthopiarGlassTokens.AppleHazeMaterial.THIN, isAmoled),
-                            EuthopiarGlassTokens.appleDarkFillColor(EuthopiarGlassTokens.AppleHazeMaterial.REGULAR, isAmoled),
+                            EuthopiarGlassTokens.appleDarkFillColor(NetvioGlassTokens.AppleHazeMaterial.THIN, isAmoled),
+                            EuthopiarGlassTokens.appleDarkFillColor(NetvioGlassTokens.AppleHazeMaterial.REGULAR, isAmoled),
                             frac.coerceIn(0f, 1f)
                         )
                     }

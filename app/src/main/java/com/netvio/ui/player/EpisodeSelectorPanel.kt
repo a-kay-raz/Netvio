@@ -789,7 +789,7 @@ private fun EpisodeSelectorHeaderBar(
                     .size(PlayerTokens.TouchTargetMin)
                     .playerPressable(
                         pressState = closePressState,
-                        liquidSwellScale = EuthopiarMotionTokens.LiquidButtonSwellScaleCircle,
+                        liquidSwellScale = NetvioMotionTokens.LiquidButtonSwellScaleCircle,
                         role = Role.Button,
                         onClickLabel = "Close Episodes",
                         onClick = onDismiss

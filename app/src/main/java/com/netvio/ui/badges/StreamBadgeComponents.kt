@@ -30,7 +30,7 @@ import com.netvio.core.streams.MatchedStreamBadge
 import com.netvio.core.streams.StreamBadgeEngine
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.Dimens
-import com.netvio.ui.theme.EuthopiarColors
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.EuthopiarGlassTokens
 import com.netvio.ui.theme.ShapeXS
 
@@ -62,7 +62,7 @@ fun StreamBadgeItem(
             val parsed = StreamBadgeEngine.parseVisibleColorArgb(badge.tagColorHex)?.let { Color(it) }
             when {
                 parsed != null && badge.tagStyle.contains("filled") -> parsed
-                badge.tagStyle.contains("filled") -> EuthopiarColors.SurfaceElevated
+                badge.tagStyle.contains("filled") -> NetvioColors.SurfaceElevated
                 else -> Color.White.copy(alpha = 0.06f)
             }
         }
@@ -70,13 +70,13 @@ fun StreamBadgeItem(
             val parsed = StreamBadgeEngine.parseVisibleColorArgb(badge.borderColorHex)?.let { Color(it) }
             when {
                 parsed != null -> parsed
-                badge.tagStyle.contains("border") -> EuthopiarColors.HairlineBorder
+                badge.tagStyle.contains("border") -> NetvioColors.HairlineBorder
                 else -> Color.Transparent
             }
         }
         val textCol = remember(badge.textColorHex) {
             StreamBadgeEngine.parseVisibleColorArgb(badge.textColorHex)?.let { Color(it) }
-                ?: EuthopiarColors.TextWhite88
+                ?: NetvioColors.TextWhite88
         }
         Box(
             modifier = modifier

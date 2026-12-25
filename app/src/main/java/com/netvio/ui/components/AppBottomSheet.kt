@@ -161,11 +161,13 @@ fun AppBottomSheet(
 fun NetvioSheetDragHandle(
     modifier: Modifier = Modifier,
     isLiquidGlass: Boolean = LocalGlassStyle.current == GlassStyle.LIQUID,
-    isAmoled: Boolean = LocalAmoledMode.current
+    isAmoled: Boolean = LocalAmoledMode.current,
+    drawTopRim: Boolean = true
 ) {
     EuthopiarSheetDragHandle(
         modifier = modifier,
         isLiquidGlass = isLiquidGlass,
-        isAmoled = isAmoled
+        isAmoled = isAmoled,
+        drawTopRim = drawTopRim
     )
 }
