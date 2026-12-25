@@ -315,6 +315,10 @@ fun AppNavHost(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val visibleEntries by navController.visibleEntries.collectAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: NavTab.HOME.route
+    LaunchedEffect(currentRoute) {
+        com.netvio.core.telemetry.CrashBreadcrumbTracker.recordRoute(currentRoute)
+        com.netvio.core.network.VaultCallTelemetry.markScreen(currentRoute)
+    }
     val isFullscreenRoute: (String?) -> Boolean = { route ->
         route != null && (route.startsWith("details") || route.startsWith("player") || route.startsWith("settings/") || route.startsWith("recommender"))
     }
@@ -583,6 +587,7 @@ fun AppNavHost(
                     !isAnyFullscreenVisible &&
                     navbarVisible.value
                 val navbarHazeModifier = if (needsNavbarHaze) Modifier.hazeSource(state = navbarHazeState) else Modifier
+                var pendingDetailsSearchQuery by remember { mutableStateOf<String?>(null) }
                 Box(modifier = Modifier.fillMaxSize()) {
                     Box(
                         modifier = Modifier
@@ -828,7 +833,9 @@ fun AppNavHost(
                     },
                     onOpenRecommender = {
                         navController.navigateSafely("recommender")
-                    }
+                    },
+                    initialQuery = pendingDetailsSearchQuery,
+                    onInitialQueryConsumed = { pendingDetailsSearchQuery = null }
                 )
             }
 
@@ -843,10 +850,10 @@ fun AppNavHost(
                     navArgument("posterUrl") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("logoUrl") { type = NavType.StringType; nullable = true; defaultValue = null }
                 ),
-                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
-                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
-                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
-                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
+                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion, isRtl = isRtl) },
+                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion, isRtl = isRtl) },
+                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion, isRtl = isRtl) },
+                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion, isRtl = isRtl) }
             ) { backStackEntry ->
                 val rawMediaId = backStackEntry.arguments?.getString("mediaId") ?: return@composable
                 val mediaId = safeDecode(rawMediaId)
@@ -935,6 +942,14 @@ fun AppNavHost(
                     },
                     onOpenRecommender = {
                         navController.navigateSafely("recommender")
+                    },
+                    onNavigateToSearch = { query ->
+                        pendingDetailsSearchQuery = query
+                        navController.navigateSafely(NavTab.SEARCH.route) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     }
                 )
             }
@@ -1398,6 +1413,19 @@ fun AppNavHost(
                 popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) {
                 com.netvio.ui.settings.pages.AppearanceSettingsPage(
+                    onBack = { navController.popBackStack() },
+                    onOpenTypography = { navController.navigateSafely("settings/appearance/typography") }
+                )
+            }
+
+            composable(
+                route = "settings/appearance/typography",
+                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
+                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
+                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
+                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
+            ) {
+                com.netvio.ui.settings.pages.TypographySettingsPage(
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -1500,6 +1528,19 @@ fun AppNavHost(
             }
 
             composable(
+                route = "settings/help_feedback",
+                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
+                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
+                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
+                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
+            ) {
+                com.netvio.ui.settings.pages.HelpAndFeedbackSettingsPage(
+                    onBack = { navController.popBackStack() },
+                    onShowMessage = { snackbarController.show(it) }
+                )
+            }
+
+            composable(
                 route = "recommender",
                 enterTransition = {
                     if (reduceMotion) {
@@ -1561,6 +1602,22 @@ fun AppNavHost(
                 Modifier
             }
 
+            var showNavbarProfileSwitcher by remember { mutableStateOf(false) }
+            var showNavbarProfileManagement by remember { mutableStateOf(false) }
+            val feedbackUnreadCount by com.netvio.data.telemetry.FeedbackInboxManager.unreadCount.collectAsState()
+            val pendingReplyAlert by com.netvio.data.telemetry.FeedbackInboxManager.pendingReplyAlert.collectAsState()
+
+            LaunchedEffect(pendingReplyAlert) {
+                val msg = pendingReplyAlert ?: return@LaunchedEffect
+                com.netvio.data.telemetry.FeedbackInboxManager.consumePendingReplyAlert()
+                snackbarController.show(
+                    message = msg,
+                    actionLabel = "View"
+                ) {
+                    navController.navigateSafely("settings/help_feedback")
+                }
+            }
+
             if (windowDimensions.useSideNavigationRail && !currentRoute.startsWith("player")) {
                 FrostedNavigationRail(
                     currentRoute = currentRoute,
@@ -1569,8 +1626,10 @@ fun AppNavHost(
                     isVisible = navbarVisible.value && !isAnyFullscreenVisible,
                     profileAvatarId = activeProfile.avatarId,
                     profileName = activeProfile.name,
+                    showProfileUnreadDot = feedbackUnreadCount > 0,
                     onTabSelected = onSelectNavTab,
                     onTabReselected = onReselectNavTab,
+                    onProfileLongPress = { showNavbarProfileSwitcher = true },
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .then(ignitionNavModifier)
@@ -1583,12 +1642,31 @@ fun AppNavHost(
                     style = navbarStyle,
                     onTabSelected = onSelectNavTab,
                     onTabReselected = onReselectNavTab,
+                    onProfileLongPress = { showNavbarProfileSwitcher = true },
                     isVisible = navbarVisible.value && !isAnyFullscreenVisible,
                     profileAvatarId = activeProfile.avatarId,
                     profileName = activeProfile.name,
+                    showProfileUnreadDot = feedbackUnreadCount > 0,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .then(ignitionNavModifier)
+                )
+            }
+
+            if (showNavbarProfileSwitcher) {
+                QuickProfileSwitcherDialog(
+                    onDismissRequest = { showNavbarProfileSwitcher = false },
+                    onManageProfilesClick = {
+                        showNavbarProfileSwitcher = false
+                        showNavbarProfileManagement = true
+                    },
+                    hazeState = overlayHazeState
+                )
+            }
+
+            if (showNavbarProfileManagement) {
+                com.netvio.ui.profile.ProfileManagementSheet(
+                    onDismiss = { showNavbarProfileManagement = false }
                 )
             }
                     }

@@ -136,7 +136,12 @@ data class ServerSourceOption(
     val sourceType: String? = null,
     val technicalTags: List<String> = emptyList(),
     val languageBadge: String? = null,
-    val description: String? = null
+    val description: String? = null,
+    val isCloudStream: Boolean = false,
+    val audioLanguages: List<String> = emptyList(),
+    val isMultiAudio: Boolean = false,
+    val matchedBadges: List<com.netvio.core.streams.MatchedStreamBadge> = emptyList(),
+    val badgeCoveredSlots: Set<com.netvio.core.streams.StreamBadgeSlot> = emptySet(),
 )
 
 data class VideoQualityOption(
@@ -213,6 +218,8 @@ data class PlayerUiState(
     val aspectRatioMode: AspectRatioMode = AspectRatioMode.FIT,
     val videoDecoderMode: VideoDecoderMode = VideoDecoderMode.AUTO,
     val activeVideoDecoderName: String? = null,
+    val audioDecoderMode: AudioDecoderMode = AudioDecoderMode.AUTO,
+    val activeAudioDecoderName: String? = null,
     val playerInstanceVersion: Int = 0,
     val controlsVisible: Boolean = true,
     val hasPrevEpisode: Boolean = false,
@@ -264,7 +271,11 @@ data class PlayerUiState(
     val logoUrl: String? = null,
     val genres: List<String> = emptyList(),
     val rating: String? = null,
-    val contentRating: String? = null
+    val contentRating: String? = null,
+    val pendingCloudStreamWarning: ServerSourceOption? = null,
+    val preferredAudioLanguageCode: String = "en",
+    val preferredQualityLabel: String = "Auto",
+    val onlyCloudStreamsFound: Boolean = false
 )
 
 data class MediaFormatInfo(
@@ -313,6 +324,21 @@ class PlayerViewModel(
     private var activePlaybackSubtitles: List<SubtitleTrack> = emptyList()
     private var activePlaybackIsOffline: Boolean = false
     private var attemptedSoftwareFallbackForCurrentSource: Boolean = false
+    private var attemptedFfmpegAudioFallbackForCurrentSource: Boolean = false
+    private val resumeGuard = SessionResumeGuard()
+    private val hasExitedPlayer = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var activePlayerListener: Player.Listener? = null
+    private var lastTickerWallMs: Long = 0L
+    private var readySettleElapsedMs: Long = 0L
+    private var awaitingReadySettle: Boolean = false
+    private var unseekableNoticeShown: Boolean = false
+    private var shorterCutNoticeShown: Boolean = false
+    private var userPreferredSubtitleLanguage: String = "en"
+    private val sessionServerPositions = mutableMapOf<String, Long>()
+    private var preloadedNextEpisodeKey: String? = null
+    private var preloadedNextEpisodeJob: Job? = null
+    private var preloadedNextEpisodeStreams: List<StreamSource> = emptyList()
+    private var episodeProgressJob: Job? = null
     private var userDefaultQuality: String = "Auto"
     private var streamJob: Job? = null
     private var tickerJob: Job? = null
@@ -384,6 +410,9 @@ class PlayerViewModel(
     private var lastReportedTracks: Tracks? = null
     private val failedServerIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val failedAudioTrackIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val probedHlsAudioUrls = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val inFlightLatencyUrls = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private var hasManualAudioTrackSelection: Boolean = false
     private var pendingSeekTargetMs: Long? = null
     private var seekDebounceJob: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -496,6 +525,26 @@ class PlayerViewModel(
                 sortPrefHeight = qualityPreferenceHeight(q)
             }
         }
+        viewModelScope.launch {
+            com.netvio.data.badges.StreamBadgeManager.getInstance(getApplication())
+                .activeRuleset
+                .collect { ruleset ->
+                    val currentServers = _uiState.value.availableServers
+                    if (currentServers.isEmpty()) return@collect
+                    val restamped = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                        currentServers.map { stampStreamBadges(it, ruleset) }
+                    }
+                    _uiState.update { state ->
+                        val updatedSelected = state.selectedServer?.let { sel ->
+                            restamped.firstOrNull { it.id == sel.id } ?: stampStreamBadges(sel, ruleset)
+                        }
+                        state.copy(
+                            availableServers = restamped,
+                            selectedServer = updatedSelected,
+                        )
+                    }
+                }
+        }
     }
 
     private fun registerNetworkCallback() {
@@ -558,6 +607,28 @@ class PlayerViewModel(
         viewModelScope.launch {
             preferencesRepository.defaultQuality.collect { q ->
                 userDefaultQuality = q
+                _uiState.update { it.copy(preferredQualityLabel = q) }
+            }
+        }
+        viewModelScope.launch {
+            preferencesRepository.audioDecoderMode.collect { raw ->
+                val mode = AudioDecoderMode.fromPreference(raw)
+                _uiState.update { it.copy(audioDecoderMode = mode) }
+            }
+        }
+        viewModelScope.launch {
+            preferencesRepository.preferredAudioLanguage.collect { code ->
+                if (!hasManualAudioTrackSelection) {
+                    userPreferredAudioLanguage = code.takeIf { it != "auto" }
+                }
+                _uiState.update { it.copy(preferredAudioLanguageCode = code) }
+                applyPreferredTrackLanguages()
+            }
+        }
+        viewModelScope.launch {
+            preferencesRepository.preferredSubtitleLanguage.collect { code ->
+                userPreferredSubtitleLanguage = code
+                applyPreferredTrackLanguages()
             }
         }
         viewModelScope.launch {
@@ -633,11 +704,16 @@ class PlayerViewModel(
         }
     }
 
-    private fun initExoPlayer(decoderModeOverride: VideoDecoderMode? = null) {
+    private fun initExoPlayer(
+        decoderModeOverride: VideoDecoderMode? = null,
+        audioDecoderModeOverride: AudioDecoderMode? = null
+    ) {
         val context = getApplication<Application>()
 
         tickerJob?.cancel()
         exoPlayer?.let { previous ->
+            activePlayerListener?.let { runCatching { previous.removeListener(it) } }
+            activePlayerListener = null
             runCatching { previous.stop() }
             runCatching { previous.release() }
         }
@@ -659,7 +735,24 @@ class PlayerViewModel(
                 VideoDecoderMode.AUTO
             }
         }
-        val hwAccel = activeDecoderMode != VideoDecoderMode.SOFTWARE
+        val activeAudioDecoderMode = audioDecoderModeOverride ?: kotlinx.coroutines.runBlocking {
+            try {
+                AudioDecoderMode.fromPreference(preferencesRepository.audioDecoderMode.first())
+            } catch (_: Throwable) {
+                AudioDecoderMode.AUTO
+            }
+        }
+        val initialPrefAudioLang = kotlinx.coroutines.runBlocking {
+            try { preferencesRepository.preferredAudioLanguage.first() } catch (_: Throwable) { "en" }
+        }
+        val initialPrefSubLang = kotlinx.coroutines.runBlocking {
+            try { preferencesRepository.preferredSubtitleLanguage.first() } catch (_: Throwable) { "en" }
+        }
+        if (!hasManualAudioTrackSelection) {
+            userPreferredAudioLanguage = initialPrefAudioLang.takeIf { it != "auto" }
+        }
+        _uiState.update { it.copy(preferredAudioLanguageCode = initialPrefAudioLang) }
+        userPreferredSubtitleLanguage = initialPrefSubLang
         val audioPassthrough = kotlinx.coroutines.runBlocking {
             try {
                 preferencesRepository.audioPassthroughEnabled.first()
@@ -675,16 +768,19 @@ class PlayerViewModel(
             }
         }
 
-        // Clamp buffer size based on user setting and device memory to prevent OOM on lower-RAM devices
+        // Clamp buffer size strictly by app Java heap limit (memoryClass), NOT total system RAM,
+        // so 6GB-12GB phones with a 256MB ART heap cap never allocate 100MB of ExoPlayer byte[] buffers.
         val actManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        val memInfo = ActivityManager.MemoryInfo()
-        actManager?.getMemoryInfo(memInfo)
-        val totalRamMb = (memInfo.totalMem / (1024 * 1024)).toInt()
-        val isHighRam = (actManager?.memoryClass ?: 192) >= 384 || totalRamMb > 4500
-        val maxRamBytes = if (isHighRam) 128 * 1024 * 1024 else 64 * 1024 * 1024
-        val requestedBytes = bufferMb.coerceIn(25, 100) * 1024 * 1024
+        val heapClassMb = actManager?.memoryClass ?: 192
+        val maxRamBytes = when {
+            heapClassMb >= 512 -> 64 * 1024 * 1024
+            heapClassMb >= 384 -> 48 * 1024 * 1024
+            heapClassMb >= 256 -> 32 * 1024 * 1024
+            else -> 20 * 1024 * 1024
+        }
+        val requestedBytes = bufferMb.coerceIn(16, 100) * 1024 * 1024
         val targetBytes = requestedBytes.coerceAtMost(maxRamBytes)
-        val bufferScale = bufferMb.coerceIn(25, 100) / 50f
+        val bufferScale = bufferMb.coerceIn(16, 100) / 50f
         val minBufferMs = (20_000 * bufferScale).toInt().coerceIn(10_000, 45_000)
         val maxBufferMs = (50_000 * bufferScale).toInt().coerceIn(25_000, 100_000)
 
@@ -725,18 +821,31 @@ class PlayerViewModel(
                     out
                 )
 
-                // 2. Fallback: Register FfmpegAudioRenderer as software fallback for codecs
-                // not natively licensed or supported by device platform HAL (AC-3, E-AC-3, TrueHD, DTS).
-                if (out.none { it.javaClass.name.contains("FfmpegAudioRenderer") }) {
-                    try {
-                        val ffmpegRenderer = androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer(
-                            eventHandler,
-                            eventListener,
-                            audioSink
-                        )
-                        out.add(ffmpegRenderer)
-                    } catch (t: Throwable) {
-                        android.util.Log.w("PlayerViewModel", "Could not instantiate FfmpegAudioRenderer: ${t.message}")
+                // 2. Register FfmpegAudioRenderer according to AudioDecoderMode (type-safe check avoids R8 obfuscation)
+                val existingFfmpegIndex = out.indexOfFirst {
+                    it is androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
+                }
+                val preferFfmpeg = activeAudioDecoderMode == AudioDecoderMode.FFMPEG
+                val allowFfmpeg = activeAudioDecoderMode != AudioDecoderMode.SYSTEM
+                if (allowFfmpeg) {
+                    if (existingFfmpegIndex < 0) {
+                        try {
+                            val ffmpegRenderer = androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer(
+                                eventHandler,
+                                eventListener,
+                                audioSink
+                            )
+                            if (preferFfmpeg) {
+                                out.add(0, ffmpegRenderer)
+                            } else {
+                                out.add(ffmpegRenderer)
+                            }
+                        } catch (t: Throwable) {
+                            android.util.Log.w("PlayerViewModel", "Could not instantiate FfmpegAudioRenderer: ${t.message}")
+                        }
+                    } else if (preferFfmpeg && existingFfmpegIndex > 0) {
+                        val ffmpeg = out.removeAt(existingFfmpegIndex)
+                        out.add(0, ffmpeg)
                     }
                 }
             }
@@ -843,10 +952,10 @@ class PlayerViewModel(
             }
         }.apply {
             setMediaCodecSelector(VideoDecoderMediaCodecSelector(activeDecoderMode))
-            if (hwAccel) {
-                setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-            } else {
-                setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            when (activeAudioDecoderMode) {
+                AudioDecoderMode.FFMPEG -> setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+                AudioDecoderMode.SYSTEM -> setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+                AudioDecoderMode.AUTO -> setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             }
             setEnableDecoderFallback(true)
             // Use high-precision software Sonic WSOLA audio time-stretching for 100% jitter-free speed changes at 1.25x, 1.5x, 2x
@@ -854,14 +963,22 @@ class PlayerViewModel(
         }
 
         val trackSelector = DefaultTrackSelector(context).apply {
-            setParameters(
-                buildUponParameters()
-                    .setAllowInvalidateSelectionsOnRendererCapabilitiesChange(true)
-                    .setAllowVideoMixedMimeTypeAdaptiveness(true)
-                    .setAllowVideoNonSeamlessAdaptiveness(true)
-                    .setAllowAudioMixedMimeTypeAdaptiveness(true)
-                    .setAllowAudioMixedChannelCountAdaptiveness(true)
-            )
+            val paramsBuilder = buildUponParameters()
+                .setAllowInvalidateSelectionsOnRendererCapabilitiesChange(true)
+                .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                .setAllowVideoNonSeamlessAdaptiveness(true)
+                .setAllowAudioMixedMimeTypeAdaptiveness(true)
+                .setAllowAudioMixedChannelCountAdaptiveness(true)
+            userPreferredAudioLanguage?.takeIf { it.isNotBlank() && it != "auto" }?.let {
+                paramsBuilder.setPreferredAudioLanguage(it)
+            }
+            when (userPreferredSubtitleLanguage.lowercase()) {
+                "off" -> paramsBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                "auto", "" -> paramsBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                else -> paramsBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .setPreferredTextLanguage(userPreferredSubtitleLanguage)
+            }
+            setParameters(paramsBuilder)
         }
 
         val okHttpDataSourceFactory = OkHttpDataSource.Factory(com.netvio.core.network.PlayerPlaybackNetworking.playbackHttpClient)
@@ -916,7 +1033,7 @@ class PlayerViewModel(
             audioDspManager.setAudioSessionId(initSessionId)
         }
 
-        player.addListener(object : Player.Listener {
+        val listener = object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 if (audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId > 0) {
                     audioDspManager.setAudioSessionId(audioSessionId)
@@ -972,30 +1089,50 @@ class PlayerViewModel(
                         _uiState.update { it.copy(isBuffering = true) }
                     }
                     Player.STATE_READY -> {
-                        val deferredSeek = pendingDeferredSeekMs
-                        if (deferredSeek != null && deferredSeek > 0L) {
-                            pendingDeferredSeekMs = null
-                            player.seekTo(deferredSeek)
-                            _uiState.update { it.copy(isBuffering = true, currentPositionMs = deferredSeek) }
-                            return
-                        }
-
                         starvationConsecutiveSeconds = 0
                         val duration = player.duration.takeIf { it > 0 } ?: _uiState.value.durationMs
+                        val isLiveOrOffline = activePlaybackIsOffline || _uiState.value.isOfflinePlayback ||
+                            currentType == MediaType.LIVE_TV || isCurrentLiveStream || _uiState.value.isLiveStream
 
-                        // Honeypot Resilience: detect short warning/honeypot clips (< 95s) for full Movies/TV/Anime (only if auto-selected)
-                        if (_uiState.value.smartFailoverEnabled && !userExplicitServerSelection && duration in 1000L..95000L && _uiState.value.mediaType in listOf(MediaType.MOVIE, MediaType.TV_SERIES, MediaType.ANIME)) {
+                        // Classify duration BEFORE any deferred seek so bogus notice/short clips never mark complete or auto-advance.
+                        val clipClass = if (_uiState.value.mediaType in listOf(MediaType.MOVIE, MediaType.TV_SERIES, MediaType.ANIME)) {
+                            resumeGuard.classifyActiveDuration(duration, isLiveOrOffline = isLiveOrOffline)
+                        } else {
+                            ClipDurationClass.NORMAL
+                        }
+
+                        if (clipClass == ClipDurationClass.BOGUS_SHORT) {
                             val badServer = _uiState.value.selectedServer
                             if (badServer != null && badServer.id !in failedServerIds) {
                                 failedServerIds.add(badServer.id)
-                                val remaining = _uiState.value.availableServers.filterNot { it.id in failedServerIds }
-                                if (remaining.isNotEmpty()) {
-                                    val nextServer = remaining.first()
-                                    showToast("Notice/warning clip detected (${duration / 1000}s). Switching to ${nextServer.serverName}...")
-                                    selectServer(nextServer)
-                                    return
-                                }
                             }
+                            val remaining = _uiState.value.availableServers.filter { it.id !in failedServerIds && !it.isCloudStream }
+                            if (remaining.isNotEmpty()) {
+                                val nextServer = remaining.first()
+                                showToast("Short/notice clip detected (${duration / 1000}s). Switching to ${nextServer.serverName}...")
+                                selectServer(nextServer, isUserExplicit = false)
+                                return
+                            } else {
+                                showToast("Warning: this source is only ${duration / 1000}s — saved progress is protected.")
+                            }
+                        } else if (clipClass == ClipDurationClass.PLAUSIBLE_SHORTER_CUT && !shorterCutNoticeShown) {
+                            shorterCutNoticeShown = true
+                            showToast("Different cut length detected — adjusting resume safely.")
+                        }
+
+                        val deferredSeek = pendingDeferredSeekMs
+                        if (deferredSeek != null && deferredSeek > 0L) {
+                            pendingDeferredSeekMs = null
+                            val safeSeek = if (duration > 0L) resumeGuard.clampTargetForDuration(deferredSeek, duration) else deferredSeek
+                            readySettleElapsedMs = 0L
+                            awaitingReadySettle = true
+                            player.seekTo(safeSeek)
+                            _uiState.update { it.copy(isBuffering = true, currentPositionMs = safeSeek, durationMs = if (duration > 0L) duration else it.durationMs) }
+                            return
+                        }
+
+                        if (resumeGuard.phase == ResumeGuardPhase.SEEKING_RESUME || resumeGuard.phase == ResumeGuardPhase.SEEKING_USER) {
+                            awaitingReadySettle = true
                         }
 
                         _uiState.update {
@@ -1019,17 +1156,32 @@ class PlayerViewModel(
                     }
                     Player.STATE_ENDED -> {
                         _uiState.update { it.copy(isBuffering = false, isPlaying = false) }
-                        val endSaveJob = savePlaybackProgress(
-                            notifyCloud = false,
-                            triggerScrobble = true,
-                            scrobbleAction = "stop"
-                        )
-                        playbackSyncCoordinator.onPlaybackEndedOrExited(endSaveJob)
-                        if (_uiState.value.selectedSleepTimer == SleepTimerOption.END_OF_EPISODE) {
-                            _uiState.update { it.copy(selectedSleepTimer = SleepTimerOption.OFF) }
-                            showToast("Bedtime sleep timer: paused at end of episode")
-                        } else if (isAutoPlayNextEnabled && _uiState.value.hasNextEpisode) {
-                            playNextEpisode()
+                        if (resumeGuard.clipClass == ClipDurationClass.BOGUS_SHORT) {
+                            val badServer = _uiState.value.selectedServer
+                            if (badServer != null) failedServerIds.add(badServer.id)
+                            val remaining = _uiState.value.availableServers.filter { it.id !in failedServerIds && !it.isCloudStream }
+                            if (remaining.isNotEmpty()) {
+                                val nextServer = remaining.first()
+                                showToast("Notice/short clip ended — trying ${nextServer.serverName}...")
+                                selectServer(nextServer, isUserExplicit = false)
+                            }
+                            return
+                        }
+                        if (resumeGuard.canTriggerUpNextOrAutoAdvance()) {
+                            val endSaveJob = savePlaybackProgress(
+                                notifyCloud = false,
+                                triggerScrobble = true,
+                                scrobbleAction = "stop"
+                            )
+                            playbackSyncCoordinator.onPlaybackEndedOrExited(endSaveJob)
+                            if (_uiState.value.selectedSleepTimer == SleepTimerOption.END_OF_EPISODE) {
+                                _uiState.update { it.copy(selectedSleepTimer = SleepTimerOption.OFF) }
+                                showToast("Bedtime sleep timer: paused at end of episode")
+                            } else if (isAutoPlayNextEnabled && _uiState.value.hasNextEpisode) {
+                                playNextEpisode()
+                            }
+                        } else {
+                            showToast("Playback ended before resume position — saved progress is protected.")
                         }
                     }
                     Player.STATE_IDLE -> {
@@ -1055,11 +1207,13 @@ class PlayerViewModel(
                         applyNightModeDrc()
                     }
                     playbackSyncCoordinator.onPlaybackResumed()
-                    val pos = exoPlayer?.currentPosition ?: _uiState.value.currentPositionMs
-                    val dur = exoPlayer?.duration?.takeIf { it > 0L } ?: _uiState.value.durationMs
+                    val pos = exoPlayer?.currentPosition?.takeIf { it > 0L } ?: _playbackProgress.value.currentPositionMs
+                    val dur = exoPlayer?.duration?.takeIf { it > 0L } ?: _playbackProgress.value.durationMs.takeIf { it > 0L } ?: _uiState.value.durationMs
                     val pct = if (dur > 0L) (pos.toFloat() / dur.toFloat()) * 100f else 0f
-                    persistenceScope.launch {
-                        dispatchScrobble("start", pct, forceAction = false)
+                    if (resumeGuard.canTriggerScrobble("start")) {
+                        persistenceScope.launch {
+                            dispatchScrobble("start", pct, forceAction = false)
+                        }
                     }
                 } else {
                     savePlaybackProgress(
@@ -1067,7 +1221,9 @@ class PlayerViewModel(
                         triggerScrobble = true,
                         scrobbleAction = "pause"
                     )
-                    playbackSyncCoordinator.onPlaybackPaused()
+                    if (resumeGuard.phase == ResumeGuardPhase.LANDED) {
+                        playbackSyncCoordinator.onPlaybackPaused()
+                    }
                 }
             }
 
@@ -1076,7 +1232,7 @@ class PlayerViewModel(
                 newPosition: Player.PositionInfo,
                 reason: Int
             ) {
-                if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK && resumeGuard.phase == ResumeGuardPhase.LANDED) {
                     playbackSyncCoordinator.onPlaybackSeeked()
                 }
             }
@@ -1131,7 +1287,7 @@ class PlayerViewModel(
                                         )
                                         val updatedServer = server.copy(streamSource = updatedSource)
                                         _uiState.update { it.copy(selectedServer = updatedServer) }
-                                        playStreamSource(updatedSource, streamResult?.subtitles ?: emptyList(), seekToPosition = exoPlayer?.currentPosition ?: _uiState.value.currentPositionMs)
+                                        playStreamSource(updatedSource, streamResult?.subtitles ?: emptyList(), seekToPosition = resolveResumePositionForSwitch())
                                     }
                                 }
                                 return
@@ -1153,7 +1309,7 @@ class PlayerViewModel(
                             )
                             val updatedServer = server.copy(streamSource = updatedSource)
                             _uiState.update { it.copy(selectedServer = updatedServer) }
-                            playStreamSource(updatedSource, streamResult?.subtitles ?: emptyList(), seekToPosition = exoPlayer?.currentPosition ?: _uiState.value.currentPositionMs)
+                            playStreamSource(updatedSource, streamResult?.subtitles ?: emptyList(), seekToPosition = resolveResumePositionForSwitch())
                             return
                         }
                     }
@@ -1195,15 +1351,19 @@ class PlayerViewModel(
                     } catch (_: Throwable) {}
                 }
 
-                // 1. Audio Decoder / Audio Renderer Recovery
-                val isAudioError = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
-                        error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
-                        error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
-                        error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED ||
+                // 1. Audio Decoder / Audio Renderer Recovery (strictly scoped to audio so video failures never mute audio)
+                val looksExplicitlyVideo = error.cause is androidx.media3.exoplayer.video.MediaCodecVideoDecoderException ||
+                        error.message?.contains("MediaCodecVideoRenderer", ignoreCase = true) == true ||
+                        error.message?.contains("video/", ignoreCase = true) == true
+                val looksAudioCause = error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED ||
                         error.message?.contains("MediaCodecAudioRenderer", ignoreCase = true) == true ||
                         error.message?.contains("AudioRenderer", ignoreCase = true) == true ||
+                        error.message?.contains("AudioTrack", ignoreCase = true) == true ||
                         error.message?.contains("audio/", ignoreCase = true) == true ||
-                        error.cause?.message?.contains("Audio", ignoreCase = true) == true
+                        error.cause?.message?.contains("Audio", ignoreCase = true) == true ||
+                        error.cause?.message?.contains("audio/", ignoreCase = true) == true
+                val isAudioError = !looksExplicitlyVideo && looksAudioCause
 
                 if (isAudioError) {
                     val tracks = exoPlayer?.currentTracks
@@ -1237,9 +1397,22 @@ class PlayerViewModel(
 
                     if (fallback != null) {
                         showToast("Switching to compatible audio track: ${fallback.displayName}...")
-                        selectAudioTrack(fallback)
+                        selectAudioTrack(fallback, isUserExplicit = false)
                         exoPlayer?.prepare()
                         exoPlayer?.play()
+                        return
+                    } else if (_uiState.value.audioDecoderMode != AudioDecoderMode.FFMPEG &&
+                        !attemptedFfmpegAudioFallbackForCurrentSource &&
+                        activePlaybackSource != null
+                    ) {
+                        attemptedFfmpegAudioFallbackForCurrentSource = true
+                        val resumePos = resolveResumePositionForSwitch()
+                        showToast("Audio codec unsupported — retrying with FFmpeg decoder...")
+                        switchAudioDecoderRuntime(
+                            mode = AudioDecoderMode.FFMPEG,
+                            persistPreference = false,
+                            resumePositionMs = resumePos
+                        )
                         return
                     } else {
                         // Disable audio track to allow uninterrupted video playback rather than failing completely
@@ -1303,7 +1476,7 @@ class PlayerViewModel(
                         activePlaybackSource != null
                     ) {
                         attemptedSoftwareFallbackForCurrentSource = true
-                        val resumePos = (pendingDeferredSeekMs ?: exoPlayer?.currentPosition?.takeIf { it > 0L } ?: _uiState.value.currentPositionMs).coerceAtLeast(0L)
+                        val resumePos = resolveResumePositionForSwitch()
                         android.util.Log.w(
                             "PlayerViewModel",
                             "Hardware video decoder failed (${error.errorCodeName}). Switching live to Software (SW) at ${resumePos}ms"
@@ -1324,10 +1497,11 @@ class PlayerViewModel(
                         }
                         val non4kFallback = _uiState.value.availableServers.firstOrNull {
                             it.id !in failedServerIds &&
+                                    !it.isCloudStream &&
                                     !it.resolutionLabel.contains("2160") &&
                                     !it.resolutionLabel.contains("4k", ignoreCase = true)
                         }
-                        val fallback = non4kFallback ?: _uiState.value.availableServers.firstOrNull { it.id !in failedServerIds }
+                        val fallback = non4kFallback ?: _uiState.value.availableServers.firstOrNull { it.id !in failedServerIds && !it.isCloudStream }
                         if (fallback != null) {
                             showToast("Stream exceeds hardware decoder limits. Switching to ${fallback.serverName} (${fallback.resolutionLabel})...")
                             selectServer(fallback, isUserExplicit = false)
@@ -1362,7 +1536,8 @@ class PlayerViewModel(
                                 )
                                 val updatedServer = currentServer.copy(streamSource = updatedSource)
                                 _uiState.update { it.copy(selectedServer = updatedServer) }
-                                playStreamSource(updatedSource, streamResult?.subtitles ?: emptyList(), seekToPosition = exoPlayer?.currentPosition ?: _uiState.value.currentPositionMs)
+                                com.netvio.ui.player.sequential.SequentialStreamManager.clearPinnedUrls()
+                                playStreamSource(updatedSource, streamResult?.subtitles ?: emptyList(), seekToPosition = resolveResumePositionForSwitch())
                             }
                             return@launch
                         } else {
@@ -1387,7 +1562,7 @@ class PlayerViewModel(
 
                 if (isTransientIo && currentServer != null && transientIoRetryCount < 3) {
                     transientIoRetryCount++
-                    val resumePos = (pendingDeferredSeekMs ?: exoPlayer?.currentPosition?.takeIf { it > 0L } ?: _uiState.value.currentPositionMs).coerceAtLeast(0L)
+                    val resumePos = resolveResumePositionForSwitch()
                     android.util.Log.i("PlayerViewModel", "Transient playback IO error ($transientIoRetryCount/3) on ${currentServer.serverName}. Auto-recovering at ${resumePos}ms...")
                     viewModelScope.launch {
                         kotlinx.coroutines.delay(200L)
@@ -1427,7 +1602,9 @@ class PlayerViewModel(
                     }
                 }
             }
-        })
+        }
+        activePlayerListener = listener
+        player.addListener(listener)
 
         // Diagnostic AnalyticsListener for format tracking, decoder initialization, and playback state monitoring
         player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
@@ -1475,6 +1652,7 @@ class PlayerViewModel(
                     "PlayerAnalytics",
                     "onAudioDecoderInitialized: decoder=$decoderName, durationMs=$initializationDurationMs"
                 )
+                _uiState.update { it.copy(activeAudioDecoderName = decoderName) }
             }
 
             override fun onPlayerError(
@@ -1508,10 +1686,104 @@ class PlayerViewModel(
             it.copy(
                 videoDecoderMode = activeDecoderMode,
                 activeVideoDecoderName = null,
+                audioDecoderMode = activeAudioDecoderMode,
+                activeAudioDecoderName = null,
                 playerInstanceVersion = it.playerInstanceVersion + 1
             )
         }
         startPositionTicker()
+    }
+
+    fun setAudioDecoderMode(mode: AudioDecoderMode) {
+        val currentMode = _uiState.value.audioDecoderMode
+        if (currentMode == mode && _uiState.value.userError == null) {
+            resetAutoHideTimer()
+            return
+        }
+        attemptedFfmpegAudioFallbackForCurrentSource = mode == AudioDecoderMode.FFMPEG
+        val toastText = when (mode) {
+            AudioDecoderMode.FFMPEG -> "Switched to FFmpeg audio decoder"
+            AudioDecoderMode.SYSTEM -> "Switched to System audio decoder"
+            AudioDecoderMode.AUTO -> "Audio decoder set to Auto (System + FFmpeg fallback)"
+        }
+        showToast(toastText)
+        switchAudioDecoderRuntime(mode = mode, persistPreference = true)
+        resetAutoHideTimer()
+    }
+
+    private fun switchAudioDecoderRuntime(
+        mode: AudioDecoderMode,
+        persistPreference: Boolean,
+        resumePositionMs: Long? = null
+    ) {
+        if (persistPreference) {
+            viewModelScope.launch {
+                preferencesRepository.setAudioDecoderMode(mode.prefValue)
+            }
+        }
+        val savedSource = activePlaybackSource ?: _uiState.value.selectedServer?.streamSource
+        val savedSubtitles = activePlaybackSubtitles
+        val savedOffline = activePlaybackIsOffline || _uiState.value.isOfflinePlayback
+        val savedPos = resumePositionMs ?: resolveResumePositionForSwitch()
+        val savedSpeed = _uiState.value.playbackSpeed.coerceIn(0.25f, 3.0f)
+
+        _uiState.update {
+            it.copy(
+                audioDecoderMode = mode,
+                activeAudioDecoderName = null,
+                isLoading = savedSource != null,
+                isBuffering = savedSource != null,
+                userError = null,
+                errorMessage = null
+            )
+        }
+
+        initExoPlayer(
+            decoderModeOverride = _uiState.value.videoDecoderMode,
+            audioDecoderModeOverride = mode
+        )
+        if (savedSpeed != 1.0f) {
+            exoPlayer?.playbackParameters = PlaybackParameters(savedSpeed)
+        }
+        if (savedSource != null) {
+            playStreamSourceInternal(
+                source = savedSource,
+                subtitles = savedSubtitles,
+                seekToPosition = savedPos.takeIf { it > 0L },
+                isOffline = savedOffline
+            )
+        }
+    }
+
+    private fun applyPreferredTrackLanguages() {
+        val player = exoPlayer ?: return
+        val builder = player.trackSelectionParameters.buildUpon()
+        val audioPref = userPreferredAudioLanguage
+        if (!audioPref.isNullOrBlank() && audioPref != "auto") {
+            builder.setPreferredAudioLanguage(audioPref)
+        }
+        when (userPreferredSubtitleLanguage.lowercase()) {
+            "off" -> builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            "auto", "" -> builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            else -> builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setPreferredTextLanguage(userPreferredSubtitleLanguage)
+        }
+        player.trackSelectionParameters = builder.build()
+    }
+
+    private fun shouldAutoSelectSubtitle(language: String?): Boolean {
+        val pref = userPreferredSubtitleLanguage.trim().lowercase()
+        if (pref == "off") return false
+        if (pref == "auto" || pref.isBlank()) return true
+        return PlaybackLanguageOptions.matchesLanguage(language, pref)
+    }
+
+    private fun resolveResumePositionForSwitch(): Long {
+        return resumeGuard.resolveResumePositionForSwitch(
+            pendingSeekTargetMs = pendingDeferredSeekMs ?: pendingSeekTargetMs,
+            playerPositionMs = exoPlayer?.currentPosition,
+            liveProgressMs = _playbackProgress.value.currentPositionMs
+        )
     }
 
     fun setVideoDecoderMode(mode: VideoDecoderMode) {
@@ -1545,10 +1817,7 @@ class PlayerViewModel(
         val savedSource = activePlaybackSource ?: _uiState.value.selectedServer?.streamSource
         val savedSubtitles = activePlaybackSubtitles
         val savedOffline = activePlaybackIsOffline || _uiState.value.isOfflinePlayback
-        val savedPos = (resumePositionMs
-            ?: pendingDeferredSeekMs
-            ?: exoPlayer?.currentPosition?.takeIf { it > 0L }
-            ?: _uiState.value.currentPositionMs).coerceAtLeast(0L)
+        val savedPos = (resumePositionMs ?: resolveResumePositionForSwitch()).coerceAtLeast(0L)
         val savedSpeed = _uiState.value.playbackSpeed.coerceIn(0.25f, 3.0f)
 
         _uiState.update {
@@ -1562,7 +1831,10 @@ class PlayerViewModel(
             )
         }
 
-        initExoPlayer(decoderModeOverride = mode)
+        initExoPlayer(
+            decoderModeOverride = mode,
+            audioDecoderModeOverride = _uiState.value.audioDecoderMode
+        )
         if (savedSpeed != 1.0f) {
             exoPlayer?.playbackParameters = PlaybackParameters(savedSpeed)
         }
@@ -1609,7 +1881,7 @@ class PlayerViewModel(
             activePlaybackSource != null
         ) {
             attemptedSoftwareFallbackForCurrentSource = true
-            val resumePos = (pendingDeferredSeekMs ?: exoPlayer?.currentPosition?.takeIf { it > 0L } ?: _uiState.value.currentPositionMs).coerceAtLeast(0L)
+            val resumePos = resolveResumePositionForSwitch()
             android.util.Log.w("PlayerViewModel", "Offline playback error (${error.errorCodeName}); retrying with Software (SW) decoder at ${resumePos}ms")
             showToast("Retrying download with Software (SW) decoder…")
             switchDecoderRuntime(
@@ -1635,7 +1907,7 @@ class PlayerViewModel(
             failedServerIds.add(currentServer.id)
         }
         val otherServers = _uiState.value.availableServers
-            .filter { it.id !in failedServerIds }
+            .filter { it.id !in failedServerIds && !it.isCloudStream }
             .sortedBy { if (it.healthCategory == ServerHealthCategory.UNWATCHABLE) 1 else 0 }
         if (otherServers.isNotEmpty()) {
             val fallback = otherServers.first()
@@ -1695,7 +1967,27 @@ class PlayerViewModel(
     ) {
         val isTv = (type == MediaType.TV_SERIES || type == MediaType.ANIME) && type != MediaType.LIVE_TV
         val isSameShowTransition = isTv && !currentMediaId.isNullOrBlank() && currentMediaId == mediaId
+        hasExitedPlayer.set(false)
+        unseekableNoticeShown = false
+        shorterCutNoticeShown = false
+        awaitingReadySettle = false
+        readySettleElapsedMs = 0L
+        attemptedFfmpegAudioFallbackForCurrentSource = false
+        if (!isSameShowTransition) {
+            currentOriginalLanguage = null
+            sessionServerPositions.clear()
+        }
         val nextSessionSpeed = if (isSameShowTransition) pre2xSpeed.coerceIn(0.25f, 3.0f) else 1.0f
+        val requestedEpisodeKey = "${mediaId}_s${season ?: 0}_e${episode ?: 0}"
+        val consumedPreloadedStreams = if (preloadedNextEpisodeKey == requestedEpisodeKey && preloadedNextEpisodeStreams.isNotEmpty()) {
+            preloadedNextEpisodeStreams
+        } else {
+            emptyList()
+        }
+        preloadedNextEpisodeJob?.cancel()
+        preloadedNextEpisodeJob = null
+        preloadedNextEpisodeKey = null
+        preloadedNextEpisodeStreams = emptyList()
         val targetEpisodeData = when {
             isTv && season != null && episode != null -> {
                 if (!episodeData.isNullOrBlank() && episodeData.contains(":")) episodeData else "$mediaId:$season:$episode"
@@ -1783,6 +2075,7 @@ class PlayerViewModel(
         } catch (_: Throwable) {}
         p2pStateJob?.cancel()
         streamJob?.cancel()
+        episodeProgressJob?.cancel()
         subtitleJob?.cancel()
         currentLoadedDetail = null
         lastReportedTracks = null
@@ -1836,7 +2129,8 @@ class PlayerViewModel(
         _playbackProgress.value = PlaybackProgressState()
 
         streamJob = viewModelScope.launch(Dispatchers.IO) {
-            val historyId = PlaybackHistoryEntity.buildId(provider, mediaId, season, episode)
+            val activeProfileId = com.netvio.data.profile.ProfileManager.getInstance(getApplication()).activeProfile.value?.id ?: "default_user"
+            val historyId = PlaybackHistoryEntity.buildId(provider, mediaId, season, episode, activeProfileId)
             val legacyId = if (isTv && season != null && episode != null) "${mediaId}_s${season}_e${episode}" else mediaId
             val savedProgress = libraryRepository.getPlaybackProgress(historyId, provider, mediaId, season, episode)
                 ?: libraryRepository.getPlaybackProgress(legacyId)
@@ -1848,14 +2142,16 @@ class PlayerViewModel(
                     currentBackdropUrl = savedProgress.backdropUrl?.takeIf { it.isNotBlank() } ?: savedProgress.posterUrl?.takeIf { it.isNotBlank() }
                 }
             }
-            val resumePosition = if (savedProgress != null && savedProgress.currentPositionMs > 5000L && !savedProgress.isCompleted) {
-                savedProgress.currentPositionMs
-            } else {
-                null
-            }
 
             val effectiveEnriched = cachedEnriched
                 ?: com.netvio.core.util.TmdbBridge.loadCachedEnrichedDetails(mediaId, isTv)
+            val initialMetadataRuntimeMs = (effectiveEnriched?.runtimeMinutes?.takeIf { it > 0 }?.toLong() ?: 0L) * 60_000L
+            resumeGuard.beginSession(
+                savedPositionMs = if (savedProgress != null && !savedProgress.isCompleted) savedProgress.currentPositionMs else 0L,
+                savedDurationMs = savedProgress?.durationMs ?: 0L,
+                metadataDurationMs = initialMetadataRuntimeMs
+            )
+            val resumePosition = resumeGuard.coldResumeTargetMs
             if (cachedEnriched == null && effectiveEnriched != null) {
                 if (currentImdbId == null && !effectiveEnriched.imdbId.isNullOrBlank()) {
                     currentImdbId = effectiveEnriched.imdbId
@@ -1895,6 +2191,12 @@ class PlayerViewModel(
                         val currentEpItem = loadedEpisodes.firstOrNull {
                             it.seasonNumber == curSeason && it.episodeNumber == curEpisode
                         }
+                        val epExpectedMs = StreamDurationGuard.parseDurationTextToMs(currentEpItem?.duration)
+                            .takeIf { it > 0L }
+                            ?: StreamDurationGuard.parseDurationTextToMs(detail.duration)
+                        if (epExpectedMs > resumeGuard.expectedDurationMs) {
+                            resumeGuard.updateExpectedDurationMs(epExpectedMs)
+                        }
                         val nextEp = findNextEpisode(loadedEpisodes, curSeason, curEpisode)
                         val prevEp = findPrevEpisode(loadedEpisodes, curSeason, curEpisode)
 
@@ -1922,7 +2224,8 @@ class PlayerViewModel(
                         _uiState.update { it.copy(isEpisodesLoading = false) }
                     }
                 }
-                launch {
+                episodeProgressJob?.cancel()
+                episodeProgressJob = viewModelScope.launch(Dispatchers.IO) {
                     libraryRepository.getPlaybackForMedia(mediaId).collect { list ->
                         val map = list.mapNotNull { item ->
                             val s = item.seasonNumber
@@ -2192,6 +2495,41 @@ class PlayerViewModel(
                     MediaType.MOVIE -> "movie"
                 }
 
+                if (consumedPreloadedStreams.isNotEmpty()) {
+                    val preloadedOptions = consumedPreloadedStreams.mapIndexed { idx, s ->
+                        collectedStreams.add(s)
+                        createServerSourceOption(
+                            s = s,
+                            sIndex = idx + 1,
+                            originalLanguage = currentOriginalLanguage,
+                            mediaType = currentType,
+                            hasDebrid = hasDebrid
+                        )
+                    }
+                    streamResult = StreamResult(collectedStreams, collectedSubtitles)
+                    val sortedPreloaded = deduplicateAndSortServers(preloadedOptions, hasDebrid = hasDebrid)
+                    val prefHeight = qualityPreferenceHeight(preferencesRepository.defaultQuality.firstOrNull() ?: "Auto")
+                    val bestPreloaded = pickBestAutoPlayCandidate(sortedPreloaded, hasDebrid, prefHeight)
+                    if (bestPreloaded != null) {
+                        hasStartedPlayback = true
+                        playbackStartTimestampMs = System.currentTimeMillis()
+                        withContext(Dispatchers.Main) {
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    userError = null,
+                                    errorMessage = null,
+                                    onlyCloudStreamsFound = false,
+                                    availableServers = sortedPreloaded,
+                                    selectedServer = bestPreloaded
+                                )
+                            }
+                            playStreamSource(bestPreloaded.streamSource, collectedSubtitles, seekToPosition = resumePosition)
+                        }
+                        rebuildUnifiedQualityOptions()
+                    }
+                }
+
                 repository.getStreamFlow(
                     episodeData = targetEpisodeData,
                     providerName = provider,
@@ -2228,10 +2566,11 @@ class PlayerViewModel(
                                     val updatedSelected = updatedList.find { it.id == state.selectedServer?.id }
                                         ?: updatedList.find { computeTransportKey(it.streamSource) == state.selectedServer?.let { s -> computeTransportKey(s.streamSource) } }
                                         ?: state.selectedServer
-                                        ?: option
+                                        ?: option.takeUnless { it.isCloudStream }
                                     state.copy(
                                         availableServers = updatedList,
-                                        selectedServer = updatedSelected
+                                        selectedServer = updatedSelected,
+                                        onlyCloudStreamsFound = if (!option.isCloudStream) false else state.onlyCloudStreamsFound
                                     )
                                 }
                                 rebuildUnifiedQualityOptions()
@@ -2246,12 +2585,12 @@ class PlayerViewModel(
                                 // immediately when this emission is it, ahead of auto-pick below.
                                 playPreselectedIfMatch(option, collectedSubtitles, resumePosition)
 
-                                // FAST PLAYBACK: Readiness Window (450ms) & Auto-Start
+                                // FAST PLAYBACK: Readiness Window (450ms) & Auto-Start (never auto-plays cloud download streams)
                                 val curSelected = _uiState.value.selectedServer
                                 // Suppressed while a picked stream is pending: the picked stream
                                 // must win over the 0ms prime candidate and the 450ms window.
                                 val needsStart = preselectedStreamKey == null && !userExplicitServerSelection && (!hasStartedPlayback || _uiState.value.errorMessage != null || _uiState.value.userError != null || (curSelected != null && curSelected.id in failedServerIds))
-                                if (needsStart) {
+                                if (needsStart && !option.isCloudStream) {
                                     val prefQualityStr = preferencesRepository.defaultQuality.firstOrNull() ?: "Auto"
                                     val prefHeight = qualityPreferenceHeight(prefQualityStr)
 
@@ -2262,7 +2601,7 @@ class PlayerViewModel(
                                         hasStartedPlayback = true
                                         playbackStartTimestampMs = System.currentTimeMillis()
                                         withContext(Dispatchers.Main) {
-                                            _uiState.update { it.copy(isLoading = false, userError = null, errorMessage = null, selectedServer = option) }
+                                            _uiState.update { it.copy(isLoading = false, userError = null, errorMessage = null, onlyCloudStreamsFound = false, selectedServer = option) }
                                             playStreamSource(option.streamSource, collectedSubtitles, seekToPosition = resumePosition)
                                         }
                                     } else if (!hasStartedPlayback) {
@@ -2273,50 +2612,48 @@ class PlayerViewModel(
                                             fastStartJob = viewModelScope.launch {
                                                 delay(readinessWindowMs)
                                                 if (isActive && !hasStartedPlayback) {
-                                                    hasStartedPlayback = true
-                                                    playbackStartTimestampMs = System.currentTimeMillis()
-                                                    withContext(Dispatchers.Main) {
-                                                        val candidates = _uiState.value.availableServers.filter {
-                                                            it.id !in failedServerIds && it.healthCategory != ServerHealthCategory.UNWATCHABLE
+                                                    val bestServer = pickBestAutoPlayCandidate(_uiState.value.availableServers, hasDebrid, prefHeight)
+                                                    if (bestServer != null) {
+                                                        hasStartedPlayback = true
+                                                        playbackStartTimestampMs = System.currentTimeMillis()
+                                                        withContext(Dispatchers.Main) {
+                                                            _uiState.update { it.copy(isLoading = false, userError = null, errorMessage = null, onlyCloudStreamsFound = false, selectedServer = bestServer) }
+                                                            playStreamSource(bestServer.streamSource, collectedSubtitles, seekToPosition = resumePosition)
                                                         }
-                                                        val bestServer = candidates.maxByOrNull {
-                                                            scoreServerForInitialAutoPlay(it, hasDebrid, prefHeight)
-                                                        } ?: _uiState.value.availableServers.firstOrNull { it.id !in failedServerIds } ?: option
-
-                                                        _uiState.update { it.copy(isLoading = false, userError = null, errorMessage = null, selectedServer = bestServer) }
-                                                        playStreamSource(bestServer.streamSource, collectedSubtitles, seekToPosition = resumePosition)
                                                     }
                                                 }
                                             }
                                         }
                                     } else {
                                         // Recovery from failed server
-                                        val candidates = _uiState.value.availableServers.filter {
-                                            it.id !in failedServerIds && it.healthCategory != ServerHealthCategory.UNWATCHABLE
-                                        }
-                                        val bestServer = candidates.maxByOrNull {
-                                            scoreServerForInitialAutoPlay(it, hasDebrid, prefHeight)
-                                        } ?: _uiState.value.availableServers.firstOrNull { it.id !in failedServerIds } ?: option
-                                        playbackStartTimestampMs = System.currentTimeMillis()
-                                        withContext(Dispatchers.Main) {
-                                            _uiState.update { it.copy(isLoading = false, userError = null, errorMessage = null, selectedServer = bestServer) }
-                                            playStreamSource(bestServer.streamSource, collectedSubtitles, seekToPosition = resumePosition)
+                                        val bestServer = pickBestAutoPlayCandidate(_uiState.value.availableServers, hasDebrid, prefHeight)
+                                        if (bestServer != null) {
+                                            playbackStartTimestampMs = System.currentTimeMillis()
+                                            withContext(Dispatchers.Main) {
+                                                _uiState.update { it.copy(isLoading = false, userError = null, errorMessage = null, onlyCloudStreamsFound = false, selectedServer = bestServer) }
+                                                playStreamSource(bestServer.streamSource, collectedSubtitles, seekToPosition = resumePosition)
+                                            }
                                         }
                                     }
-                                } else if (hasStartedPlayback && !userExplicitServerSelection && !autoUpgradedOnce && curSelected != null) {
+                                } else if (hasStartedPlayback && !userExplicitServerSelection && !autoUpgradedOnce && curSelected != null && !option.isCloudStream) {
                                     val withinUpgradeWindow = !videoFrameRendered || (System.currentTimeMillis() - playbackStartTimestampMs <= 8_000L)
                                     if (withinUpgradeWindow && option.id !in failedServerIds && option.healthCategory != ServerHealthCategory.UNWATCHABLE) {
-                                        val prefQualityStr = userDefaultQuality
                                         val prefHeight = sortPrefHeight
                                         val curHeight = parseResolutionHeight(curSelected.resolutionLabel.ifBlank { curSelected.streamSource.quality })
                                         val newHeight = parseResolutionHeight(option.resolutionLabel.ifBlank { option.streamSource.quality })
                                         val curMatchesPref = if (prefHeight >= 2160) curHeight >= 2160 else curHeight == prefHeight
                                         val newMatchesPref = if (prefHeight >= 2160) newHeight >= 2160 else newHeight == prefHeight
+                                        val curAudioTier = SmartStreamSelection.resolveAudioMatchTier(curSelected.audioLanguages, curSelected.isMultiAudio, userPreferredAudioLanguage)
+                                        val newAudioTier = SmartStreamSelection.resolveAudioMatchTier(option.audioLanguages, option.isMultiAudio, userPreferredAudioLanguage)
+                                        val audioImproved = userPreferredAudioLanguage?.takeIf { it.isNotBlank() && it != "auto" } != null &&
+                                            curAudioTier in setOf(AudioMatchTier.UNKNOWN, AudioMatchTier.MISMATCH) &&
+                                            newAudioTier in setOf(AudioMatchTier.EXACT, AudioMatchTier.MULTI_EXPLICIT)
                                         val curScore = scoreServerForInitialAutoPlay(curSelected, hasDebrid, prefHeight)
                                         val newScore = scoreServerForInitialAutoPlay(option, hasDebrid, prefHeight)
-                                        // Upgrade if current stream did NOT match user's preferred quality (or had weaker match confidence)
-                                        // and the newly arrived stream matches preferred quality with a significantly better score (+45).
-                                        val shouldUpgrade = (!curMatchesPref && newMatchesPref && newScore >= curScore + 45.0 && option.streamSource.matchScore >= 0.75) ||
+                                        // Upgrade if current stream did NOT match user's preferred quality/audio (or had weaker match confidence)
+                                        // and the newly arrived stream matches preferred quality/audio with a significantly better score (+45).
+                                        val shouldUpgrade = (audioImproved && newScore >= curScore + 45.0 && option.streamSource.matchScore >= 0.70) ||
+                                                (!curMatchesPref && newMatchesPref && newScore >= curScore + 45.0 && option.streamSource.matchScore >= 0.75) ||
                                                 (curSelected.streamSource.matchScore < 0.80 && option.streamSource.matchScore >= 0.80 && newScore >= curScore + 60.0)
                                         if (shouldUpgrade) {
                                             autoUpgradedOnce = true
@@ -2357,8 +2694,8 @@ class PlayerViewModel(
                                         url = emission.track.url,
                                         headers = emission.track.headers
                                     )
-                                    val isEng = emission.track.language.contains("eng", ignoreCase = true)
-                                    val shouldAutoSelect = _uiState.value.selectedSubtitle.id == "off" && (isEng || collectedSubtitles.size == 1)
+                                    val shouldAutoSelect = _uiState.value.selectedSubtitle.id == "off" &&
+                                        shouldAutoSelectSubtitle(emission.track.language)
                                     _uiState.update { state ->
                                         state.copy(
                                             availableSubtitles = (state.availableSubtitles + opt).distinctBy { it.url ?: it.id },
@@ -2392,7 +2729,41 @@ class PlayerViewModel(
 
                         if (backupEp != null && backupEp.data.isNotBlank() && backupEp.data != targetEpisodeData) {
                             android.util.Log.i("PlayerViewModel", "Retrying getStreamFlow with fresh episode data for S${curSeason}E$curEpisode")
-                            repository.getStreamFlow(
+                            if (consumedPreloadedStreams.isNotEmpty()) {
+                    val preloadedOptions = consumedPreloadedStreams.mapIndexed { idx, s ->
+                        collectedStreams.add(s)
+                        createServerSourceOption(
+                            s = s,
+                            sIndex = idx + 1,
+                            originalLanguage = currentOriginalLanguage,
+                            mediaType = currentType,
+                            hasDebrid = hasDebrid
+                        )
+                    }
+                    streamResult = StreamResult(collectedStreams, collectedSubtitles)
+                    val sortedPreloaded = deduplicateAndSortServers(preloadedOptions, hasDebrid = hasDebrid)
+                    val prefHeight = qualityPreferenceHeight(preferencesRepository.defaultQuality.firstOrNull() ?: "Auto")
+                    val bestPreloaded = pickBestAutoPlayCandidate(sortedPreloaded, hasDebrid, prefHeight)
+                    if (bestPreloaded != null) {
+                        hasStartedPlayback = true
+                        playbackStartTimestampMs = System.currentTimeMillis()
+                        withContext(Dispatchers.Main) {
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    userError = null,
+                                    errorMessage = null,
+                                    availableServers = sortedPreloaded,
+                                    selectedServer = bestPreloaded
+                                )
+                            }
+                            playStreamSource(bestPreloaded.streamSource, collectedSubtitles, seekToPosition = resumePosition)
+                        }
+                        rebuildUnifiedQualityOptions()
+                    }
+                }
+
+                repository.getStreamFlow(
                                 episodeData = backupEp.data,
                                 providerName = provider,
                                 mediaType = candidateMediaType,
@@ -2432,11 +2803,11 @@ class PlayerViewModel(
                                             playPreselectedIfMatch(option, collectedSubtitles, resumePosition)
                                             val curSelected = _uiState.value.selectedServer
                                             val needsStart = preselectedStreamKey == null && !userExplicitServerSelection && (!hasStartedPlayback || _uiState.value.errorMessage != null || _uiState.value.userError != null || (curSelected != null && curSelected.id in failedServerIds))
-                                            if (needsStart) {
+                                            if (needsStart && !option.isCloudStream) {
+                                                val targetServer = _uiState.value.availableServers.firstOrNull { it.id !in failedServerIds && !it.isCloudStream } ?: option
                                                 hasStartedPlayback = true
                                                 withContext(Dispatchers.Main) {
-                                                    val targetServer = _uiState.value.availableServers.firstOrNull { it.id !in failedServerIds } ?: option
-                                                    _uiState.update { it.copy(isLoading = false, userError = null, errorMessage = null, selectedServer = targetServer) }
+                                                    _uiState.update { it.copy(isLoading = false, userError = null, errorMessage = null, onlyCloudStreamsFound = false, selectedServer = targetServer) }
                                                     playStreamSource(targetServer.streamSource, collectedSubtitles, seekToPosition = resumePosition)
                                                 }
                                                 if (isExternalSubtitlesEnabled && collectedSubtitles.isEmpty()) {
@@ -2471,8 +2842,8 @@ class PlayerViewModel(
                                                     url = emission.track.url,
                                                     headers = emission.track.headers
                                                 )
-                                                val isEng = emission.track.language.contains("eng", ignoreCase = true)
-                                                val shouldAutoSelect = _uiState.value.selectedSubtitle.id == "off" && (isEng || collectedSubtitles.size == 1)
+                                                val shouldAutoSelect = _uiState.value.selectedSubtitle.id == "off" &&
+                                                    shouldAutoSelectSubtitle(emission.track.language)
                                                 _uiState.update { state ->
                                                     state.copy(
                                                         availableSubtitles = (state.availableSubtitles + opt).distinctBy { it.url ?: it.id },
@@ -2499,9 +2870,6 @@ class PlayerViewModel(
                     val hasDebrid = isUserDebridActive()
                     val prefQualityStr = preferencesRepository.defaultQuality.firstOrNull() ?: "Auto"
                     val prefHeight = qualityPreferenceHeight(prefQualityStr)
-                    val candidates = _uiState.value.availableServers.filter {
-                        it.id !in failedServerIds && it.healthCategory != ServerHealthCategory.UNWATCHABLE
-                    }
                     // Pre-selected stream (long-press picker): if the picked stream arrived
                     // but never matched during the collect (e.g. it came from the retry
                     // flow), play it here. A stale key degrades gracefully to best-server
@@ -2510,16 +2878,31 @@ class PlayerViewModel(
                     val preselectedServer = preselectedKey?.let { key ->
                         _uiState.value.availableServers.firstOrNull { matchesPreselectedStreamKey(it.streamSource, key) }
                     }
-                    val bestServer = preselectedServer ?: candidates.maxByOrNull {
-                        scoreServerForInitialAutoPlay(it, hasDebrid, prefHeight)
-                    } ?: _uiState.value.availableServers.firstOrNull { it.id !in failedServerIds }
+                    val bestServer = preselectedServer
+                        ?: pickBestAutoPlayCandidate(_uiState.value.availableServers, hasDebrid, prefHeight)
                     if (bestServer != null) {
                         if (preselectedServer != null) userExplicitServerSelection = true
                         this@PlayerViewModel.preselectedStreamKey = null
                         hasStartedPlayback = true
                         withContext(Dispatchers.Main) {
-                            _uiState.update { it.copy(isLoading = false, userError = null, errorMessage = null, selectedServer = bestServer) }
+                            _uiState.update { it.copy(isLoading = false, userError = null, errorMessage = null, onlyCloudStreamsFound = false, selectedServer = bestServer) }
                             playStreamSource(bestServer.streamSource, collectedSubtitles, seekToPosition = resumePosition)
+                        }
+                    } else if (_uiState.value.availableServers.any { it.isCloudStream } && _uiState.value.availableServers.none { !it.isCloudStream }) {
+                        // Owner spec: never auto-play download-style cloud streams — open Sources so user chooses explicitly
+                        withContext(Dispatchers.Main) {
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    isBuffering = false,
+                                    userError = null,
+                                    errorMessage = null,
+                                    onlyCloudStreamsFound = true,
+                                    activeSidePanel = PlayerSidePanelType.SOURCES,
+                                    controlsVisible = true
+                                )
+                            }
+                            showToast("Only cloud download streams found — pick one manually")
                         }
                     }
                 }
@@ -2864,6 +3247,11 @@ class PlayerViewModel(
         fastStartJob?.cancel()
         fastStartJob = null
         attemptedSoftwareFallbackForCurrentSource = false
+        attemptedFfmpegAudioFallbackForCurrentSource = false
+        awaitingReadySettle = false
+        readySettleElapsedMs = 0L
+        unseekableNoticeShown = false
+        shorterCutNoticeShown = false
         _uiState.update { it.copy(userError = null, errorMessage = null) }
 
         val activeScraper = com.netvio.core.js.JsPluginStorage.getInstanceOrNull()?.scrapersFlow?.value?.find {
@@ -2893,7 +3281,7 @@ class PlayerViewModel(
             val selServer = _uiState.value.selectedServer
             val cachedLatency = probedLatencies[source.url]
             val isUnwatchable = selServer?.healthCategory == ServerHealthCategory.UNWATCHABLE ||
-                    cachedLatency?.second == ServerHealthCategory.UNWATCHABLE
+                    cachedLatency?.healthCategory == ServerHealthCategory.UNWATCHABLE
             if (isUnwatchable) {
                 if (selServer != null) failedServerIds.add(selServer.id)
                 triggerFailover("Source unreachable")
@@ -3404,7 +3792,7 @@ class PlayerViewModel(
                 headers = sub.headers
             )
             subtitleOptions.add(opt)
-            if (defaultSubtitle == null && (sub.language.contains("eng", ignoreCase = true) || idx == 0)) {
+            if (defaultSubtitle == null && shouldAutoSelectSubtitle(sub.language)) {
                 defaultSubtitle = opt
             }
         }
@@ -3618,7 +4006,7 @@ class PlayerViewModel(
                 if (currentlySelectedIndex != null && !group.isTrackSupported(currentlySelectedIndex) && firstPlayableIndex != null) {
                     val targetOpt = detectedAudio.firstOrNull { it.trackIndex == firstPlayableIndex && it.groupIndex == groupIndex }
                     if (targetOpt != null) {
-                        selectAudioTrack(targetOpt)
+                        selectAudioTrack(targetOpt, isUserExplicit = false)
                     }
                 }
             } else if (group.type == C.TRACK_TYPE_TEXT) {
@@ -3648,11 +4036,11 @@ class PlayerViewModel(
 
         if (detectedAudio.size > 1) {
             val prefLang = userPreferredAudioLanguage
-            val preferredTrack = if (prefLang != null) {
+            val preferredTrack = if (prefLang != null && prefLang != "auto") {
                 detectedAudio.firstOrNull { opt ->
                     !opt.isAuto && (
-                        opt.language?.equals(prefLang, ignoreCase = true) == true ||
-                        opt.isoCode.equals(prefLang, ignoreCase = true)
+                        PlaybackLanguageOptions.matchesLanguage(opt.language, prefLang) ||
+                        PlaybackLanguageOptions.matchesLanguage(opt.isoCode, prefLang)
                     )
                 }
             } else null
@@ -3664,7 +4052,7 @@ class PlayerViewModel(
                 detectedAudio.first()
             }
             if (preferredTrack != null && !effectiveSelected.isAuto) {
-                selectAudioTrack(effectiveSelected)
+                selectAudioTrack(effectiveSelected, isUserExplicit = false)
             }
             _uiState.update {
                 it.copy(
@@ -3738,13 +4126,14 @@ class PlayerViewModel(
                     }
                     val non4kFallback = _uiState.value.availableServers.firstOrNull {
                         it.id !in failedServerIds &&
+                                !it.isCloudStream &&
                                 !it.resolutionLabel.contains("2160") &&
                                 !it.resolutionLabel.contains("4k", ignoreCase = true)
                     }
-                    val fallback = non4kFallback ?: _uiState.value.availableServers.firstOrNull { it.id !in failedServerIds }
+                    val fallback = non4kFallback ?: _uiState.value.availableServers.firstOrNull { it.id !in failedServerIds && !it.isCloudStream }
                     if (fallback != null) {
                         showToast("Switching to compatible video stream (${fallback.resolutionLabel})...")
-                        selectServer(fallback)
+                        selectServer(fallback, isUserExplicit = false)
                     }
                 }
             }
@@ -3862,50 +4251,68 @@ class PlayerViewModel(
         _uiState.update { it.copy(mediaFormatInfo = info) }
     }
 
-    private val probedLatencies = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, ServerHealthCategory>>()
+    private data class UrlProbeResult(
+        val latencyMs: Long,
+        val healthCategory: ServerHealthCategory,
+        val seekability: SeekabilityStatus = SeekabilityStatus.UNKNOWN
+    )
+
+    private val probedLatencies = java.util.concurrent.ConcurrentHashMap<String, UrlProbeResult>()
 
     private fun probeServerLatency(option: ServerSourceOption) {
         val url = option.streamSource.url
         if (url.startsWith("file://") || url.startsWith("content://") || option.id == "offline_cache") {
-            updateServerLatency(option.id, 0L, ServerHealthCategory.EXCELLENT)
+            updateServerProbeResult(option.id, 0L, ServerHealthCategory.EXCELLENT, SeekabilityStatus.SEEKABLE)
             return
         }
 
+        val cachedFast = probedLatencies[url]
+        if (cachedFast != null) {
+            updateServerProbeResult(option.id, cachedFast.latencyMs, cachedFast.healthCategory, cachedFast.seekability)
+            return
+        }
+        if (!inFlightLatencyUrls.add(url)) return
+
         viewModelScope.launch(Dispatchers.IO) {
-            val cached = probedLatencies[url]
-            if (cached != null) {
-                updateServerLatency(option.id, cached.first, cached.second)
-                return@launch
-            }
+            try {
+                probeSemaphore.withPermit {
+                    val cachedAgain = probedLatencies[url]
+                    if (cachedAgain != null) {
+                        updateServerProbeResult(option.id, cachedAgain.latencyMs, cachedAgain.healthCategory, cachedAgain.seekability)
+                        return@withPermit
+                    }
 
-            probeSemaphore.withPermit {
-                val cachedAgain = probedLatencies[url]
-                if (cachedAgain != null) {
-                    updateServerLatency(option.id, cachedAgain.first, cachedAgain.second)
-                    return@withPermit
+                    val result = measureUrlLatency(
+                        url = url,
+                        headers = option.streamSource.headers,
+                        seeders = option.seeders ?: option.streamSource.seeders,
+                        isTorrent = option.isTorrent,
+                        infoHash = option.streamSource.infoHash,
+                        container = option.streamSource.container,
+                        isLive = option.streamSource.isLive
+                    )
+                    probedLatencies[url] = result
+                    updateServerProbeResult(option.id, result.latencyMs, result.healthCategory, result.seekability)
                 }
-
-                val result = measureUrlLatency(
-                    url = url,
-                    headers = option.streamSource.headers,
-                    seeders = option.seeders ?: option.streamSource.seeders,
-                    isTorrent = option.isTorrent,
-                    infoHash = option.streamSource.infoHash
-                )
-                probedLatencies[url] = result
-                updateServerLatency(option.id, result.first, result.second)
+            } finally {
+                inFlightLatencyUrls.remove(url)
             }
         }
     }
 
     fun probeAllPendingServers() {
         val servers = _uiState.value.availableServers
-        servers.forEach { option ->
-            val url = option.streamSource.url
-            if (!url.startsWith("file://") && !url.startsWith("content://") && option.id != "offline_cache" && probedLatencies[url] == null) {
-                probeServerLatency(option)
+        servers.asSequence()
+            .filter { option ->
+                val url = option.streamSource.url
+                !url.startsWith("file://") &&
+                    !url.startsWith("content://") &&
+                    option.id != "offline_cache" &&
+                    probedLatencies[url] == null &&
+                    url !in inFlightLatencyUrls
             }
-        }
+            .take(24)
+            .forEach { probeServerLatency(it) }
     }
 
     private fun observeP2pEngineState() {
@@ -3966,11 +4373,13 @@ class PlayerViewModel(
         headers: Map<String, String>,
         seeders: Int? = null,
         isTorrent: Boolean = false,
-        infoHash: String? = null
-    ): Pair<Long, ServerHealthCategory> = withContext(Dispatchers.IO) {
+        infoHash: String? = null,
+        container: com.netvio.core.model.StreamContainer = com.netvio.core.model.StreamContainer.AUTO,
+        isLive: Boolean = false
+    ): UrlProbeResult = withContext(Dispatchers.IO) {
         val urlLower = url.lowercase()
-        if (isCurrentLiveStream || currentType == MediaType.LIVE_TV) {
-            return@withContext 100L to ServerHealthCategory.EXCELLENT
+        if (isLive || isCurrentLiveStream || currentType == MediaType.LIVE_TV) {
+            return@withContext UrlProbeResult(100L, ServerHealthCategory.EXCELLENT, SeekabilityStatus.SEEKABLE)
         }
         if (isTorrent ||
             !infoHash.isNullOrBlank() ||
@@ -3987,11 +4396,19 @@ class PlayerViewModel(
                 s >= 10 -> 250L to ServerHealthCategory.AVERAGE
                 else -> 500L to ServerHealthCategory.POOR
             }
-            return@withContext estLatency to cat
+            return@withContext UrlProbeResult(estLatency, cat, SeekabilityStatus.UNKNOWN)
         }
+
+        val isAdaptiveKnown = container == com.netvio.core.model.StreamContainer.HLS ||
+            container == com.netvio.core.model.StreamContainer.DASH ||
+            urlLower.contains(".m3u8") ||
+            urlLower.contains(".mpd")
+
         val (cleanTargetUrl, extractedHeaders) = com.netvio.core.network.PlayerPlaybackNetworking.extractUrlAndInlineHeaders(url, headers)
         val safeHeaders = com.netvio.core.network.PlayerPlaybackNetworking.sanitizeHeaders(extractedHeaders)
         val start = System.currentTimeMillis()
+        var headResult: UrlProbeResult? = null
+
         try {
             val req = Request.Builder()
                 .url(cleanTargetUrl)
@@ -4004,7 +4421,7 @@ class PlayerViewModel(
                     throw java.io.IOException("HEAD ${resp.code} fallback to Range GET")
                 }
                 if (!resp.isSuccessful && resp.code !in 200..399) {
-                    return@withContext 999L to ServerHealthCategory.UNWATCHABLE
+                    return@withContext UrlProbeResult(999L, ServerHealthCategory.UNWATCHABLE, SeekabilityStatus.UNKNOWN)
                 }
                 val duration = (System.currentTimeMillis() - start).coerceAtLeast(1L)
                 val cat = when {
@@ -4013,44 +4430,110 @@ class PlayerViewModel(
                     duration <= 700L -> ServerHealthCategory.POOR
                     else -> ServerHealthCategory.UNWATCHABLE
                 }
-                duration to cat
+                val headSeekability = if (isAdaptiveKnown) {
+                    SeekabilityStatus.SEEKABLE
+                } else {
+                    SmartStreamSelection.evaluateHttpSeekability(
+                        statusCode = resp.code,
+                        acceptRangesHeader = resp.header("Accept-Ranges"),
+                        contentRangeHeader = resp.header("Content-Range"),
+                        contentTypeHeader = resp.header("Content-Type"),
+                        finalUrl = resp.request.url.toString(),
+                        wasRangeGet = false
+                    )
+                }
+                headResult = UrlProbeResult(duration, cat, headSeekability)
             }
         } catch (_: Exception) {
-            try {
-                val start2 = System.currentTimeMillis()
-                val req2 = Request.Builder()
-                    .url(cleanTargetUrl)
-                    .header("Range", "bytes=0-1024")
-                    .apply { safeHeaders.forEach { (k, v) -> if (!k.equals("Range", ignoreCase = true)) header(k, v) } }
-                    .build()
+            // Fall through to lightweight 2-byte Range GET below
+        }
 
-                streamingHttpClient.newCall(req2).execute().use { resp2 ->
-                    if (!resp2.isSuccessful && resp2.code != 206 && resp2.code !in 200..399) {
-                        return@withContext 999L to ServerHealthCategory.UNWATCHABLE
-                    }
-                    val duration = (System.currentTimeMillis() - start2).coerceAtLeast(1L)
-                    val cat = when {
-                        duration <= 150L -> ServerHealthCategory.EXCELLENT
-                        duration <= 350L -> ServerHealthCategory.AVERAGE
-                        duration <= 700L -> ServerHealthCategory.POOR
-                        else -> ServerHealthCategory.UNWATCHABLE
-                    }
-                    duration to cat
-                }
-            } catch (_: Exception) {
-                999L to ServerHealthCategory.UNWATCHABLE
+        headResult?.let { res ->
+            if (isAdaptiveKnown || res.seekability != SeekabilityStatus.UNKNOWN) {
+                return@withContext res
             }
+        }
+
+        // Lightweight 2-byte Range GET to detect non-seekable download servers (200 ignoring Range)
+        // and redirected hosts (e.g. addon Movies4U -> HubCloud / Google CDN). Zero body is read.
+        val call2 = try {
+            val req2 = Request.Builder()
+                .url(cleanTargetUrl)
+                .header("Range", "bytes=0-1")
+                .apply { safeHeaders.forEach { (k, v) -> if (!k.equals("Range", ignoreCase = true)) header(k, v) } }
+                .build()
+            streamingHttpClient.newCall(req2)
+        } catch (_: Exception) {
+            return@withContext headResult ?: UrlProbeResult(999L, ServerHealthCategory.UNWATCHABLE, SeekabilityStatus.UNKNOWN)
+        }
+
+        try {
+            val start2 = System.currentTimeMillis()
+            call2.execute().use { resp2 ->
+                val duration = headResult?.latencyMs ?: (System.currentTimeMillis() - start2).coerceAtLeast(1L)
+                if (!resp2.isSuccessful && resp2.code != 206 && resp2.code !in 200..399) {
+                    call2.cancel()
+                    return@withContext headResult ?: UrlProbeResult(999L, ServerHealthCategory.UNWATCHABLE, SeekabilityStatus.UNKNOWN)
+                }
+                val cat = headResult?.healthCategory ?: when {
+                    duration <= 150L -> ServerHealthCategory.EXCELLENT
+                    duration <= 350L -> ServerHealthCategory.AVERAGE
+                    duration <= 700L -> ServerHealthCategory.POOR
+                    else -> ServerHealthCategory.UNWATCHABLE
+                }
+                val seekability = if (isAdaptiveKnown) {
+                    SeekabilityStatus.SEEKABLE
+                } else {
+                    SmartStreamSelection.evaluateHttpSeekability(
+                        statusCode = resp2.code,
+                        acceptRangesHeader = resp2.header("Accept-Ranges"),
+                        contentRangeHeader = resp2.header("Content-Range"),
+                        contentTypeHeader = resp2.header("Content-Type"),
+                        finalUrl = resp2.request.url.toString(),
+                        wasRangeGet = true
+                    )
+                }
+                call2.cancel()
+                UrlProbeResult(duration, cat, seekability)
+            }
+        } catch (_: Exception) {
+            call2.cancel()
+            headResult ?: UrlProbeResult(999L, ServerHealthCategory.UNWATCHABLE, SeekabilityStatus.UNKNOWN)
         }
     }
 
-    private fun updateServerLatency(optionId: String, latencyMs: Long, category: ServerHealthCategory) {
+    private fun updateServerProbeResult(
+        optionId: String,
+        latencyMs: Long,
+        category: ServerHealthCategory,
+        seekability: SeekabilityStatus
+    ) {
         _uiState.update { state ->
+            var cloudChanged = false
             val updatedServers = state.availableServers.map { s ->
-                if (s.id == optionId) s.copy(latencyMs = latencyMs, healthCategory = category) else s
+                if (s.id == optionId) {
+                    val updatedCloud = when {
+                        s.isTorrent || s.streamSource.isLive -> false
+                        seekability == SeekabilityStatus.NON_SEEKABLE_CLOUD -> true
+                        seekability == SeekabilityStatus.SEEKABLE -> false
+                        else -> s.isCloudStream
+                    }
+                    if (updatedCloud != s.isCloudStream) cloudChanged = true
+                    s.copy(
+                        latencyMs = latencyMs,
+                        healthCategory = category,
+                        isCloudStream = updatedCloud
+                    )
+                } else s
+            }
+            val orderedServers = if (cloudChanged) {
+                updatedServers.sortedBy { if (it.isCloudStream) 1 else 0 }
+            } else {
+                updatedServers
             }
             val isSelectedMatch = state.selectedServer?.id == optionId
             val updatedSelected = if (isSelectedMatch) {
-                state.selectedServer?.copy(latencyMs = latencyMs, healthCategory = category)
+                orderedServers.firstOrNull { it.id == optionId } ?: state.selectedServer?.copy(latencyMs = latencyMs, healthCategory = category)
             } else state.selectedServer
 
             val updatedQualities = if (isSelectedMatch) {
@@ -4063,11 +4546,13 @@ class PlayerViewModel(
                 state.selectedQuality.copy(latencyMs = latencyMs, healthCategory = category)
             } else state.selectedQuality
 
+            val onlyCloud = orderedServers.isNotEmpty() && orderedServers.none { !it.isCloudStream }
             state.copy(
-                availableServers = updatedServers,
+                availableServers = orderedServers,
                 selectedServer = updatedSelected,
                 availableQualities = updatedQualities,
-                selectedQuality = updatedSelectedQuality
+                selectedQuality = updatedSelectedQuality,
+                onlyCloudStreamsFound = if (orderedServers.any { !it.isCloudStream }) false else (state.onlyCloudStreamsFound || onlyCloud)
             )
         }
         rebuildUnifiedQualityOptions()
@@ -4134,11 +4619,25 @@ class PlayerViewModel(
         }
     }
 
+    private fun pickBestAutoPlayCandidate(
+        servers: List<ServerSourceOption>,
+        hasDebrid: Boolean,
+        prefHeight: Int
+    ): ServerSourceOption? {
+        val eligible = servers.filter { !it.isCloudStream && it.id !in failedServerIds }
+        if (eligible.isEmpty()) return null
+        val healthy = eligible.filter { it.healthCategory != ServerHealthCategory.UNWATCHABLE }
+        val pool = healthy.ifEmpty { eligible }
+        return pool.maxByOrNull { scoreServerForInitialAutoPlay(it, hasDebrid, prefHeight) }
+    }
+
     fun scoreServerForInitialAutoPlay(
         option: ServerSourceOption,
         hasDebrid: Boolean,
-        preferredQualityHeight: Int = 1080
+        preferredQualityHeight: Int = 1080,
+        preferredAudioLanguage: String? = userPreferredAudioLanguage
     ): Double {
+        if (option.isCloudStream) return -5000.0
         var score = 0.0
         val src = option.streamSource
         val url = src.url.lowercase()
@@ -4240,13 +4739,35 @@ class PlayerViewModel(
             score -= 30.0
         }
 
+        // 4. Audio Language Preference Tier (exact > multi+preferred > multi generic > unknown > mismatch)
+        score += SmartStreamSelection.audioPreferenceScore(
+            audioLanguages = option.audioLanguages,
+            isMultiAudio = option.isMultiAudio,
+            preferredAudioCode = preferredAudioLanguage
+        )
+
         return score
     }
 
-    fun isPrimeCandidate(option: ServerSourceOption, hasDebrid: Boolean, prefHeight: Int = 1080): Boolean {
+    fun isPrimeCandidate(
+        option: ServerSourceOption,
+        hasDebrid: Boolean,
+        prefHeight: Int = 1080,
+        preferredAudioLanguage: String? = userPreferredAudioLanguage
+    ): Boolean {
+        if (option.isCloudStream) return false
         val src = option.streamSource
         if (!src.isOfficialProvider && src.matchScore < 0.80) return false
         if (src.matchScore < 0.75) return false
+        val prefAudio = preferredAudioLanguage?.trim()?.lowercase()
+        if (!prefAudio.isNullOrBlank() && prefAudio != "auto" && prefAudio != "off") {
+            val tier = SmartStreamSelection.resolveAudioMatchTier(
+                audioLanguages = option.audioLanguages,
+                isMultiAudio = option.isMultiAudio,
+                preferredAudioCode = prefAudio
+            )
+            if (tier != AudioMatchTier.EXACT && tier != AudioMatchTier.MULTI_EXPLICIT) return false
+        }
         val url = src.url.lowercase()
         val isTorrent = src.infoHash != null || url.startsWith("magnet:") || url.startsWith("torrent:") || url.startsWith("torrent://") || com.netvio.core.p2p.extractP2pStreamRequest(src.url, src.infoHash) != null
         if (isTorrent && !hasDebrid) {
@@ -4267,7 +4788,7 @@ class PlayerViewModel(
             if (sizeGb > 20.0 || sizeGb == 0.0) return false
         }
         val probed = probedLatencies[src.url]
-        if (probed != null && probed.second == ServerHealthCategory.UNWATCHABLE) return false
+        if (probed != null && probed.healthCategory == ServerHealthCategory.UNWATCHABLE) return false
         return true
     }
 
@@ -4483,7 +5004,18 @@ class PlayerViewModel(
         }
     }
 
-    fun selectServer(serverOption: ServerSourceOption, isUserExplicit: Boolean = true) {
+    fun selectServer(
+        serverOption: ServerSourceOption,
+        isUserExplicit: Boolean = true,
+        skipCloudWarning: Boolean = false
+    ) {
+        if (serverOption.isCloudStream) {
+            if (!isUserExplicit) return
+            if (!skipCloudWarning) {
+                _uiState.update { it.copy(pendingCloudStreamWarning = serverOption) }
+                return
+            }
+        }
         sourcePrepJob?.cancel()
         sourcePrepJob = null
         fastStartJob?.cancel()
@@ -4493,11 +5025,37 @@ class PlayerViewModel(
         userExplicitServerSelection = isUserExplicit
         if (isUserExplicit) {
             hasStartedPlayback = true
+            _uiState.update { it.copy(onlyCloudStreamsFound = false) }
         }
         failedServerIds.remove(serverOption.id)
         failedAudioTrackIds.clear()
 
-        val currentPos = (pendingDeferredSeekMs ?: exoPlayer?.currentPosition?.takeIf { it > 0L } ?: _uiState.value.currentPositionMs).coerceAtLeast(0L)
+        if (isUserExplicit && serverOption.resolutionLabel.isNotBlank() && !serverOption.resolutionLabel.contains("Auto", ignoreCase = true)) {
+            val estimated = com.netvio.core.network.BandwidthEstimator.Default.getEstimatedBandwidthBps(getApplication())
+            val conflict = com.netvio.core.network.BandwidthEstimator.Default.checkQualityConflict(serverOption.resolutionLabel, estimated)
+            if (conflict != null) {
+                pendingServerOption = serverOption
+                _uiState.update { it.copy(qualityConflictNotice = conflict) }
+                return
+            }
+        }
+
+        val previousServerId = _uiState.value.selectedServer?.id
+        val currentPos = resolveResumePositionForSwitch()
+        if (previousServerId != null && resumeGuard.phase == ResumeGuardPhase.LANDED && currentPos > 0L) {
+            sessionServerPositions[previousServerId] = currentPos
+        }
+        val targetPosForNewServer = if (resumeGuard.phase == ResumeGuardPhase.LANDED) {
+            currentPos
+        } else {
+            resumeGuard.canonicalProgressMs.coerceAtLeast(currentPos)
+        }
+        resumeGuard.prepareSourceSwitch(targetPosForNewServer.takeIf { it > 5_000L })
+        unseekableNoticeShown = false
+        shorterCutNoticeShown = false
+        readySettleElapsedMs = 0L
+        awaitingReadySettle = false
+        lastTickerWallMs = 0L
 
         // 1. Immediately stop playback & clear media items to prevent old audio/video bleed
         exoPlayer?.stop()
@@ -4515,16 +5073,6 @@ class PlayerViewModel(
         p2pStateJob?.cancel()
         p2pStateJob = null
         com.netvio.ui.player.sequential.SequentialStreamManager.releaseActiveSession()
-
-        if (isUserExplicit && serverOption.resolutionLabel.isNotBlank() && !serverOption.resolutionLabel.contains("Auto", ignoreCase = true)) {
-            val estimated = com.netvio.core.network.BandwidthEstimator.Default.getEstimatedBandwidthBps(getApplication())
-            val conflict = com.netvio.core.network.BandwidthEstimator.Default.checkQualityConflict(serverOption.resolutionLabel, estimated)
-            if (conflict != null) {
-                pendingServerOption = serverOption
-                _uiState.update { it.copy(qualityConflictNotice = conflict) }
-                return
-            }
-        }
 
         val defaultAutoQuality = VideoQualityOption(
             id = "auto",
@@ -4550,7 +5098,7 @@ class PlayerViewModel(
         playStreamSource(
             source = serverOption.streamSource,
             subtitles = streamResult?.subtitles ?: emptyList(),
-            seekToPosition = currentPos
+            seekToPosition = targetPosForNewServer.takeIf { it > 0L }
         )
         updateMediaFormatInfo()
         if (!isUserExplicit) {
@@ -4569,6 +5117,16 @@ class PlayerViewModel(
 
     fun dismissFailoverNotice() {
         _uiState.update { it.copy(failoverNotice = null) }
+    }
+
+    fun confirmPlayPendingCloudStream() {
+        val pending = _uiState.value.pendingCloudStreamWarning ?: return
+        _uiState.update { it.copy(pendingCloudStreamWarning = null, activeSidePanel = PlayerSidePanelType.NONE) }
+        selectServer(pending, isUserExplicit = true, skipCloudWarning = true)
+    }
+
+    fun dismissCloudStreamWarning() {
+        _uiState.update { it.copy(pendingCloudStreamWarning = null) }
     }
 
     fun selectQuality(option: VideoQualityOption) {
@@ -4639,13 +5197,13 @@ class PlayerViewModel(
         pendingServerOption = null
     }
 
-    private fun applyQuality(option: VideoQualityOption) {
+    private fun applyQuality(option: VideoQualityOption, isUserExplicit: Boolean = true) {
         _uiState.update { it.copy(selectedQuality = option) }
 
         if (option.isServerSwitch && option.linkedServerId != null) {
             val targetServer = _uiState.value.availableServers.find { it.id == option.linkedServerId }
             if (targetServer != null && targetServer.id != _uiState.value.selectedServer?.id) {
-                selectServer(targetServer, isUserExplicit = true)
+                selectServer(targetServer, isUserExplicit = isUserExplicit)
             }
             return
         }
@@ -4701,7 +5259,7 @@ class PlayerViewModel(
         if (nextOption != null) {
             android.util.Log.w("PlayerViewModel", "Sub-bitrate starvation detected: stepping down from ${curOpt.label} to ${nextOption.label}")
             showQualityIndicator(nextOption, isAutoStepDown = true)
-            applyQuality(nextOption)
+            applyQuality(nextOption, isUserExplicit = false)
         }
     }
 
@@ -4749,11 +5307,14 @@ class PlayerViewModel(
         showToast("Audio: $display")
     }
 
-    fun selectAudioTrack(option: AudioTrackOption) {
+    fun selectAudioTrack(option: AudioTrackOption, isUserExplicit: Boolean = true) {
         val prefLang = option.language?.takeIf { it.isNotBlank() && it != "und" }
             ?: option.isoCode.takeIf { it.isNotBlank() && it != "und" && it != "auto" }
-        if (prefLang != null) {
+        if (isUserExplicit && prefLang != null) {
+            hasManualAudioTrackSelection = true
             userPreferredAudioLanguage = prefLang
+        } else if (isUserExplicit && option.isAuto) {
+            hasManualAudioTrackSelection = false
         }
         _uiState.update { state ->
             state.copy(
@@ -4897,25 +5458,55 @@ class PlayerViewModel(
                 inlineHeaders.forEach { (k, v) ->
                     reqBuilder.header(k, v)
                 }
-                val resp = com.netvio.core.network.PlayerPlaybackNetworking.playbackHttpClient.newCall(reqBuilder.build()).execute()
-                if (resp.isSuccessful) {
-                    val rawBytes = resp.body?.bytes() ?: ByteArray(0)
-                    val bytes = if (rawBytes.size >= 2 && rawBytes[0] == 0x1f.toByte() && rawBytes[1] == 0x8b.toByte()) {
-                        try {
-                            java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(rawBytes)).readBytes()
-                        } catch (_: Exception) {
+                var parsedCues: List<SubtitleCue>? = null
+                var errorCode: Int? = null
+                com.netvio.core.network.PlayerPlaybackNetworking.playbackHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val body = resp.body ?: return@use
+                        val maxSubBytes = 4 * 1024 * 1024
+                        val out = java.io.ByteArrayOutputStream(minOf(maxSubBytes, 16384))
+                        val src = body.source()
+                        val buf = ByteArray(8192)
+                        var total = 0
+                        while (total < maxSubBytes) {
+                            val n = src.read(buf, 0, minOf(buf.size, maxSubBytes - total))
+                            if (n <= 0) break
+                            out.write(buf, 0, n)
+                            total += n
+                        }
+                        val rawBytes = out.toByteArray()
+                        val bytes = if (rawBytes.size >= 2 && rawBytes[0] == 0x1f.toByte() && rawBytes[1] == 0x8b.toByte()) {
+                            try {
+                                java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(rawBytes)).use { gz ->
+                                    val gunzipOut = java.io.ByteArrayOutputStream(minOf(maxSubBytes, rawBytes.size * 2))
+                                    var gzTotal = 0
+                                    while (gzTotal < maxSubBytes) {
+                                        val n = gz.read(buf, 0, minOf(buf.size, maxSubBytes - gzTotal))
+                                        if (n <= 0) break
+                                        gunzipOut.write(buf, 0, n)
+                                        gzTotal += n
+                                    }
+                                    gunzipOut.toByteArray()
+                                }
+                            } catch (_: Exception) {
+                                rawBytes
+                            }
+                        } else {
                             rawBytes
                         }
+                        val langHint = _uiState.value.selectedSubtitle.language ?: _uiState.value.selectedSubtitle.label
+                        val content = CharsetNormalizer.decodeBytes(bytes, langHint)
+                        parsedCues = if (AssSubtitleParser.isAss(content)) {
+                            AssSubtitleParser.parse(content)
+                        } else {
+                            SubtitleParser.parse(content)
+                        }
                     } else {
-                        rawBytes
+                        errorCode = resp.code
                     }
-                    val langHint = _uiState.value.selectedSubtitle.language ?: _uiState.value.selectedSubtitle.label
-                    val content = CharsetNormalizer.decodeBytes(bytes, langHint)
-                    val cues = if (AssSubtitleParser.isAss(content)) {
-                        AssSubtitleParser.parse(content)
-                    } else {
-                        SubtitleParser.parse(content)
-                    }
+                }
+                val cues = parsedCues
+                if (cues != null) {
                     withContext(Dispatchers.Main) {
                         activeSubtitleCues = cues
                         val currentPos = (exoPlayer?.currentPosition ?: 0L) + _uiState.value.subtitleOffsetMs
@@ -4927,10 +5518,10 @@ class PlayerViewModel(
                             showToast("Selected subtitle track has no displayable cues")
                         }
                     }
-                } else {
-                    android.util.Log.w("PlayerViewModel", "Failed to load subtitles HTTP ${resp.code}: $url")
+                } else if (errorCode != null) {
+                    android.util.Log.w("PlayerViewModel", "Failed to load subtitles HTTP $errorCode: $url")
                     withContext(Dispatchers.Main) {
-                        showToast("Subtitle source returned error ${resp.code}")
+                        showToast("Subtitle source returned error $errorCode")
                     }
                 }
             } catch (e: Exception) {
@@ -5012,6 +5603,36 @@ class PlayerViewModel(
         }
     }
 
+    fun restartFromBeginning() {
+        val player = exoPlayer ?: return
+        seekDebounceJob?.cancel()
+        pendingSeekTargetMs = null
+        pendingDeferredSeekMs = null
+        awaitingReadySettle = false
+        readySettleElapsedMs = 0L
+        unseekableNoticeShown = false
+        resumeGuard.restartFromBeginning()
+        player.seekTo(0L)
+        updatePlaybackProgressState(positionMs = 0L)
+        _uiState.update { it.copy(currentPositionMs = 0L, isScrubbing = false) }
+        updateSubtitleForPosition(0L)
+        resetAutoHideTimer()
+    }
+
+    fun onAppStoppedWhileVisible() {
+        val player = exoPlayer
+        if (player != null && player.isPlaying) {
+            player.pause()
+        } else {
+            val saveJob = savePlaybackProgress(notifyCloud = false, triggerScrobble = true, scrobbleAction = "pause")
+            playbackSyncCoordinator.onPlaybackEndedOrExited(saveJob)
+        }
+    }
+
+    fun onPipDismissed() {
+        onAppStoppedWhileVisible()
+    }
+
     fun seekTo(positionMs: Long) {
         val player = exoPlayer ?: return
         seekDebounceJob?.cancel()
@@ -5019,13 +5640,15 @@ class PlayerViewModel(
         pendingDeferredSeekMs = null
         val effectiveDuration = player.duration.takeIf { it > 0 } ?: _playbackProgress.value.durationMs.takeIf { it > 0L } ?: _uiState.value.durationMs
         val clamped = if (effectiveDuration > 0) positionMs.coerceIn(0L, effectiveDuration) else positionMs.coerceAtLeast(0L)
+        resumeGuard.onUserSeekRequested(clamped)
+        awaitingReadySettle = true
+        readySettleElapsedMs = 0L
         android.util.Log.d("PlayerViewModel", "seekTo: target=$positionMs, clamped=$clamped, duration=$effectiveDuration, isSeekable=${player.isCurrentMediaItemSeekable}")
         player.seekTo(clamped)
         updatePlaybackProgressState(positionMs = clamped, durationMs = effectiveDuration)
         _uiState.update { it.copy(currentPositionMs = clamped, isScrubbing = false) }
         updateSubtitleForPosition(clamped)
         resetAutoHideTimer()
-        savePlaybackProgress(notifyCloud = false, triggerScrobble = false)
     }
 
     fun seekRelative(deltaMs: Long) {
@@ -5046,11 +5669,15 @@ class PlayerViewModel(
         seekDebounceJob = viewModelScope.launch {
             delay(300L)
             val seekTarget = pendingSeekTargetMs ?: newPos
+            resumeGuard.onUserSeekRequested(seekTarget)
+            awaitingReadySettle = true
+            readySettleElapsedMs = 0L
             player.seekTo(seekTarget)
             delay(200L)
             if (pendingSeekTargetMs == seekTarget) {
                 pendingSeekTargetMs = null
             }
+            savePlaybackProgress(notifyCloud = false, triggerScrobble = false)
         }
     }
 
@@ -5175,7 +5802,8 @@ class PlayerViewModel(
     }
 
     fun playNextEpisode() {
-        savePlaybackProgress(notifyCloud = false, triggerScrobble = true)
+        val saveJob = savePlaybackProgress(notifyCloud = false, triggerScrobble = true)
+        playbackSyncCoordinator.onPlaybackEndedOrExited(saveJob)
         val curSeason = _uiState.value.seasonNumber ?: 1
         val curEpisode = _uiState.value.episodeNumber ?: 1
         val eps = loadedEpisodes.ifEmpty { _uiState.value.availableEpisodes }
@@ -5194,7 +5822,8 @@ class PlayerViewModel(
     }
 
     fun playPrevEpisode() {
-        savePlaybackProgress(notifyCloud = false, triggerScrobble = true)
+        val saveJob = savePlaybackProgress(notifyCloud = false, triggerScrobble = true)
+        playbackSyncCoordinator.onPlaybackEndedOrExited(saveJob)
         val curSeason = _uiState.value.seasonNumber ?: 1
         val curEpisode = _uiState.value.episodeNumber ?: 1
         val eps = loadedEpisodes.ifEmpty { _uiState.value.availableEpisodes }
@@ -5273,6 +5902,7 @@ class PlayerViewModel(
     fun openSidePanel(panel: PlayerSidePanelType) {
         if (panel == PlayerSidePanelType.SOURCES) {
             probeAllPendingServers()
+            probeUnlabeledHlsAudioInBackground()
         }
         _uiState.update {
             it.copy(
@@ -5282,6 +5912,61 @@ class PlayerViewModel(
             )
         }
         resetAutoHideTimer()
+    }
+
+    /**
+     * Non-blocking capped background probe for unlabeled HLS playlists when user opens Sources.
+     * Never probes cloud/download streams and never blocks initial auto-play.
+     */
+    private fun probeUnlabeledHlsAudioInBackground() {
+        val candidates = _uiState.value.availableServers.filter { opt ->
+            val src = opt.streamSource
+            val url = src.url.trim()
+            val isHls = src.container == com.netvio.core.model.StreamContainer.HLS ||
+                src.isM3u8 ||
+                url.contains(".m3u8", ignoreCase = true)
+            !opt.isCloudStream &&
+                !opt.isTorrent &&
+                isHls &&
+                opt.audioLanguages.isEmpty() &&
+                url.startsWith("http", ignoreCase = true) &&
+                probedHlsAudioUrls.add(url)
+        }.take(4)
+
+        if (candidates.isEmpty()) return
+        candidates.forEach { opt ->
+            viewModelScope.launch(Dispatchers.IO) {
+                val detected = probeSemaphore.withPermit {
+                    com.netvio.core.streams.AudioLanguageDiscovery.probeHlsAudioTracks(
+                        m3u8Url = opt.streamSource.url,
+                        headers = opt.streamSource.headers
+                    )
+                }
+                if (detected.isNotEmpty()) {
+                    val isMulti = SmartStreamSelection.isMultiAudioFlagged(detected, false)
+                    val aBadge = com.netvio.core.streams.AudioLanguageDiscovery.formatLanguageBadges(detected)
+                    val compactBadge = formatCompactLanguageBadge(detected, aBadge)
+                    val updatedAudioBadge = when {
+                        opt.audioFormat != null && aBadge != null -> "${opt.audioFormat} • $aBadge"
+                        opt.audioFormat != null -> opt.audioFormat
+                        else -> aBadge
+                    }
+                    _uiState.update { state ->
+                        val updatedList = state.availableServers.map { existing ->
+                            if (existing.id == opt.id && existing.audioLanguages.isEmpty()) {
+                                existing.copy(
+                                    audioLanguages = detected,
+                                    isMultiAudio = isMulti,
+                                    audioBadge = updatedAudioBadge ?: existing.audioBadge,
+                                    languageBadge = compactBadge ?: existing.languageBadge
+                                )
+                            } else existing
+                        }
+                        state.copy(availableServers = updatedList)
+                    }
+                }
+            }
+        }
     }
 
     fun closeSidePanel() {
@@ -5411,7 +6096,8 @@ class PlayerViewModel(
             setEpisodeSelectorOpen(false)
             return
         }
-        savePlaybackProgress(notifyCloud = false, triggerScrobble = true)
+        val saveJob = savePlaybackProgress(notifyCloud = false, triggerScrobble = true)
+        playbackSyncCoordinator.onPlaybackEndedOrExited(saveJob)
         _uiState.update {
             it.copy(
                 isEpisodeSelectorOpen = false,
@@ -5663,10 +6349,11 @@ class PlayerViewModel(
                             failedServerIds.add(currentServer.id)
                             val non4kFallback = _uiState.value.availableServers.firstOrNull {
                                 it.id !in failedServerIds &&
+                                        !it.isCloudStream &&
                                         !it.resolutionLabel.contains("2160") &&
                                         !it.resolutionLabel.contains("4k", ignoreCase = true)
                             }
-                            val fallback = non4kFallback ?: _uiState.value.availableServers.firstOrNull { it.id !in failedServerIds }
+                            val fallback = non4kFallback ?: _uiState.value.availableServers.firstOrNull { it.id !in failedServerIds && !it.isCloudStream }
                             if (fallback != null) {
                                 showToast("Video stream unsupported. Switching to ${fallback.serverName} (${fallback.resolutionLabel})...")
                                 selectServer(fallback, isUserExplicit = false)
@@ -5718,7 +6405,39 @@ class PlayerViewModel(
                             }
                         }
                         if (!currentState.isLiveStream && !isCurrentLiveStream) {
-                            checkAndTriggerUpNext(effectivePos, resolvedDurationMs)
+                            val tickNow = System.currentTimeMillis()
+                            val deltaWallMs = if (lastTickerWallMs > 0L) (tickNow - lastTickerWallMs).coerceIn(0L, 2_000L) else 0L
+                            lastTickerWallMs = tickNow
+                            if (deferred == null && player.playbackState == Player.STATE_READY) {
+                                val seqBridgeState = com.netvio.ui.player.sequential.SequentialStreamManager.getActiveSession()?.bridgeState?.value
+                                if (seqBridgeState is com.netvio.ui.player.sequential.BridgeState.SeekClamped) {
+                                    resumeGuard.onSeekClampedByEngine(pos)
+                                }
+                                if (awaitingReadySettle) {
+                                    readySettleElapsedMs += deltaWallMs
+                                }
+                                val prevPhase = resumeGuard.phase
+                                resumeGuard.onPlaybackPositionObserved(
+                                    actualPositionMs = pos,
+                                    actualDurationMs = resolvedDurationMs,
+                                    isPlaying = player.isPlaying,
+                                    deltaWallMs = deltaWallMs,
+                                    hasPassedReadySettle = awaitingReadySettle && readySettleElapsedMs >= 2_500L
+                                )
+                                if (resumeGuard.phase == ResumeGuardPhase.LANDED) {
+                                    awaitingReadySettle = false
+                                    readySettleElapsedMs = 0L
+                                } else if (resumeGuard.phase == ResumeGuardPhase.BLOCKED_UNSEEKABLE && prevPhase != ResumeGuardPhase.BLOCKED_UNSEEKABLE && !unseekableNoticeShown) {
+                                    unseekableNoticeShown = true
+                                    awaitingReadySettle = false
+                                    val protectedTime = formatTimecode(resumeGuard.canonicalProgressMs)
+                                    showToast("This source can't resume at $protectedTime — saved progress is protected.")
+                                }
+                            }
+                            if (resumeGuard.canTriggerUpNextOrAutoAdvance()) {
+                                checkAndTriggerUpNext(effectivePos, resolvedDurationMs)
+                            }
+                            preloadNextEpisodeIfNeeded(effectivePos, resolvedDurationMs)
                             checkSkipIntroAndOutro(effectivePos, resolvedDurationMs)
                         }
                     }
@@ -5727,8 +6446,10 @@ class PlayerViewModel(
 
                     val now = System.currentTimeMillis()
                     if (now - lastProgressSaveTimestamp >= 5000L && player.isPlaying && pos > 0L && deferred == null) {
-                        lastProgressSaveTimestamp = now
-                        savePlaybackProgress(notifyCloud = false, triggerScrobble = false)
+                        if (resumeGuard.canPersistProgress(pos)) {
+                            lastProgressSaveTimestamp = now
+                            savePlaybackProgress(notifyCloud = false, triggerScrobble = false)
+                        }
                     }
                 }
                 val currentSpeed = exoPlayer?.playbackParameters?.speed ?: 1.0f
@@ -5751,7 +6472,7 @@ class PlayerViewModel(
             failedServerIds.add(currentServer.id)
         }
         val otherServers = _uiState.value.availableServers
-            .filter { it.id !in failedServerIds }
+            .filter { it.id !in failedServerIds && !it.isCloudStream }
             .sortedBy { if (it.healthCategory == ServerHealthCategory.UNWATCHABLE) 1 else 0 }
         if (otherServers.isNotEmpty()) {
             val fallback = otherServers.first()
@@ -5906,7 +6627,84 @@ class PlayerViewModel(
         return findNextEpisode(eps, curSeason, curEpisode)
     }
 
+    private fun preloadNextEpisodeIfNeeded(pos: Long, duration: Long) {
+        if (!_uiState.value.hasNextEpisode || duration <= 0L || isCurrentLiveStream || _uiState.value.isLiveStream) return
+        val remaining = duration - pos
+        if (remaining !in 1L..90_000L) return
+        val nextEp = _uiState.value.upNextEpisode ?: getNextEpisode() ?: return
+        val mediaId = currentMediaId ?: return
+        val key = "${mediaId}_s${nextEp.seasonNumber}_e${nextEp.episodeNumber}"
+        if (preloadedNextEpisodeKey == key) return
+        preloadedNextEpisodeKey = key
+        preloadedNextEpisodeJob?.cancel()
+        preloadedNextEpisodeJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val cType = if (currentType == MediaType.ANIME || currentType == MediaType.TV_SERIES) "tv" else "movie"
+                val snapshot = com.netvio.core.streams.StreamsRepository.fetchStreamsSnapshot(
+                    type = cType,
+                    videoId = mediaId,
+                    season = nextEp.seasonNumber,
+                    episode = nextEp.episodeNumber,
+                    title = _uiState.value.mediaTitle,
+                    year = currentYear,
+                    originalLanguage = currentOriginalLanguage,
+                    imdbId = currentImdbId,
+                    timeoutMs = 25_000L
+                )
+                val mapped = snapshot.mapNotNull { item ->
+                    val rawUrl = item.url?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val subTracks = item.subtitles.map { sub ->
+                        SubtitleTrack(
+                            language = sub.name ?: sub.language,
+                            url = sub.url,
+                            headers = sub.headers ?: emptyMap()
+                        )
+                    }
+                    StreamSource(
+                        serverName = item.server ?: item.addonName ?: "Server",
+                        url = rawUrl,
+                        quality = item.quality ?: "Auto",
+                        isM3u8 = item.container == com.netvio.core.model.StreamContainer.HLS || rawUrl.contains(".m3u8", ignoreCase = true),
+                        headers = item.headers,
+                        subtitles = subTracks,
+                        infoHash = item.infoHash,
+                        seeders = item.seeders,
+                        fileIdx = item.fileIdx,
+                        addonId = item.addonId,
+                        season = nextEp.seasonNumber,
+                        episode = nextEp.episodeNumber,
+                        responseHeaders = item.responseHeaders,
+                        resolutionLabel = item.quality ?: "",
+                        matchScore = item.matchScore,
+                        size = item.size,
+                        isCached = item.isCached,
+                        addonName = item.addonName,
+                        container = item.container,
+                        trackers = item.trackers,
+                        isLive = item.isLive,
+                        description = item.description,
+                        primaryServer = item.server,
+                        subServer = item.subServer,
+                        streamType = item.streamType,
+                        isAdaptive = item.isAdaptive,
+                        audioFormat = item.audioFormat,
+                        sourceType = item.sourceType,
+                        tags = item.tags,
+                        language = item.audioLanguages.firstOrNull(),
+                        isOfficialProvider = item.isOfficialProvider
+                    )
+                }
+                if (preloadedNextEpisodeKey == key) {
+                    preloadedNextEpisodeStreams = mapped
+                    android.util.Log.i("PlayerViewModel", "Preloaded ${mapped.size} stream(s) for next episode $key")
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     private fun checkAndTriggerUpNext(pos: Long, duration: Long) {
+        if (!resumeGuard.canTriggerUpNextOrAutoAdvance()) return
         if (!isAutoPlayNextEnabled || isUpNextDismissed || upNextJob != null || !_uiState.value.hasNextEpisode || duration <= 0L || _uiState.value.selectedSleepTimer == SleepTimerOption.END_OF_EPISODE) return
         val remaining = duration - pos
         if (remaining in 1L..35_000L) {
@@ -6331,7 +7129,8 @@ class PlayerViewModel(
                 episode = episode,
                 imdbId = imdb,
                 videoSize = vSize,
-                filename = fname
+                filename = fname,
+                preferredLanguage = userPreferredSubtitleLanguage
             )
             if (foundSubs.isNotEmpty()) {
                 val existingUrls = _uiState.value.availableSubtitles.mapNotNull { it.url }.toSet()
@@ -6346,8 +7145,8 @@ class PlayerViewModel(
                 if (newOptions.isNotEmpty()) {
                     withContext(Dispatchers.Main) {
                         val shouldAutoSelect = _uiState.value.selectedSubtitle.id == "off"
-                        val autoSub = if (shouldAutoSelect) {
-                            newOptions.firstOrNull { it.language?.contains("eng", ignoreCase = true) == true } ?: newOptions.first()
+                        val autoSub = if (shouldAutoSelect && userPreferredSubtitleLanguage.lowercase() != "off") {
+                            newOptions.firstOrNull { shouldAutoSelectSubtitle(it.language) }
                         } else null
 
                         _uiState.update { state ->
@@ -6373,9 +7172,11 @@ class PlayerViewModel(
         if (isCurrentLiveStream || currentType == MediaType.LIVE_TV || _uiState.value.isLiveStream) return null
         val mediaId = currentMediaId ?: return null
         if (pendingDeferredSeekMs != null) return null
-        val pos = exoPlayer?.currentPosition ?: _playbackProgress.value.currentPositionMs.takeIf { it > 0L } ?: _uiState.value.currentPositionMs
+        val pos = exoPlayer?.currentPosition?.takeIf { it > 0L }
+            ?: _playbackProgress.value.currentPositionMs.takeIf { it > 0L }
+            ?: _uiState.value.currentPositionMs
         val duration = exoPlayer?.duration?.takeIf { it > 0L } ?: _playbackProgress.value.durationMs.takeIf { it > 0L } ?: _uiState.value.durationMs
-        if (pos <= 0L) return null
+        if (!resumeGuard.canPersistProgress(pos)) return null
 
         val isTv = currentType == MediaType.TV_SERIES ||
             (currentType == MediaType.ANIME && (_uiState.value.seasonNumber != null || _uiState.value.episodeNumber != null || _uiState.value.availableEpisodes.isNotEmpty()))
@@ -6384,14 +7185,14 @@ class PlayerViewModel(
         val epTitle = if (isTv) _uiState.value.episodeTitle else null
 
         val progressPercent = if (duration > 0L) (pos.toFloat() / duration.toFloat()) * 100f else 0f
-        val isCompletedThreshold = duration > 0L && pos >= duration * 0.9f
+        val isCompletedThreshold = resumeGuard.canMarkCompleted(pos, duration)
         val resolvedAction = when {
             isCompletedThreshold -> "stop"
-            scrobbleAction != null -> scrobbleAction
+            scrobbleAction != null && scrobbleAction != "stop" -> scrobbleAction
             else -> "pause"
         }
 
-        if (triggerScrobble) {
+        if (triggerScrobble && resumeGuard.canTriggerScrobble(resolvedAction)) {
             dispatchScrobble(
                 action = resolvedAction,
                 progressPercent = progressPercent,
@@ -6413,7 +7214,8 @@ class PlayerViewModel(
                 provider = currentProvider ?: _uiState.value.providerName,
                 mediaType = currentType.name,
                 episodeData = currentEpisodeData,
-                notifyCloud = notifyCloud
+                notifyCloud = notifyCloud,
+                allowComplete = isCompletedThreshold
             )
         }
     }
@@ -6431,6 +7233,7 @@ class PlayerViewModel(
     }
 
     fun onExitPlayer() {
+        if (!hasExitedPlayer.compareAndSet(false, true)) return
         val saveJob = savePlaybackProgress(notifyCloud = false, triggerScrobble = true)
         playbackSyncCoordinator.onPlaybackEndedOrExited(saveJob)
         seekDebounceJob?.cancel()
@@ -6441,6 +7244,8 @@ class PlayerViewModel(
         fastStartJob?.cancel()
         preselectedWatchdogJob?.cancel()
         streamJob?.cancel()
+        episodeProgressJob?.cancel()
+        preloadedNextEpisodeJob?.cancel()
         try {
             com.netvio.core.network.PlayerPlaybackNetworking.cancelLoopbackPlaybackCalls()
         } catch (_: Throwable) {}
@@ -6477,8 +7282,12 @@ class PlayerViewModel(
             loudnessEnhancer?.release()
         } catch (_: Exception) {}
         loudnessEnhancer = null
-        exoPlayer?.pause()
-        exoPlayer?.release()
+        exoPlayer?.let { player ->
+            activePlayerListener?.let { runCatching { player.removeListener(it) } }
+            activePlayerListener = null
+            runCatching { player.pause() }
+            runCatching { player.release() }
+        }
         exoPlayer = null
         try {
             com.netvio.ui.player.sequential.SequentialStreamManager.releaseActiveSession()
@@ -6553,6 +7362,20 @@ class PlayerViewModel(
                 val mergedDescription = group.firstNotNullOfOrNull { it.description?.takeIf { d -> d.isNotBlank() } }
                     ?: best.description
                 val mergedTags = group.flatMap { it.technicalTags }.distinctBy { it.uppercase(java.util.Locale.US) }
+                val mergedAudioLangs = group.flatMap { it.audioLanguages }.distinct()
+                val mergedIsMulti = group.any { it.isMultiAudio } ||
+                    SmartStreamSelection.isMultiAudioFlagged(mergedAudioLangs, false)
+                val mergedIsCloud = group.any {
+                    SmartStreamSelection.hasAcceptRangesNone(it.streamSource.responseHeaders)
+                } || SmartStreamSelection.isCloudDownloadStream(
+                    url = best.streamSource.url,
+                    container = best.streamSource.container,
+                    responseHeaders = best.streamSource.responseHeaders,
+                    isLive = best.streamSource.isLive,
+                    isSequentialFlag = group.any { it.streamSource.isSequential } &&
+                        !SmartStreamSelection.isSeekableAllowedCloudHost(best.streamSource.url),
+                    sourceLabel = listOfNotNull(mergedPrimaryServer, mergedSubServer, best.serverName, mergedDescription).joinToString(" ")
+                )
 
                 best.copy(
                     size = mergedSize,
@@ -6570,30 +7393,41 @@ class PlayerViewModel(
                     sourceType = mergedSourceType,
                     technicalTags = if (mergedTags.isNotEmpty()) mergedTags else best.technicalTags,
                     languageBadge = mergedLanguageBadge,
-                    description = mergedDescription
+                    description = mergedDescription,
+                    isCloudStream = mergedIsCloud,
+                    audioLanguages = mergedAudioLangs,
+                    isMultiAudio = mergedIsMulti
                 )
             }
         }
 
         // Tier 2: Preserve Distinct Release Variants
-        // Distinct release variants (4K vs 1080p, REMUX vs WEB-DL, HDR/DV vs SDR, TrueHD vs AAC)
-        // have different torrent hashes or direct stream URLs, and are therefore preserved.
-        // Sort hierarchy: Match confidence tier (verified >= 0.80, likely >= 0.65, rest)
-        //   -> "Best for the user" score (health/seeders, match, preferred resolution, cached debrid)
-        //   -> raw matchScore -> Release type (REMUX/DV/HDR) -> Seeders -> Name
-        // A wrong-title release can therefore never outrank a verified one just for being 4K.
+        // Keep cloud download streams strictly at the bottom so non-cloud seekable streams always rank first.
         val userScores: Map<String, Double> = tier1Deduped.associate { opt ->
             val cachedBonus = if (hasDebrid && (opt.isCached || opt.streamSource.isCached)) 150.0 else 0.0
             opt.id to (scoreServerForInitialAutoPlay(opt, hasDebrid, sortPrefHeight) + cachedBonus)
         }
         return tier1Deduped.sortedWith(
             compareBy<ServerSourceOption> { opt ->
+                if (opt.isCloudStream) 1 else 0
+            }.thenBy { opt ->
                 val m = opt.streamSource.matchScore
                 when {
                     m >= 0.80 -> 0
                     m >= 0.65 -> 1
                     else -> 2
                 }
+            }.thenByDescending { opt ->
+                val prefAudio = userPreferredAudioLanguage
+                if (!prefAudio.isNullOrBlank() && prefAudio != "auto") {
+                    when (SmartStreamSelection.resolveAudioMatchTier(opt.audioLanguages, opt.isMultiAudio, prefAudio)) {
+                        AudioMatchTier.EXACT -> 4
+                        AudioMatchTier.MULTI_EXPLICIT -> 3
+                        AudioMatchTier.MULTI_GENERIC -> 2
+                        AudioMatchTier.UNKNOWN -> 1
+                        AudioMatchTier.MISMATCH -> 0
+                    }
+                } else 0
             }.thenBy { opt ->
                 val res = opt.resolutionLabel.lowercase()
                 when {
@@ -6783,14 +7617,19 @@ class PlayerViewModel(
             primaryServer = s.primaryServer,
             subServer = s.subServer
         )
-        val parsedLangs = if (s.audioTracks.isNotEmpty()) {
-            s.audioTracks.map { it.isoCode.ifBlank { it.languageName } }
-        } else {
+        val parsedLangs = buildList {
+            if (s.audioTracks.isNotEmpty()) {
+                s.audioTracks.forEach { add(it.isoCode.ifBlank { it.languageName }) }
+            }
+            s.audioLanguages.forEach { add(it) }
             com.netvio.core.streams.AudioLanguageDiscovery.parseAudioLanguagesFromMetadata(
                 listOfNotNull(cleanServerName, s.description, s.language, s.url).joinToString(" "),
                 originalLanguage ?: if (mediaType == MediaType.ANIME) "ja" else null
-            )
-        }
+            ).forEach { add(it) }
+        }.mapNotNull {
+            com.netvio.core.streams.AudioLanguageDiscovery.normalizeLanguageCode(it) ?: it.trim().uppercase(java.util.Locale.US).takeIf { code -> code.length in 2..6 && code != "UND" }
+        }.distinct()
+        val isMultiAudio = SmartStreamSelection.isMultiAudioFlagged(parsedLangs, s.isMultiAudio)
         val aBadge = com.netvio.core.streams.AudioLanguageDiscovery.formatLanguageBadges(parsedLangs)
         val compactLanguageBadge = formatCompactLanguageBadge(parsedLangs, aBadge)
 
@@ -6845,8 +7684,16 @@ class PlayerViewModel(
             .distinctBy { it.uppercase(java.util.Locale.US) }
 
         val streamTypeBadge = resolveStreamTypeBadge(s, isTorrent)
+        val isCloudStream = !isTorrent && !s.isLive && SmartStreamSelection.isCloudDownloadStream(
+            url = s.url,
+            container = s.container,
+            responseHeaders = s.responseHeaders,
+            isLive = s.isLive,
+            isSequentialFlag = s.isSequential,
+            sourceLabel = listOfNotNull(resolvedPrimaryServer, resolvedSubServer, cleanServerName, s.sourceType, s.description).joinToString(" ")
+        )
 
-        return ServerSourceOption(
+        val rawOption = ServerSourceOption(
             id = "server_${sIndex}_${s.url.hashCode()}",
             serverName = cleanServerName,
             resolutionLabel = rLabel,
@@ -6869,7 +7716,43 @@ class PlayerViewModel(
             sourceType = parsedSourceType,
             technicalTags = mergedTags,
             languageBadge = compactLanguageBadge,
-            description = s.description?.trim()?.takeIf { it.isNotBlank() }
+            description = s.description?.trim()?.takeIf { it.isNotBlank() },
+            isCloudStream = isCloudStream,
+            audioLanguages = parsedLangs,
+            isMultiAudio = isMultiAudio
+        )
+        return stampStreamBadges(
+            rawOption,
+            com.netvio.data.badges.StreamBadgeManager.getInstance(getApplication()).activeRuleset.value
+        )
+    }
+
+    private fun stampStreamBadges(
+        option: ServerSourceOption,
+        ruleset: com.netvio.core.streams.CompiledStreamBadgeRuleset,
+    ): ServerSourceOption {
+        if (ruleset.isEmpty) {
+            return if (option.matchedBadges.isEmpty() && option.badgeCoveredSlots.isEmpty()) option
+            else option.copy(matchedBadges = emptyList(), badgeCoveredSlots = emptySet())
+        }
+        val matchText = com.netvio.core.streams.StreamBadgeEngine.buildSourceMatchText(
+            serverName = option.serverName,
+            label = option.label,
+            resolutionLabel = option.resolutionLabel,
+            description = option.description,
+            hdrType = option.hdrType,
+            codec = option.codec,
+            audioFormat = option.audioFormat,
+            streamTypeBadge = option.streamTypeBadge,
+            sourceType = option.sourceType,
+            technicalTags = option.technicalTags,
+            addonNames = option.addonNames,
+            streamSource = option.streamSource,
+        )
+        val matched = com.netvio.core.streams.StreamBadgeEngine.matchText(matchText, ruleset)
+        return option.copy(
+            matchedBadges = matched,
+            badgeCoveredSlots = ruleset.coveredSlots,
         )
     }
 

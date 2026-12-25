@@ -233,7 +233,7 @@ fun IntegrationsSettingsPage(
                 // Real-Debrid API Key Row
                 OpenSettingsRow(
                     title = "Real-Debrid API key",
-                    subtitle = if (rdKey.isNotBlank()) "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022${rdKey.takeLast(4)}" else "Not configured",
+                    subtitle = if (rdKey.isNotBlank()) maskDebridKey(rdKey) else "Not configured",
                     trailingContent = {
                         SettingsPillButton(
                             text = if (activeKeyEditor == "Real-Debrid") "Close" else if (rdKey.isNotBlank()) "Edit" else "Set key",
@@ -254,7 +254,7 @@ fun IntegrationsSettingsPage(
                 // AllDebrid API Key Row
                 OpenSettingsRow(
                     title = "AllDebrid API key",
-                    subtitle = if (adKey.isNotBlank()) "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022${adKey.takeLast(4)}" else "Not configured",
+                    subtitle = if (adKey.isNotBlank()) maskDebridKey(adKey) else "Not configured",
                     trailingContent = {
                         SettingsPillButton(
                             text = if (activeKeyEditor == "AllDebrid") "Close" else if (adKey.isNotBlank()) "Edit" else "Set key",
@@ -275,7 +275,7 @@ fun IntegrationsSettingsPage(
                 // TorBox API Key Row
                 OpenSettingsRow(
                     title = "TorBox API key",
-                    subtitle = if (tbKey.isNotBlank()) "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022${tbKey.takeLast(4)}" else "Not configured",
+                    subtitle = if (tbKey.isNotBlank()) maskDebridKey(tbKey) else "Not configured",
                     trailingContent = {
                         SettingsPillButton(
                             text = if (activeKeyEditor == "TorBox") "Close" else if (tbKey.isNotBlank()) "Edit" else "Set key",
@@ -609,29 +609,13 @@ fun IntegrationsSettingsPage(
             }
         }
 
-        // Trakt.tv Under Maintenance Glass Dialog
-        if (showTraktMaintenanceDialog) {
-            NetvioGlassDialog(
-                title = "Currently Under Maintenance",
-                message = "Trakt.tv sign-in and synchronization are temporarily offline while production API credentials are being finalized. Use Simkl above to sync your watchlist and playback history in the meantime.",
-                confirmText = "Got it",
-                dismissText = null,
-                icon = Icons.Outlined.Build,
-                hazeState = hazeState,
-                onConfirm = { showTraktMaintenanceDialog = false },
-                onDismiss = { showTraktMaintenanceDialog = false }
-            )
-        }
-
         // Section 4: Movie Recommendations · Google AI Studio (Bring Your Own Key)
-        val geminiVault = remember(context) { com.netvio.data.recommender.GeminiKeyVault.getInstance(context) }
-        val geminiApi = remember { com.netvio.data.recommender.GeminiApiClient() }
-        val geminiVaultState by geminiVault.vaultState.collectAsState()
+        val geminiVaultState by viewModel.geminiVaultState.collectAsState()
+        val isGeminiVerifying by viewModel.isGeminiVerifying.collectAsState()
+        val isGeminiRefreshing by viewModel.isGeminiRefreshing.collectAsState()
+        val geminiError by viewModel.geminiError.collectAsState()
+        val geminiBanner by viewModel.geminiBanner.collectAsState()
         var showGeminiKeySheet by remember { mutableStateOf(false) }
-        var isGeminiVerifying by remember { mutableStateOf(false) }
-        var isGeminiRefreshing by remember { mutableStateOf(false) }
-        var geminiError by remember { mutableStateOf<String?>(null) }
-        var geminiBanner by remember { mutableStateOf<String?>(null) }
 
         OpenSettingsSectionHeader(title = "Google AI Studio")
 
@@ -646,8 +630,7 @@ fun IntegrationsSettingsPage(
                 SettingsPillButton(
                     text = if (geminiVaultState.hasKey) "Manage" else "Set up",
                     onClick = {
-                        geminiError = null
-                        geminiBanner = null
+                        viewModel.clearGeminiFeedback()
                         showGeminiKeySheet = true
                     },
                     hazeState = hazeState
@@ -662,64 +645,11 @@ fun IntegrationsSettingsPage(
                 isRefreshingModels = isGeminiRefreshing,
                 errorMessage = geminiError,
                 statusBanner = geminiBanner,
-                onVerifyAndSave = { rawKey ->
-                    if (!isGeminiVerifying) {
-                        isGeminiVerifying = true
-                        geminiError = null
-                        geminiBanner = null
-                        coroutineScope.launch {
-                            when (val res = geminiApi.verifyKeyAndDiscoverModels(rawKey)) {
-                                is com.netvio.data.recommender.KeyVerificationResult.Success -> {
-                                    geminiVault.saveVerifiedConnection(rawKey.trim(), res.models)
-                                    isGeminiVerifying = false
-                                    val hiddenNote = if (res.filteredOutPaidCount > 0) " · paid-only hidden" else ""
-                                    geminiBanner = "Connected · ${res.models.size} working model${if (res.models.size == 1) "" else "s"}$hiddenNote"
-                                }
-                                is com.netvio.data.recommender.KeyVerificationResult.Failure -> {
-                                    isGeminiVerifying = false
-                                    geminiError = res.message
-                                }
-                            }
-                        }
-                    }
-                },
-                onRefreshModels = {
-                    if (!isGeminiRefreshing) {
-                        isGeminiRefreshing = true
-                        geminiError = null
-                        coroutineScope.launch {
-                            val key = geminiVault.getDecryptedApiKey()
-                            if (key.isNullOrBlank()) {
-                                isGeminiRefreshing = false
-                                geminiError = "No saved API key found."
-                            } else {
-                                geminiApi.fetchVerifiedWorkingModels(key)
-                                    .onSuccess { models ->
-                                        geminiVault.updateDiscoveredModels(models)
-                                        geminiBanner = "Updated · ${models.size} working model${if (models.size == 1) "" else "s"} verified"
-                                    }
-                                    .onFailure { err ->
-                                        geminiError = err.message ?: "Couldn't refresh models."
-                                    }
-                                isGeminiRefreshing = false
-                            }
-                        }
-                    }
-                },
-                onSelectModel = { modelId ->
-                    coroutineScope.launch { geminiVault.setPreferredModelId(modelId) }
-                },
-                onClearKey = {
-                    coroutineScope.launch {
-                        geminiVault.clearKey()
-                        geminiError = null
-                        geminiBanner = null
-                    }
-                },
-                onClearFeedback = {
-                    geminiError = null
-                    geminiBanner = null
-                },
+                onVerifyAndSave = { rawKey -> viewModel.verifyAndSaveGeminiKey(rawKey) },
+                onRefreshModels = { viewModel.refreshGeminiModels() },
+                onSelectModel = { modelId -> viewModel.selectGeminiModel(modelId) },
+                onClearKey = { viewModel.clearGeminiKey() },
+                onClearFeedback = { viewModel.clearGeminiFeedback() },
                 onDismiss = { showGeminiKeySheet = false }
             )
         }
@@ -732,6 +662,7 @@ fun IntegrationsSettingsPage(
                 traktAuthError = traktAuthError,
                 onDismiss = { showTraktConnectDialog = false },
                 onClearError = { traktAuthError = null },
+                onAuthError = { traktAuthError = it },
                 onConnect = { codeOrUrl ->
                     if (!isTraktValidating) {
                         isTraktValidating = true
@@ -749,14 +680,18 @@ fun IntegrationsSettingsPage(
                                 val exchangeRes = traktClient.exchangeCodeForToken(extractedCode, codeVerifier = verifier)
                                 if (exchangeRes.isSuccess) {
                                     val tokenResp = exchangeRes.getOrThrow()
-                                    val profile = traktClient.getUserProfile(tokenResp.accessToken).getOrNull()
-                                    val username = profile?.username?.ifBlank { "Trakt User" } ?: "Trakt User"
-                                    viewModel.setTraktAuth(tokenResp.accessToken, tokenResp.refreshToken, username)
-                                    prefs.clearTraktCodeVerifier()
-                                    context.getSharedPreferences("trakt_auth_prefs", android.content.Context.MODE_PRIVATE)
-                                        .edit().clear().commit()
-                                    try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
-                                    showTraktConnectDialog = false
+                                    if (tokenResp.accessToken.isBlank()) {
+                                        traktAuthError = "Trakt returned an empty access token. Please try connecting again."
+                                    } else {
+                                        val profile = traktClient.getUserProfile(tokenResp.accessToken).getOrNull()
+                                        val username = profile?.username?.ifBlank { "Trakt User" } ?: "Trakt User"
+                                        viewModel.setTraktAuth(tokenResp.accessToken, tokenResp.refreshToken, username)
+                                        prefs.clearTraktCodeVerifier()
+                                        context.getSharedPreferences("trakt_auth_prefs", android.content.Context.MODE_PRIVATE)
+                                            .edit().clear().commit()
+                                        try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
+                                        showTraktConnectDialog = false
+                                    }
                                 } else {
                                     traktAuthError = exchangeRes.exceptionOrNull()?.message
                                         ?: "Unable to verify Trakt authorization code."
@@ -780,42 +715,62 @@ fun IntegrationsSettingsPage(
                 simklAuthError = simklAuthError,
                 onDismiss = { showSimklConnectDialog = false },
                 onClearError = { simklAuthError = null },
+                onAuthError = { simklAuthError = it },
                 onConnect = { codeOrToken ->
                     if (!isSimklValidating) {
                         isSimklValidating = true
                         simklAuthError = null
                         coroutineScope.launch {
-                            val simklClient = com.netvio.core.sync.simkl.SimklClient.getInstance()
-                            val prefs = com.netvio.data.preferences.PreferencesRepository.getInstance(context)
-                            val syncVerifier = context.getSharedPreferences("simkl_auth_prefs", android.content.Context.MODE_PRIVATE)
-                                .getString("pending_code_verifier", null)
-                            val storedVerifier = prefs.simklCodeVerifier.firstOrNull()?.ifBlank { null }
-                            val verifier = syncVerifier ?: storedVerifier ?: simklClient.pendingCodeVerifier
+                            try {
+                                val simklClient = com.netvio.core.sync.simkl.SimklClient.getInstance()
+                                val prefs = com.netvio.data.preferences.PreferencesRepository.getInstance(context)
+                                val syncVerifier = context.getSharedPreferences("simkl_auth_prefs", android.content.Context.MODE_PRIVATE)
+                                    .getString("pending_code_verifier", null)
+                                val storedVerifier = prefs.simklCodeVerifier.firstOrNull()?.ifBlank { null }
+                                val verifier = syncVerifier ?: storedVerifier ?: simklClient.pendingCodeVerifier
 
-                            val extractedCode = Regex("""code=([^&#]+)""").find(codeOrToken)?.groupValues?.get(1) ?: codeOrToken.trim()
-                            val exchangeRes = simklClient.exchangeCodeForToken(extractedCode, codeVerifier = verifier)
-                            val resolvedToken = if (exchangeRes.isSuccess && exchangeRes.getOrThrow().accessToken.isNotBlank()) {
-                                exchangeRes.getOrThrow().accessToken
-                            } else {
-                                extractedCode
-                            }
+                                val extractedCode = Regex("""code=([^&#]+)""").find(codeOrToken)?.groupValues?.get(1) ?: codeOrToken.trim()
+                                val exchangeRes = simklClient.exchangeCodeForToken(extractedCode, codeVerifier = verifier)
+                                val resolvedToken = if (exchangeRes.isSuccess && exchangeRes.getOrThrow().accessToken.isNotBlank()) {
+                                    exchangeRes.getOrThrow().accessToken
+                                } else {
+                                    extractedCode
+                                }
 
-                            val profileRes = simklClient.getUserProfile(resolvedToken)
-                            isSimklValidating = false
-                            if (profileRes.isSuccess) {
-                                viewModel.setSimklAuth(resolvedToken)
-                                prefs.clearSimklCodeVerifier()
-                                context.getSharedPreferences("simkl_auth_prefs", android.content.Context.MODE_PRIVATE).edit().clear().commit()
-                                try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
-                                showSimklConnectDialog = false
-                            } else {
-                                simklAuthError = exchangeRes.exceptionOrNull()?.message
-                                    ?: profileRes.exceptionOrNull()?.message
-                                    ?: "Invalid Simkl authorization code or token."
+                                val profileRes = simklClient.getUserProfile(resolvedToken)
+                                if (profileRes.isSuccess) {
+                                    viewModel.setSimklAuth(resolvedToken)
+                                    prefs.clearSimklCodeVerifier()
+                                    context.getSharedPreferences("simkl_auth_prefs", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+                                    try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
+                                    showSimklConnectDialog = false
+                                } else {
+                                    simklAuthError = exchangeRes.exceptionOrNull()?.message
+                                        ?: profileRes.exceptionOrNull()?.message
+                                        ?: "Invalid Simkl authorization code or token."
+                                }
+                            } catch (e: Exception) {
+                                simklAuthError = e.message ?: "Invalid Simkl authorization code or token."
+                            } finally {
+                                isSimklValidating = false
                             }
                         }
                     }
                 }
+            )
+        }
+
+        // Trakt.tv Under Maintenance Glass Dialog
+        if (showTraktMaintenanceDialog) {
+            NetvioGlassDialog(
+                title = "Currently Under Maintenance",
+                message = "Trakt.tv sign-in and synchronization are temporarily offline while production API credentials are being finalized. Use Simkl above to sync your watchlist and playback history in the meantime.",
+                confirmText = "Got it",
+                dismissText = null,
+                icon = Icons.Outlined.Build,
+                hazeState = hazeState,
+                onConfirm = { showTraktMaintenanceDialog = false },
+                onDismiss = { showTraktMaintenanceDialog = false }
             )
         }
 
@@ -858,6 +813,9 @@ fun IntegrationsSettingsPage(
         }
     }
 }
+
+private fun maskDebridKey(key: String): String =
+    if (key.length <= 4) "••••" else "••••••••${key.takeLast(4)}"
 
 private fun formatRelativeSyncTime(timestamp: Long): String {
     val diff = (System.currentTimeMillis() - timestamp).coerceAtLeast(0L)

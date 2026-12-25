@@ -582,14 +582,22 @@ object P2pStreamingEngine {
 
         val renamed = source.renameTo(destination)
         if (!renamed) {
-            try {
-                java.nio.file.Files.move(
-                    source.toPath(),
-                    destination.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
-                )
-            } catch (_: Exception) {
-                // Cross-mount or SD card filesystem boundary fallback (EXDEV)
+            var moved = false
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                try {
+                    java.nio.file.Files.move(
+                        source.toPath(),
+                        destination.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                    )
+                    moved = true
+                } catch (_: LinkageError) {
+                    // Fall back to stream copy on runtimes missing File.toPath().
+                } catch (_: Exception) {
+                    // Cross-mount or SD card filesystem boundary fallback (EXDEV)
+                }
+            }
+            if (!moved) {
                 source.inputStream().buffered(256 * 1024).use { input ->
                     destination.outputStream().buffered(256 * 1024).use { output ->
                         input.copyTo(output)

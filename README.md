@@ -1,19 +1,23 @@
 <div align="center">
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:E50914,50:8A0710,100:141414&height=230&section=header&text=NETVIO&fontSize=76&fontColor=ffffff&fontAlignY=38&desc=Movies%20%C2%B7%20Series%20%C2%B7%20Anime%20%E2%80%94%20one%20beautiful%20app&descAlignY=60&descSize=20&animation=fadeIn" width="100%" alt="Netvio banner"/>
-
-<img src="screenshots/logo.jpg" width="150" alt="Netvio logo" style="border-radius:32px"/>
-
-<a href="https://github.com/a-kay-raz/Netvio/releases/latest">
-  <img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=22&duration=2800&pause=900&color=E50914&center=true&vCenter=true&width=640&lines=Stream+smarter.+Binge+harder.;Netflix-style+UI.+Zero+clutter.;Movies.+Series.+Anime.+One+app.;Plugin+powered+via+Nuvio." alt="Typing animation"/>
-</a>
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:E50914,50:8A0710,100:141414&height=230&section=header&text=NETVIO&fontSize=76&fontColor=ffffff&fontAlignY=38&desc=Movies%20%C2%B7%20Series%20%C2%B7%20Anime%20%E2%80%94%20track%20everything%20in%20one%20place&descAlignY=60&descSize=20&animation=fadeIn" width="100%" alt="Netvio banner"/>
 
 <br/>
 
-[![Latest Release](https://img.shields.io/badge/Release-v1.9.2-E50914?style=for-the-badge&logo=github&logoColor=white)](https://github.com/a-kay-raz/Netvio/releases/latest)
-[![Platform](https://img.shields.io/badge/Android-Available-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/a-kay-raz/Netvio/releases/latest)
-[![Android TV](https://img.shields.io/badge/Android%20TV-Coming%20Soon-F5A623?style=for-the-badge&logo=android&logoColor=white)](#-roadmap)[![Kotlin](https://img.shields.io/badge/Kotlin-100%25-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
-[![Open Source](https://img.shields.io/badge/Open%20Source-Yes-brightgreen?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](https://github.com/a-kay-raz/Netvio)
+<img src="screenshots/logo.jpg" width="136" alt="Netvio logo"/>
+
+<br/>
+
+<a href="https://github.com/a-kay-raz/Netvio/releases/latest">
+  <img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=22&duration=2800&pause=900&color=E50914&center=true&vCenter=true&width=640&lines=Track+smarter.+Discover+more.;Obsidian+Glass+UI.+Zero+clutter.;Movies.+Series.+Anime.+Indian+catalogs.;Your+watchlist%2C+everywhere." alt="Typing animation"/>
+</a>
+
+<br/><br/>
+
+[![Latest Release](https://img.shields.io/badge/Release-v1.9.9-E50914?style=for-the-badge&logo=github&logoColor=white&labelColor=141414)](https://github.com/a-kay-raz/Netvio/releases/latest)
+[![Platform](https://img.shields.io/badge/Android-Available-3DDC84?style=for-the-badge&logo=android&logoColor=3DDC84&labelColor=141414)](https://github.com/a-kay-raz/Netvio/releases/latest)
+[![Android TV](https://img.shields.io/badge/Android%20TV-Coming%20Soon-F5A623?style=for-the-badge&logo=androidtv&logoColor=F5A623&labelColor=141414)](#-roadmap)
+[![Kotlin](https://img.shields.io/badge/Kotlin-100%25-7F52FF?style=for-the-badge&logo=kotlin&logoColor=7F52FF&labelColor=141414)](https://kotlinlang.org/)
 
 <br/>
 
@@ -23,10 +27,10 @@
 ![Issues](https://img.shields.io/github/issues/a-kay-raz/Netvio?style=flat-square&color=E50914&labelColor=141414)
 ![Last Commit](https://img.shields.io/github/last-commit/a-kay-raz/Netvio?style=flat-square&color=E50914&labelColor=141414)
 
-<br/>
+<br/><br/>
 
-[![Download APK](https://img.shields.io/badge/⬇%20%20DOWNLOAD%20APK-E50914?style=for-the-badge&logoColor=white&labelColor=141414)](https://github.com/a-kay-raz/Netvio/releases/latest)
-[![All Releases](https://img.shields.io/badge/📦%20%20ALL%20RELEASES-141414?style=for-the-badge&logoColor=white&labelColor=E50914)](https://github.com/a-kay-raz/Netvio/releases)
+[![Download APK](https://img.shields.io/badge/⬇%20%20DOWNLOAD%20APK-v1.9.9-E50914?style=for-the-badge&logoColor=white&labelColor=141414)](https://github.com/a-kay-raz/Netvio/releases/latest)
+[![All Releases](https://img.shields.io/badge/📦%20%20ALL%20RELEASES-Browse-24292F?style=for-the-badge&labelColor=141414)](https://github.com/a-kay-raz/Netvio/releases)
 
 </div>
 
@@ -35,7 +39,6 @@
 <p align="center">
   <a href="#-screenshots">Screenshots</a> ·
   <a href="#-features">Features</a> ·
-  <a href="#-plugin-system">Plugins</a> ·
   <a href="#-install-in-60-seconds">Install</a> ·
   <a href="#-build-from-source">Build</a> ·
   <a href="#-roadmap">Roadmap</a> ·
@@ -46,15 +49,15 @@
 
 ## 🎬 What is Netvio?
 
-> **Netvio** is a modern, Netflix-style Android app for discovering and watching **movies, TV series and anime**.
-> Dark cinematic design. Huge posters. Buttery navigation. Find something to watch in **seconds**, not minutes.
+> **Netvio** is a modern, open-source Android app for discovering, organizing, and **tracking movies, TV series, and anime**.
+> Built with Kotlin & Jetpack Compose with **Liquid & Frosted Obsidian Glass**, smooth spring motion, and zero clutter — with **17 Indian TMDB catalogs** front and center.
 
 <table>
 <tr>
-<td align="center" width="25%"><h3>🎞️</h3><b>Movies</b><br/><sub>Blockbusters to hidden gems</sub></td>
-<td align="center" width="25%"><h3>📺</h3><b>Series</b><br/><sub>Every season, every episode</sub></td>
-<td align="center" width="25%"><h3>🌸</h3><b>Anime</b><br/><sub>Sub, dub, classics & new drops</sub></td>
-<td align="center" width="25%"><h3>🔌</h3><b>Plugins</b><br/><sub>Nuvio-compatible out of the box</sub></td>
+<td align="center" valign="top" width="25%"><h3>🎞️</h3><b>Movies</b><br/><sub>Explore releases, lists &amp; film ratings</sub></td>
+<td align="center" valign="top" width="25%"><h3>📺</h3><b>Series</b><br/><sub>Every season &amp; episode, cleanly tracked</sub></td>
+<td align="center" valign="top" width="25%"><h3>🌸</h3><b>Anime</b><br/><sub>Dedicated seasonal catalog &amp; progress tracking</sub></td>
+<td align="center" valign="top" width="25%"><h3>🔄</h3><b>Sync</b><br/><sub>Keep your library aligned across devices</sub></td>
 </tr>
 </table>
 
@@ -64,13 +67,11 @@
 
 <div align="center">
 
-| 🏠 Home | 🔥 Trending | 🎞️ Details |
+| 🏠 Editorial Home | ✨ Discover | 🔥 Trending & Top 10 |
 |:---:|:---:|:---:|
-| <img src="screenshots/home.jpg" width="250"/> | <img src="screenshots/trending.jpg" width="250"/> | <img src="screenshots/details.jpg" width="250"/> |
-
-| 🔍 Search | 📚 Library |
-|:---:|:---:|
-| <img src="screenshots/search.jpg" width="250"/> | <img src="screenshots/library.jpg" width="250"/> |
+| <img src="screenshots/home.jpg" width="245" alt="Home"/> | <img src="screenshots/discover.jpg" width="245" alt="Discover"/> | <img src="screenshots/trending.jpg" width="245" alt="Trending"/> |
+| **🎞️ Details & Cast** | **🔍 Smart Search** | **📚 Library & Lists** |
+| <img src="screenshots/details.jpg" width="245" alt="Details"/> | <img src="screenshots/search.jpg" width="245" alt="Search"/> | <img src="screenshots/library.jpg" width="245" alt="Library"/> |
 
 </div>
 
@@ -82,38 +83,36 @@
 <tr>
 <td width="50%" valign="top">
 
-### 🏠 Cinematic Home
-A giant featured banner, **Top 10 Today**, **Trending Today** and genre rows that make browsing feel like a premiere night.
+### 🏠 Editorial Home & Top 10
+Full-bleed **Hero Carousel** with vertical rail indicators, live **Continue Tracking** progress rows, **Indian TMDB catalogs**, and **Top 10 Today** highlights.
 
-### 🔍 Smart Search
-Search movies, series & anime, then slice results by **type, genre and year**. Find the exact vibe you want.
+### ✨ Mood-Based Discovery
+Curated seasonal discovery helps you pick what to track next — filter by mood, genre, release year, or Indian charts in seconds.
 
-### 🎞️ Rich Details & Trailer Cinema
-**IMDb** and **Rotten Tomatoes** ratings, full cast & crew, and instant zero-overlay native ExoPlayer trailer preview with letterbox zoom.
+### 🔍 Fast Search & Filtering
+Instant search across Movies, Series, and Anime with genre and year filters, clean titles, and zero duplicate clutter.
 
-### ☁️ Google Cloud, Trakt.tv & Simkl Sync
-One-tap Google Cloud Account sync (playback, watchlist, playlists & settings) plus two-way Trakt.tv & Simkl scrobbling across all your devices.
+### 🎞️ Rich Details, Ratings & Trailers
+**IMDb** & **Rotten Tomatoes** ratings, full cast profiles, episode guides, related titles, and official trailer previews.
 
-### 📥 Downloads & Offline Mode
-Save titles and watch **offline**. Planes, trains, dead zones, no problem.
+### 🎨 Personalization & Glass UI
+Switch between liquid and frosted glass styles, customize launcher icons, tune motion preferences, and tailor your library layout.
 
 </td>
 <td width="50%" valign="top">
 
-### 🔖 Watchlist & Playlists
-Bookmark favourites and organise them into your own playlists, your way.
+### 🇮🇳 Indian Catalogs
+**17 Indian TMDB catalogs** — Bollywood, Tollywood, Kollywood, Mollywood, Sandalwood, Indian web series, TV serials and more — plus a dedicated **Anime tab**.
 
-### ▶️ Continue Watching
-Pick up **exactly** where you left off with smart progress badges and cached poster hydration.
+### ☁️ Cloud, Trakt & Simkl Tracking Sync
+Sync your **watch history, episode progress, watchlists, custom lists, and preferences** across devices with account sync plus two-way **Trakt.tv** and **Simkl** tracking.
 
-### 🧭 Guided Setup Walkthrough
-Interactive spotlight tour guiding you through Profile, Plugins, and Repository setup in 3 quick steps for zero-friction streaming.
+### 📚 Custom Lists & Profiles
+Organize your library into personal collections with multi-profile support, PIN lock, and Kid-Safe mode for the whole household.
 
-### 🔌 Nuvio & Stremio Compatible
-Built-in support for Nuvio scrapers and Stremio addons with DASH (.mpd) manifests and intelligent native UA fallback.
+### 📺 Phone ↔ Android TV Companion
+Pair with your Android TV over local Wi-Fi for remote navigation, phone keyboard input, and synced tracking lists.
 
-### 🎨 High-Craft Lucide UI & Dynamic Card Scaling
-Precision 2.0px Lucide iconography, 3-tier dynamic card scaling (`Compact`, `Balanced`, `Flagship`) with inline IMDb badges, and Emil Kowalski tactile physics.
 
 </td>
 </tr>
@@ -151,27 +150,28 @@ flowchart LR
 
 <table>
 <tr>
-<td align="center" width="20%"><h2>1️⃣</h2><sub>Open the <b><a href="https://github.com/a-kay-raz/Netvio/releases/latest">Latest Release</a></b></sub></td>
-<td align="center" width="20%"><h2>2️⃣</h2><sub>Download the <b>.apk</b></sub></td>
-<td align="center" width="20%"><h2>3️⃣</h2><sub>Open it & allow <i>“Install from unknown sources”</i></sub></td>
-<td align="center" width="20%"><h2>4️⃣</h2><sub>Launch Netvio 🍿</sub></td>
-<td align="center" width="20%"><h2>5️⃣</h2><sub>Follow the 3-step setup walkthrough to add plugins 🔌</sub></td>
+<td align="center" valign="top" width="25%"><h3>1️⃣</h3><b>Download APK</b><br/><sub>Open the <a href="https://github.com/a-kay-raz/Netvio/releases/latest">Latest Release</a> and grab the <code>.apk</code></sub></td>
+<td align="center" valign="top" width="25%"><h3>2️⃣</h3><b>Allow Install</b><br/><sub>Tap the file &amp; allow <i>“Install unknown apps”</i></sub></td>
+<td align="center" valign="top" width="25%"><h3>3️⃣</h3><b>Quick Setup</b><br/><sub>Pick your profile &amp; glass style, add your plugins</sub></td>
+<td align="center" valign="top" width="25%"><h3>4️⃣</h3><b>Start Watching</b><br/><sub>Build your watchlist &amp; sync with Trakt or Simkl</sub></td>
 </tr>
 </table>
 
+<br/>
+
 <div align="center">
 
-[![Download Latest](https://img.shields.io/badge/⬇%20%20GET%20v1.9.2-E50914?style=for-the-badge)](https://github.com/a-kay-raz/Netvio/releases/latest)
+[![Download Latest](https://img.shields.io/badge/⬇%20%20GET%20v1.9.9-Latest%20APK-E50914?style=for-the-badge&labelColor=141414)](https://github.com/a-kay-raz/Netvio/releases/latest)
 </div>
 
 <br/>
 
 ## 📱 Platform Availability
 
-| Platform | Status |
-|---|---|
-| 📱 **Android Smartphone App** | ✅ **Available now**, [Download](https://github.com/a-kay-raz/Netvio/releases/latest) |
-| 📺 **Android TV App** | 🚧 **Coming soon**, stay tuned! |
+| Platform | Status | Download |
+|---|---|---|
+| 📱 **Android Mobile & Tablet** | ✅ **Live (`v1.9.9`)** | **[Get Mobile Release](https://github.com/a-kay-raz/Netvio/releases/latest)** |
+| 📺 **Android TV / Google TV** | 🚧 **Coming Soon** | Stay tuned! |
 <br/>
 
 ## 🛠️ Build From Source
@@ -182,16 +182,16 @@ cd Netvio
 ./gradlew assembleDebug
 ```
 
-> 📦 Your APK will be waiting in `app/build/outputs/apk/debug/`
+> 📦 Your APK will be generated inside `app/build/outputs/apk/debug/`.
 
 <details>
-<summary><b>🧰 Requirements</b></summary>
+<summary><b>🧰 Build Requirements</b></summary>
 
 <br/>
 
 - Android Studio (latest stable recommended)
 - JDK 17+
-- Android SDK with a recent platform installed
+- Android SDK with API 35 platform installed
 
 </details>
 
@@ -199,25 +199,20 @@ cd Netvio
 
 ## 🗺️ Roadmap
 
-- [x] 🏠 Cinematic home with Top 10 & Trending
+- [x] 🏠 Editorial home with vertical Hero rail, Top 10 & Indian TMDB catalogs
+- [x] ✨ Mood-based discovery & seasonal animated themes
+- [x] 🎨 Liquid & Frosted Obsidian Glass UI with custom launcher icons
 - [x] 🔍 Search with type / genre / year filters
 - [x] 🎞️ Rich details with IMDb & Rotten Tomatoes ratings
 - [x] 📥 Offline downloads
-- [x] 🔖 Watchlist & playlists
-- [x] ▶️ Continue Watching
+- [x] 🔖 Watchlist, playlists & Continue Watching
 - [x] 🔌 Nuvio plugin compatibility
-- [x] 🧭 Interactive guided setup walkthrough & spotlight onboarding
-- [x] ⚡ In-app OTA update notifier & rich changelog viewer
-- [x] ☁️ Trakt.tv & Simkl two-way cloud sync & scrobbling
-- [x] 🎬 Native zero-overlay trailer cinema player
-- [x] 🎨 High-craft Lucide vector design system & Material You monochrome icon
-- [x] 🔑 One-tap Google Cloud Account & real-time cross-device sync
-- [x] 📐 Dynamic 3-tier card scaling & inline IMDb rating badges
-- [x] 📺 **Android TV app** — Released! ([TheARCreactorGUY/EuthopiarTV](https://github.com/TheARCreactorGUY/EuthopiarTV))
-- [x] 📲 **Mobile ↔ Android TV Companion** (Smart Hybrid Handoff, Live D-Pad Remote, Phone Keyboard & Config Push)
+- [x] ☁️ Cloud, Trakt.tv & Simkl two-way tracking sync
+- [x] 📲 **Mobile ↔ Android TV Companion** (remote, phone keyboard & config push)
 - [x] 🧹 **Smart Auto-Cache Engine & P2P Stream Control**
+- [ ] 📺 **Android TV app** — Coming Soon
 - [ ] 🎨 More themes & customization
-- [ ] 💡 Your idea here, [open an issue](https://github.com/a-kay-raz/Netvio/issues)!
+- [ ] 💡 Your idea here — [open an issue](https://github.com/a-kay-raz/Netvio/issues)!
 
 <br/>
 
@@ -228,34 +223,34 @@ cd Netvio
 
 <br/>
 
-Yes. Free and open source, no strings attached.
+Yes! All discovery, tracking, watchlist, sync, and companion features are 100% free and ad-free.
 
 </details>
 
 <details>
-<summary><b>How do I configure provider plugins?</b></summary>
+<summary><b>Can I sync my watch progress across devices?</b></summary>
 
 <br/>
 
-Netvio works with Nuvio-compatible plugins. Add the manifest link in **Settings → Plugins → Add Manifest**.
+Yes. Sign in inside Settings to sync watchlists, episode progress, custom lists, and preferences across devices, or connect **Trakt.tv** and **Simkl** for two-way tracking sync.
 
 </details>
 
 <details>
-<summary><b>Is there an Android TV, iOS or desktop version?</b></summary>
+<summary><b>Is there an Android TV or desktop version?</b></summary>
 
 <br/>
 
-**Android** and **[Android TV](https://github.com/TheARCreactorGUY/EuthopiarTV)** are both live! Desktop and iOS are on the roadmap.
+The Android TV version is **Coming Soon** — stay tuned! The phone app already includes the TV companion remote.
 
 </details>
 
 <details>
-<summary><b>Found a bug or have an idea?</b></summary>
+<summary><b>Found a bug or have a feature request?</b></summary>
 
 <br/>
 
-[Open an issue](https://github.com/a-kay-raz/Netvio/issues). Bug reports and feature requests are very welcome.
+[Open an issue](https://github.com/a-kay-raz/Netvio/issues) with steps to reproduce or your idea — contributions and bug reports are always welcome.
 
 </details>
 
@@ -263,13 +258,15 @@ Netvio works with Nuvio-compatible plugins. Add the manifest link in **Settings 
 
 ## ⚠️ Disclaimer
 
-> Netvio does **not** host or store any media. Content is provided by third-party plugins/sources added by the user. Please respect copyright laws in your country.
-
-> *Netvio uses Trakt but is not endorsed or certified by Trakt.*
+> Netvio is a **media discovery and tracking** application. It does **not** host, store, or distribute any media files. Content is provided by third-party plugins/sources added by the user. Please respect copyright laws in your jurisdiction.
+>
+> *Netvio uses Trakt and TMDB metadata services but is not endorsed or certified by Trakt or TMDB.*
 
 <br/>
 
 ## ⭐ Star the Repo
+
+A **star ⭐** is free and helps others discover Netvio!
 
 <div align="center">
 
@@ -283,6 +280,6 @@ Netvio works with Nuvio-compatible plugins. Add the manifest link in **Settings 
 
 <div align="center">
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:141414,50:8A0710,100:E50914&height=140&section=footer&text=Made%20with%20%E2%9D%A4%EF%B8%8F%20by%20TheARCreactorGUY&fontSize=22&fontColor=ffffff&fontAlignY=70" width="100%" alt="footer"/>
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:141414,50:8A0710,100:E50914&height=140&section=footer&text=Made%20with%20%E2%9D%A4%EF%B8%8F%20%E2%80%94%20NETVIO&fontSize=22&fontColor=ffffff&fontAlignY=70" width="100%" alt="footer"/>
 
 </div>

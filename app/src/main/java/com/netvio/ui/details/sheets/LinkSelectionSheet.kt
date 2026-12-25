@@ -2,6 +2,10 @@ package com.netvio.ui.details.sheets
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,12 +19,13 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,7 +66,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.netvio.core.model.EpisodeItem
 import com.netvio.core.model.MediaDetail
 import com.netvio.core.model.MediaType
@@ -71,6 +79,7 @@ import com.netvio.core.streams.StreamsEmptyStateReason
 import com.netvio.core.streams.StreamsRepository
 import com.netvio.core.streams.sortedForGroupedDisplay
 import com.netvio.ui.details.downloads.DownloadTokens
+import com.netvio.ui.player.SmartStreamSelection
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.pressable
 import kotlinx.coroutines.Dispatchers
@@ -278,8 +287,46 @@ fun LinkSelectionContent(
     var selectedAddonId by remember { mutableStateOf<String?>(null) }
     val effectiveFilter =
         if (selectedAddonId != null && groups.any { it.addonId == selectedAddonId }) selectedAddonId else null
-    val filteredGroups = remember(groups, effectiveFilter) {
-        if (effectiveFilter == null) groups else groups.filter { it.addonId == effectiveFilter }
+
+    // Upstream single-row Sources filter bar, merged with Choose Stream: the
+    // addon chip row becomes quiet Addon / Audio / Quality dropdowns in one
+    // 48dp row (same pattern as the player Sources panel). Audio/quality
+    // matching reuses SmartStreamSelection; session-only, nothing persisted.
+    var selectedAudioChip by remember { mutableStateOf("ALL") }
+    var selectedQualityChip by remember { mutableStateOf("ALL") }
+    val allStreams = remember(groups) { groups.flatMap { it.streams } }
+    val audioChips = remember(allStreams) {
+        SmartStreamSelection.buildAudioFilterChips(
+            allStreams.map { it.audioLanguages to SmartStreamSelection.isMultiAudioFlagged(it.audioLanguages, false) },
+            preferredAudioCode = null
+        )
+    }
+    val qualityChips = remember(allStreams) {
+        SmartStreamSelection.buildQualityFilterChips(allStreams.map { it.quality })
+    }
+    // A chip whose streams disappeared (refresh) falls back to "ALL".
+    val effectiveAudioChip = if (selectedAudioChip in audioChips) selectedAudioChip else "ALL"
+    val effectiveQualityChip = if (selectedQualityChip in qualityChips) selectedQualityChip else "ALL"
+    val hasActiveFilters = effectiveFilter != null || effectiveAudioChip != "ALL" || effectiveQualityChip != "ALL"
+
+    fun matchesAudio(stream: StreamItem, chip: String): Boolean =
+        SmartStreamSelection.matchesAudioChipFilter(
+            stream.audioLanguages,
+            SmartStreamSelection.isMultiAudioFlagged(stream.audioLanguages, false),
+            chip
+        )
+
+    fun matchesQuality(stream: StreamItem, chip: String): Boolean =
+        SmartStreamSelection.matchesQualityChipFilter(stream.quality, chip)
+
+    val filteredGroups = remember(groups, effectiveFilter, effectiveAudioChip, effectiveQualityChip) {
+        groups.mapNotNull { group ->
+            if (effectiveFilter != null && group.addonId != effectiveFilter) return@mapNotNull null
+            val streams = group.streams.filter { stream ->
+                matchesAudio(stream, effectiveAudioChip) && matchesQuality(stream, effectiveQualityChip)
+            }
+            if (streams.isEmpty()) null else group.copy(streams = streams)
+        }
     }
 
     // Best match: fast, reliable, buffer-free playback — NOT highest quality
@@ -391,40 +438,139 @@ fun LinkSelectionContent(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Addon filter, pinned above the list: "All" plus one chip per addon.
-        // Tapping a chip shows only that addon's links (hero included); tapping
-        // the active chip again (or "All") shows everything. Hidden when there
-        // is only one addon — nothing to filter.
-        if (hasStreams && groups.size > 1) {
-            LazyRow(
+        // Single-row Sources filter bar (upstream redesign), pinned above the
+        // list: quiet Addon / Audio / Quality dropdowns with counts, plus a
+        // Clear action while any filter is active. The best-match hero and
+        // the addon grouping below are unchanged; filters only narrow which
+        // streams feed them (hero = best match of the filtered set).
+        if (hasStreams && (groups.size > 1 || audioChips.size > 1 || qualityChips.size > 1)) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp, bottom = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .height(48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                item(key = "link_filter_all") {
-                    AddonFilterChip(
-                        label = "All · ${groups.sumOf { it.streams.size }}",
-                        selected = effectiveFilter == null,
-                        onClickLabel = "Show all addons",
-                        onClick = { selectedAddonId = null }
-                    )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (groups.size > 1) {
+                        SourcesFilterDropdown(
+                            label = if (effectiveFilter == null) {
+                                "All addons"
+                            } else {
+                                groups.firstOrNull { it.addonId == effectiveFilter }?.addonName ?: "All addons"
+                            },
+                            isActive = effectiveFilter != null,
+                            items = buildList {
+                                add(
+                                    SourcesDropdownItem(
+                                        value = null,
+                                        label = "All addons",
+                                        count = allStreams.count { stream ->
+                                            matchesAudio(stream, effectiveAudioChip) &&
+                                                matchesQuality(stream, effectiveQualityChip)
+                                        }
+                                    )
+                                )
+                                groups.forEach { group ->
+                                    add(
+                                        SourcesDropdownItem(
+                                            value = group.addonId,
+                                            label = group.addonName,
+                                            count = group.streams.count { stream ->
+                                                matchesAudio(stream, effectiveAudioChip) &&
+                                                    matchesQuality(stream, effectiveQualityChip)
+                                            }
+                                        )
+                                    )
+                                }
+                            },
+                            selectedValue = effectiveFilter,
+                            onSelect = { selectedAddonId = it }
+                        )
+                    }
+                    if (audioChips.size > 1) {
+                        SourcesFilterDropdown(
+                            label = if (effectiveAudioChip == "ALL") {
+                                "Audio"
+                            } else {
+                                SmartStreamSelection.audioChipLabel(effectiveAudioChip)
+                            },
+                            isActive = effectiveAudioChip != "ALL",
+                            items = audioChips.map { code ->
+                                SourcesDropdownItem(
+                                    value = code,
+                                    label = SmartStreamSelection.audioChipLabel(code),
+                                    count = groups
+                                        .filter { effectiveFilter == null || it.addonId == effectiveFilter }
+                                        .sumOf { group ->
+                                            group.streams.count { stream ->
+                                                matchesAudio(stream, code) &&
+                                                    matchesQuality(stream, effectiveQualityChip)
+                                            }
+                                        }
+                                )
+                            },
+                            selectedValue = effectiveAudioChip,
+                            onSelect = { selectedAudioChip = it }
+                        )
+                    }
+                    if (qualityChips.size > 1) {
+                        SourcesFilterDropdown(
+                            label = if (effectiveQualityChip == "ALL") "Quality" else effectiveQualityChip,
+                            isActive = effectiveQualityChip != "ALL",
+                            items = qualityChips.map { chip ->
+                                SourcesDropdownItem(
+                                    value = chip,
+                                    label = if (chip == "ALL") "All qualities" else chip,
+                                    count = groups
+                                        .filter { effectiveFilter == null || it.addonId == effectiveFilter }
+                                        .sumOf { group ->
+                                            group.streams.count { stream ->
+                                                matchesAudio(stream, effectiveAudioChip) &&
+                                                    matchesQuality(stream, chip)
+                                            }
+                                        }
+                                )
+                            },
+                            selectedValue = effectiveQualityChip,
+                            onSelect = { selectedQualityChip = it }
+                        )
+                    }
                 }
-                items(
-                    items = groups,
-                    key = { group -> "link_filter_${group.addonId}" }
-                ) { group ->
-                    AddonFilterChip(
-                        label = "${group.addonName} · ${group.streams.size}",
-                        selected = effectiveFilter == group.addonId,
-                        onClickLabel = "Show only ${group.addonName}",
-                        onClick = {
-                            selectedAddonId =
-                                if (effectiveFilter == group.addonId) null else group.addonId
-                        }
+                if (hasActiveFilters) {
+                    Text(
+                        text = "Clear",
+                        style = TextStyle(
+                            fontFamily = AppFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp,
+                            color = DownloadTokens.textPrimary
+                        ),
+                        maxLines = 1,
+                        modifier = Modifier
+                            .pressable(
+                                onClickLabel = "Clear filters",
+                                onClick = {
+                                    selectedAddonId = null
+                                    selectedAudioChip = "ALL"
+                                    selectedQualityChip = "ALL"
+                                }
+                            )
+                            .padding(horizontal = 8.dp, vertical = 10.dp)
                     )
                 }
             }
+            HorizontalDivider(
+                thickness = DownloadTokens.hairlineHeight,
+                color = DownloadTokens.hairline
+            )
+            Spacer(modifier = Modifier.height(6.dp))
         }
 
         when {
@@ -534,6 +680,46 @@ fun LinkSelectionContent(
                     }
                 }
             }
+            heroStream == null && displayGroups.isEmpty() -> {
+                // Streams exist but the active filters match none of them.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 40.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "No matching sources",
+                        style = TextStyle(
+                            fontFamily = AppFontFamily,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 14.sp,
+                            color = DownloadTokens.textMuted
+                        ),
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Clear filters",
+                        style = TextStyle(
+                            fontFamily = AppFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 14.sp,
+                            color = DownloadTokens.textPrimary
+                        ),
+                        modifier = Modifier
+                            .pressable(
+                                onClick = {
+                                    selectedAddonId = null
+                                    selectedAudioChip = "ALL"
+                                    selectedQualityChip = "ALL"
+                                }
+                            )
+                            .padding(8.dp)
+                    )
+                }
+            }
             else -> {
                 LazyColumn(modifier = Modifier.fillMaxWidth()) {
                     // Best match hero card on top, same as the Downloads sheet.
@@ -618,38 +804,166 @@ fun LinkSelectionContent(
     }
 }
 
+private data class SourcesDropdownItem<T>(
+    val value: T,
+    val label: String,
+    val count: Int
+)
+
 /**
- * One addon filter chip: "All · N" or "<Addon> · N". Same pill styling as the
- * old addon chip row (white when selected, pressed surface otherwise), without
- * the expand/collapse chevron — this chip filters, it does not expand.
+ * One quiet filter dropdown of the single-row Sources filter bar, mirroring
+ * the player Sources panel: a 32dp pill (white when its filter is active)
+ * opening a popup list with per-option counts and a selected check.
  */
 @Composable
-private fun AddonFilterChip(
+private fun <T> SourcesFilterDropdown(
     label: String,
-    selected: Boolean,
-    onClickLabel: String,
-    onClick: () -> Unit,
+    isActive: Boolean,
+    items: List<SourcesDropdownItem<T>>,
+    selectedValue: T,
+    onSelect: (T) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (selected) Color.White else DownloadTokens.pressedSurface)
-            .pressable(onClickLabel = onClickLabel, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = TextStyle(
-                fontFamily = AppFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 13.sp,
-                color = if (selected) Color(0xFF0B0B0F) else DownloadTokens.textPrimary
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+    var isExpanded by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val bgColor = if (isActive) Color.White else DownloadTokens.pressedSurface
+    val textColor = if (isActive) Color(0xFF0B0B0F) else DownloadTokens.textPrimary
+    val chevronColor = if (isActive) Color(0xFF0B0B0F) else DownloadTokens.textMuted
+
+    Box(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 40.dp)
+                .pressable(
+                    role = Role.DropdownList,
+                    onClickLabel = label,
+                    onClick = { isExpanded = !isExpanded }
+                )
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(bgColor)
+                    .border(DownloadTokens.hairlineHeight, DownloadTokens.hairline, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = label,
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.sp,
+                        color = textColor
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 140.dp)
+                )
+                Icon(
+                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = chevronColor,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        if (isExpanded) {
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(0, with(density) { 44.dp.roundToPx() }),
+                onDismissRequest = { isExpanded = false },
+                properties = PopupProperties(focusable = true)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .widthIn(min = 176.dp, max = 240.dp)
+                        .heightIn(max = 264.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(DownloadTokens.sheetBackground)
+                        .border(DownloadTokens.hairlineHeight, DownloadTokens.hairline, RoundedCornerShape(14.dp))
+                        .padding(4.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        items.forEach { item ->
+                            val isSelected = item.value == selectedValue
+                            val isZero = item.count == 0 && !isSelected
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSelected) DownloadTokens.pressedSurface else Color.Transparent)
+                                    .pressable(
+                                        role = Role.Button,
+                                        onClickLabel = "${item.label} (${item.count})",
+                                        onClick = {
+                                            onSelect(item.value)
+                                            isExpanded = false
+                                        }
+                                    )
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = item.label,
+                                    style = TextStyle(
+                                        fontFamily = AppFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 13.sp,
+                                        color = if (isZero) DownloadTokens.textMuted else DownloadTokens.textPrimary
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "${item.count}",
+                                        style = TextStyle(
+                                            fontFamily = AppFontFamily,
+                                            fontWeight = FontWeight.Normal,
+                                            fontSize = 12.sp,
+                                            color = DownloadTokens.textMuted
+                                        ),
+                                        maxLines = 1
+                                    )
+                                    if (isSelected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(Color.White),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Check,
+                                                contentDescription = "Selected",
+                                                tint = Color(0xFF0B0B0F),
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

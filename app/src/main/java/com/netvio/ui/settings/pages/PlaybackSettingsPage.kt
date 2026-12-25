@@ -111,6 +111,9 @@ fun PlaybackSettingsPage(
     val hardwareAccel by viewModel.hardwareAcceleration.collectAsState()
     val smartFailover by viewModel.smartFailover.collectAsState()
     val audioPassthrough by viewModel.audioPassthrough.collectAsState()
+    val audioDecoderMode by viewModel.audioDecoderMode.collectAsState()
+    val preferredAudioLanguage by viewModel.preferredAudioLanguage.collectAsState()
+    val preferredSubtitleLanguage by viewModel.preferredSubtitleLanguage.collectAsState()
     val p2pStreamsEnabled by viewModel.p2pStreamsEnabled.collectAsState()
 
     var showResetDialog by remember { mutableStateOf(false) }
@@ -123,6 +126,25 @@ fun PlaybackSettingsPage(
             PopoverOption("720p", "720p HD", "Balanced for data saving"),
             PopoverOption("480p", "480p SD", "Low bandwidth on mobile")
         )
+    }
+
+    val audioDecoderOptions = remember { com.netvio.ui.player.AudioDecoderMode.entries }
+
+    val preferredAudioOptions = remember {
+        com.netvio.ui.player.PlaybackLanguageOptions.audioLanguages.map { (code, label) ->
+            PopoverOption(code, label, if (code == "auto") "Use stream default track" else "Prefer $label audio when available")
+        }
+    }
+
+    val preferredSubtitleOptions = remember {
+        com.netvio.ui.player.PlaybackLanguageOptions.subtitleLanguages.map { (code, label) ->
+            val desc = when (code) {
+                "off" -> "Keep subtitles off unless manually turned on"
+                "auto" -> "Use stream default subtitle track"
+                else -> "Prefer $label subtitles; stay off if unavailable"
+            }
+            PopoverOption(code, label, desc)
+        }
     }
 
     val seekOptions = remember {
@@ -300,6 +322,65 @@ fun PlaybackSettingsPage(
             checked = audioPassthrough,
             onCheckedChange = { viewModel.setAudioPassthrough(it) },
             hazeState = hazeState
+        )
+
+        // 5b. Audio Decoder Engine Row (Auto / System / FFmpeg)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    drawLine(
+                        color = SettingsTokens.HairlineDivider,
+                        start = Offset(0f, size.height),
+                        end = Offset(size.width, size.height),
+                        strokeWidth = SettingsTokens.HairlineWidth.toPx()
+                    )
+                }
+                .padding(vertical = 15.dp)
+        ) {
+            Text(
+                text = "Audio decoder",
+                style = TextStyle(
+                    fontFamily = AppFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    lineHeight = 19.sp,
+                    color = SettingsTokens.TextWhite96
+                )
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "FFmpeg decodes AC3, EAC3, DTS, TrueHD & multi-channel tracks",
+                style = TextStyle(
+                    fontFamily = AppFontFamily,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 12.sp,
+                    color = SettingsTokens.TextWhite54
+                )
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            MonochromeSegmentedPillRow(
+                options = audioDecoderOptions,
+                selected = audioDecoderMode,
+                onSelected = { viewModel.setAudioDecoderMode(it) },
+                hazeState = hazeState,
+                labelProvider = { it.label }
+            )
+        }
+
+        // 5c. Default Audio Language Row
+        OpenSettingsRow(
+            title = "Default audio language",
+            subtitle = "Preferred audio track when multiple languages exist",
+            trailingContent = {
+                FrostedGlassDropdown(
+                    options = preferredAudioOptions,
+                    selected = preferredAudioLanguage,
+                    onSelected = { viewModel.setPreferredAudioLanguage(it) },
+                    hazeState = hazeState,
+                    popoverWidth = 240.dp
+                )
+            }
         )
 
         // 6. Allow P2P Torrent Streams Row
@@ -727,6 +808,21 @@ fun PlaybackSettingsPage(
             hazeState = hazeState
         )
 
+        // 10. Default Subtitle Language Row
+        OpenSettingsRow(
+            title = "Default subtitle language",
+            subtitle = "Preferred subtitle language (stays off if unavailable)",
+            trailingContent = {
+                FrostedGlassDropdown(
+                    options = preferredSubtitleOptions,
+                    selected = preferredSubtitleLanguage,
+                    onSelected = { viewModel.setPreferredSubtitleLanguage(it) },
+                    hazeState = hazeState,
+                    popoverWidth = 240.dp
+                )
+            }
+        )
+
         // Bottom "Reset playback defaults" pill
         SettingsResetPill(
             text = "Reset playback defaults",
@@ -819,84 +915,12 @@ private fun LiveCinemaCaptionStageCard(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(Dimens.spacing12)
         ) {
-            // Top Telemetry Row: Resolution Badge + HW Accel Chip
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SettingsMetadataChip(
-                    text = if (quality == "Auto") "Auto (1080p)" else "$quality HD",
-                    hazeState = hazeState
-                )
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
-                ) {
-                    // Replay caption animation button
-                    Row(
-                        modifier = Modifier
-                            .clip(ShapeS)
-                            .background(NetvioColors.SurfaceMid)
-                            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeS)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                role = Role.Button,
-                                onClickLabel = "Replay caption animation",
-                                onClick = onReplay
-                            )
-                            .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = null,
-                            tint = NetvioColors.TextWhite88,
-                            modifier = Modifier.size(Dimens.iconXS)
-                        )
-                        Text(
-                            text = "Replay",
-                            style = AppTypography.labelSmall.copy(
-                                fontWeight = FontWeight.Medium,
-                                color = NetvioColors.TextWhite82
-                            )
-                        )
-                    }
-
-                    // HW Accel Chip
-                    Box(
-                        modifier = Modifier
-                            .graphicsLayer { alpha = hwChipAlpha }
-                            .clip(ShapeS)
-                            .background(NetvioColors.SurfaceMid)
-                            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeS)
-                            .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Memory,
-                                contentDescription = null,
-                                tint = NetvioColors.TextWhite96,
-                                modifier = Modifier.size(Dimens.iconXS)
-                            )
-                            Text(
-                                text = "HW Accel",
-                                style = AppTypography.labelSmall.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    color = NetvioColors.TextWhite82
-                                )
-                            )
-                        }
-                    }
-                }
-            }
+            LiveCinemaTopTelemetryRow(
+                quality = quality,
+                hwChipAlpha = hwChipAlpha,
+                hazeState = hazeState,
+                onReplay = onReplay,
+            )
 
             // Center Live Interactive Cinema Caption Viewport (142dp dark cinema frame with live placement!)
             BoxWithConstraints(
@@ -939,81 +963,174 @@ private fun LiveCinemaCaptionStageCard(
                 )
             }
 
-            // Bottom Telemetry Row: Buffer Meter + Seek Readout
+            LiveCinemaBottomTelemetryRow(
+                animatedBufferProgress = animatedBufferProgress,
+                bufferSizeMb = bufferSizeMb,
+                seekInterval = seekInterval,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveCinemaTopTelemetryRow(
+    quality: String,
+    hwChipAlpha: Float,
+    hazeState: HazeState,
+    onReplay: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SettingsMetadataChip(
+            text = if (quality == "Auto") "Auto (1080p)" else "$quality HD",
+            hazeState = hazeState
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .clip(ShapeS)
+                    .background(NetvioColors.SurfaceMid)
+                    .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeS)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClickLabel = "Replay caption animation",
+                        onClick = onReplay
+                    )
+                    .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // Buffer Readout
+                Icon(
+                    imageVector = Icons.Outlined.Refresh,
+                    contentDescription = null,
+                    tint = NetvioColors.TextWhite88,
+                    modifier = Modifier.size(Dimens.iconXS)
+                )
+                Text(
+                    text = "Replay",
+                    style = AppTypography.labelSmall.copy(
+                        fontWeight = FontWeight.Medium,
+                        color = NetvioColors.TextWhite82
+                    )
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .graphicsLayer { alpha = hwChipAlpha }
+                    .clip(ShapeS)
+                    .background(NetvioColors.SurfaceMid)
+                    .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeS)
+                    .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4),
+                contentAlignment = Alignment.Center
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                 ) {
-                    Text(
-                        text = "Buffer",
-                        style = AppGlassTypography.sectionLabel.copy(
-                            color = NetvioColors.TextWhite45
-                        )
+                    Icon(
+                        imageVector = Icons.Outlined.Memory,
+                        contentDescription = null,
+                        tint = NetvioColors.TextWhite96,
+                        modifier = Modifier.size(Dimens.iconXS)
                     )
-
-                    // 2dp Monochrome Progress Bar (GPU scaleX)
-                    Box(
-                        modifier = Modifier
-                            .width(Dimens.spacing56)
-                            .height(Dimens.spacing2)
-                            .clip(CircleShape)
-                            .background(NetvioColors.HairlineBorder)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    scaleX = animatedBufferProgress
-                                    transformOrigin = TransformOrigin(0f, 0.5f)
-                                }
-                                .clip(CircleShape)
-                                .background(NetvioColors.TextWhite88)
-                        )
-                    }
-
                     Text(
-                        text = "$bufferSizeMb MB",
+                        text = "HW Accel",
                         style = AppTypography.labelSmall.copy(
                             fontWeight = FontWeight.Medium,
-                            color = NetvioColors.TextWhite88
-                        ).tabularNumbers()
+                            color = NetvioColors.TextWhite82
+                        )
                     )
                 }
+            }
+        }
+    }
+}
 
-                // Seek Interval Chip
+@Composable
+private fun LiveCinemaBottomTelemetryRow(
+    animatedBufferProgress: Float,
+    bufferSizeMb: Int,
+    seekInterval: Int,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+        ) {
+            Text(
+                text = "Buffer",
+                style = AppGlassTypography.sectionLabel.copy(
+                    color = NetvioColors.TextWhite45
+                )
+            )
+
+            Box(
+                modifier = Modifier
+                    .width(Dimens.spacing56)
+                    .height(Dimens.spacing2)
+                    .clip(CircleShape)
+                    .background(NetvioColors.HairlineBorder)
+            ) {
                 Box(
                     modifier = Modifier
-                        .clip(ShapeS)
-                        .background(NetvioColors.SurfaceMid)
-                        .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeS)
-                        .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Speed,
-                            contentDescription = null,
-                            tint = NetvioColors.TextWhite72,
-                            modifier = Modifier.size(Dimens.iconXS)
-                        )
-                        Text(
-                            text = "Seek ±${seekInterval}s",
-                            style = AppTypography.labelSmall.copy(
-                                fontWeight = FontWeight.Medium,
-                                color = NetvioColors.TextWhite82
-                            ).tabularNumbers()
-                        )
-                    }
-                }
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = animatedBufferProgress
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                        }
+                        .clip(CircleShape)
+                        .background(NetvioColors.TextWhite88)
+                )
+            }
+
+            Text(
+                text = "$bufferSizeMb MB",
+                style = AppTypography.labelSmall.copy(
+                    fontWeight = FontWeight.Medium,
+                    color = NetvioColors.TextWhite88
+                ).tabularNumbers()
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .clip(ShapeS)
+                .background(NetvioColors.SurfaceMid)
+                .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeS)
+                .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing4),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Speed,
+                    contentDescription = null,
+                    tint = NetvioColors.TextWhite72,
+                    modifier = Modifier.size(Dimens.iconXS)
+                )
+                Text(
+                    text = "Seek ±${seekInterval}s",
+                    style = AppTypography.labelSmall.copy(
+                        fontWeight = FontWeight.Medium,
+                        color = NetvioColors.TextWhite82
+                    ).tabularNumbers()
+                )
             }
         }
     }
@@ -1065,44 +1182,20 @@ private fun <T> SettingsCaptionSegmentedRow(
     labelFor: (T) -> String,
     onSelect: (T) -> Unit
 ) {
-    val trackShape = RoundedCornerShape(12.dp)
-    val cellShape = RoundedCornerShape(9.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(trackShape)
-            .background(NetvioColors.SurfaceLow)
-            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, trackShape)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        options.forEach { option ->
-            val active = option == selected
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(36.dp)
-                    .clip(cellShape)
-                    .background(if (active) Color.White else Color.Transparent)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.RadioButton,
-                        onClickLabel = labelFor(option),
-                        onClick = { onSelect(option) }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = labelFor(option),
-                    style = AppTypography.labelMedium.copy(
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (active) Color(0xFF0A0B0E) else NetvioColors.TextWhite72
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
+    val segmentOptions = options.map { option ->
+        com.netvio.ui.components.EuthopiarSegmentOption(
+            value = option,
+            label = labelFor(option)
+        )
     }
+    com.netvio.ui.components.EuthopiarSegmentedControl(
+        options = segmentOptions,
+        selectedValue = selected,
+        onSelect = onSelect,
+        shape = com.netvio.ui.components.EuthopiarSegmentShape.ROUNDED,
+        size = com.netvio.ui.components.EuthopiarSegmentSize.REGULAR,
+        equalWidth = true,
+        selectionRole = Role.RadioButton,
+        modifier = Modifier.fillMaxWidth()
+    )
 }

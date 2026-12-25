@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.LocalReduceMotion
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -78,6 +79,8 @@ import com.netvio.data.preferences.GlassStyle
 import com.netvio.ui.theme.AppGlassTypography
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.EuthopiarSlideUpTokens
 import com.netvio.ui.theme.GoldAccent
 import com.netvio.ui.theme.LocalGlassStyle
 import com.netvio.ui.theme.ShapeS
@@ -288,72 +291,130 @@ fun StreamBadgePill(
 fun SourceSortDropdown(
     selectedSort: SourceSortOption,
     onSelectSort: (SourceSortOption) -> Unit,
+    compactIconOnly: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var isExpanded by remember { mutableStateOf(false) }
+    var keepPopupMounted by remember { mutableStateOf(false) }
+    var popupRevealed by remember { mutableStateOf(false) }
     val reduceMotion = LocalReduceMotion.current
+
+    LaunchedEffect(isExpanded) {
+        if (isExpanded) {
+            keepPopupMounted = true
+            popupRevealed = true
+        } else {
+            popupRevealed = false
+            if (keepPopupMounted) {
+                kotlinx.coroutines.delay(if (reduceMotion) 100L else com.netvio.ui.theme.Motion.DurationPopoverExit.toLong())
+                keepPopupMounted = false
+            }
+        }
+    }
+
     val chevronAngle by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = if (reduceMotion) snap() else tween(180, easing = PlayerTokens.EaseOut),
+        animationSpec = if (reduceMotion) snap() else tween(com.netvio.ui.theme.Motion.DurationPopoverEnter, easing = com.netvio.ui.theme.Motion.EaseOutQuint),
         label = "sortChevronAngle"
     )
+    val isNonDefaultSort = selectedSort != SourceSortOption.BEST_MATCH
 
     Box(modifier = modifier.wrapContentSize()) {
-        Box(
-            modifier = Modifier
-                .wrapContentWidth()
-                .heightIn(min = Dimens.minTouchTarget)
-                .tvFocusable(shape = PlayerTokens.RadiusSmall)
-                .playerPressable(
-                    role = Role.DropdownList,
-                    onClickLabel = "Sort sources: ${selectedSort.label}",
-                    onClick = { isExpanded = !isExpanded }
-                ),
-            contentAlignment = Alignment.CenterStart
-        ) {
+        if (compactIconOnly) {
+            Box(
+                modifier = Modifier
+                    .size(Dimens.minTouchTarget)
+                    .playerPressable(
+                        role = Role.DropdownList,
+                        onClickLabel = "Sort sources: ${selectedSort.label}",
+                        onClick = { isExpanded = !isExpanded }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(PlayerTokens.RadiusSmall)
+                        .background(if (isExpanded) NetvioColors.SurfacePressed else NetvioColors.SurfaceSubtle)
+                        .border(HairlineWidth, NetvioColors.HairlineBorder, PlayerTokens.RadiusSmall)
+                        .tvFocusable(shape = PlayerTokens.RadiusSmall),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.SwapVert,
+                        contentDescription = "Sort: ${selectedSort.label}",
+                        tint = if (isNonDefaultSort || isExpanded) Color.White else NetvioColors.TextWhite82,
+                        modifier = Modifier.size(Dimens.iconS)
+                    )
+                    if (isNonDefaultSort) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 5.dp, end = 5.dp)
+                                .size(4.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                        )
+                    }
+                }
+            }
+        } else {
             Box(
                 modifier = Modifier
                     .wrapContentWidth()
-                    .height(Dimens.chipHeight)
-                    .sheetGlass(shape = PlayerTokens.RadiusSmall)
-                    .padding(horizontal = Dimens.spacing12),
+                    .heightIn(min = Dimens.minTouchTarget)
+                    .tvFocusable(shape = PlayerTokens.RadiusSmall)
+                    .playerPressable(
+                        role = Role.DropdownList,
+                        onClickLabel = "Sort sources: ${selectedSort.label}",
+                        onClick = { isExpanded = !isExpanded }
+                    ),
                 contentAlignment = Alignment.CenterStart
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
-                    modifier = Modifier.wrapContentWidth()
+                Box(
+                    modifier = Modifier
+                        .wrapContentWidth()
+                        .height(Dimens.chipHeight)
+                        .sheetGlass(shape = PlayerTokens.RadiusSmall)
+                        .padding(horizontal = Dimens.spacing12),
+                    contentAlignment = Alignment.CenterStart
                 ) {
-                    Text(
-                        text = "Sort: ${selectedSort.label}",
-                        color = Color.White,
-                        style = PlayerTokens.PillText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Icon(
-                        imageVector = Icons.Outlined.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = NetvioColors.TextWhite72,
-                        modifier = Modifier
-                            .size(Dimens.iconS)
-                            .graphicsLayer { rotationZ = chevronAngle }
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
+                        modifier = Modifier.wrapContentWidth()
+                    ) {
+                        Text(
+                            text = "Sort: ${selectedSort.label}",
+                            color = Color.White,
+                            style = PlayerTokens.PillText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = NetvioColors.TextWhite72,
+                            modifier = Modifier
+                                .size(Dimens.iconS)
+                                .graphicsLayer { rotationZ = chevronAngle }
+                        )
+                    }
                 }
             }
         }
 
-        if (isExpanded) {
+        if (keepPopupMounted) {
             val density = LocalDensity.current
             Popup(
                 alignment = Alignment.TopEnd,
-                offset = IntOffset(0, with(density) { Dimens.spacing48.roundToPx() }),
+                offset = IntOffset(0, with(density) { 44.dp.roundToPx() }),
                 onDismissRequest = { isExpanded = false },
                 properties = PopupProperties(focusable = true)
             ) {
                 Box(
                     modifier = Modifier
-                        .originPopoverReveal(visible = true, pivotFractionX = 1f, pivotFractionY = 0f)
+                        .originPopoverReveal(visible = popupRevealed, pivotFractionX = 1f, pivotFractionY = 0f)
                         .widthIn(min = 176.dp, max = 232.dp)
                         .sheetGlass(PlayerTokens.RadiusMedium)
                         .padding(Dimens.spacing4)
@@ -557,45 +618,74 @@ private fun StreamSourceBadgeGroup(
     resolutionBorderAlpha: Float,
     maxAddons: Int
 ) {
+    val covered = server.badgeCoveredSlots
+    val hasMatchedBadges = server.matchedBadges.isNotEmpty()
+    val hasResBadge = com.netvio.core.streams.StreamBadgeSlot.RESOLUTION in covered
+    val hasQualityBadge = com.netvio.core.streams.StreamBadgeSlot.QUALITY in covered
+    val hasHdrBadge = com.netvio.core.streams.StreamBadgeSlot.HDR in covered
+    val hasCodecBadge = com.netvio.core.streams.StreamBadgeSlot.CODEC in covered
+    val hasAudioBadge = com.netvio.core.streams.StreamBadgeSlot.AUDIO in covered ||
+        com.netvio.core.streams.StreamBadgeSlot.CHANNELS in covered
+    val hasLangBadge = com.netvio.core.streams.StreamBadgeSlot.LANGUAGE in covered
+
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4),
         verticalArrangement = Arrangement.spacedBy(Dimens.spacing4),
         modifier = Modifier.fillMaxWidth()
     ) {
-        formatResolutionBadge(server)?.let { res ->
-            StreamBadgePill(
-                text = res,
-                textColor = Color.White,
-                backgroundColor = Color.White.copy(alpha = resolutionAlpha),
-                borderColor = Color.White.copy(alpha = resolutionBorderAlpha)
-            )
+        if (hasMatchedBadges) {
+            server.matchedBadges.forEach { badge ->
+                com.netvio.ui.badges.StreamBadgeItem(
+                    badge = badge,
+                    height = 18.dp,
+                )
+            }
         }
+        if (!hasResBadge) {
+            formatResolutionBadge(server)?.let { res ->
+                StreamBadgePill(
+                    text = res,
+                    textColor = Color.White,
+                    backgroundColor = Color.White.copy(alpha = resolutionAlpha),
+                    borderColor = Color.White.copy(alpha = resolutionBorderAlpha)
+                )
+            }
+        }
+        // Keep essential Netvio stream type tag (Cloud / Direct / HLS) always visible
         server.streamTypeBadge?.takeIf { it.isNotBlank() }?.let { st ->
             StreamBadgePill(text = st)
         }
-        server.languageBadge?.takeIf { it.isNotBlank() }?.let { lang ->
-            StreamBadgePill(text = lang)
+        if (!hasLangBadge) {
+            server.languageBadge?.takeIf { it.isNotBlank() }?.let { lang ->
+                StreamBadgePill(text = lang)
+            }
         }
-        server.sourceType?.takeIf { it.isNotBlank() }?.let { srcType ->
-            StreamBadgePill(text = srcType)
+        if (!hasQualityBadge) {
+            server.sourceType?.takeIf { it.isNotBlank() }?.let { srcType ->
+                StreamBadgePill(text = srcType)
+            }
         }
-        if (!server.hdrType.isNullOrBlank()) {
+        if (!hasHdrBadge && !server.hdrType.isNullOrBlank()) {
             StreamBadgePill(
                 text = server.hdrType,
                 textColor = GoldAccent,
                 borderColor = GoldAccent.copy(alpha = 0.35f)
             )
         }
-        if (!server.codec.isNullOrBlank()) {
+        if (!hasCodecBadge && !server.codec.isNullOrBlank()) {
             StreamBadgePill(text = server.codec)
         }
-        val audioText = server.audioFormat?.takeIf { it.isNotBlank() }
-            ?: if (server.languageBadge.isNullOrBlank()) server.audioBadge else null
-        if (!audioText.isNullOrBlank()) {
-            StreamBadgePill(text = audioText)
+        if (!hasAudioBadge) {
+            val audioText = server.audioFormat?.takeIf { it.isNotBlank() }
+                ?: if (server.languageBadge.isNullOrBlank()) server.audioBadge else null
+            if (!audioText.isNullOrBlank()) {
+                StreamBadgePill(text = audioText)
+            }
         }
-        server.technicalTags.take(2).forEach { tag ->
-            StreamBadgePill(text = tag)
+        if (!hasMatchedBadges) {
+            server.technicalTags.take(2).forEach { tag ->
+                StreamBadgePill(text = tag)
+            }
         }
         if (!server.size.isNullOrBlank()) {
             StreamBadgePill(text = server.size)
@@ -1030,23 +1120,28 @@ fun SearchingFooter(count: Int) {
 internal fun PlayerGlassModalSheet(
     onDismissRequest: () -> Unit,
     sheetState: androidx.compose.material3.SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    isOverVideo: Boolean = false,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
     val isAmoled = LocalAmoledMode.current
     val uiBlurEnabled = LocalUiBlurEnabled.current
-    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val glassStyle = LocalGlassStyle.current
+    val isLiquidGlass = glassStyle == GlassStyle.LIQUID
     val isLowEnd = LocalContext.current.isLowEndHardware()
-    val effectiveBlur = uiBlurEnabled && !isLowEnd
+    val effectiveBlur = uiBlurEnabled && !isLowEnd && !isOverVideo
     val containerBg = NetvioGlassTokens.resolveSheetContainerColor(
         isLiquidGlass = isLiquidGlass,
         isAmoled = isAmoled,
-        blurEnabled = effectiveBlur
+        blurEnabled = effectiveBlur,
+        isOverVideo = isOverVideo
     )
     val context = LocalContext.current
 
     LaunchedEffect(Unit) {
         com.netvio.core.p2p.P2pStreamingEngine.prewarmEngine(context)
     }
+    val scrimColor = EuthopiarSlideUpTokens.scrimTint(glassStyle)
+        .copy(alpha = EuthopiarSlideUpTokens.scrimAlpha(glassStyle, blurEnabled = effectiveBlur && !isOverVideo))
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -1055,11 +1150,12 @@ internal fun PlayerGlassModalSheet(
         shape = PlayerTokens.RadiusBottomSheet,
         containerColor = containerBg,
         tonalElevation = 0.dp,
-        scrimColor = if (isLiquidGlass) Color.Black.copy(alpha = 0.42f) else PlayerTokens.SheetScrim,
+        scrimColor = scrimColor,
         dragHandle = {
             com.netvio.ui.components.EuthopiarSheetDragHandle(
                 isLiquidGlass = isLiquidGlass,
-                isAmoled = isAmoled
+                isAmoled = isAmoled,
+                drawTopRim = true
             )
         }
     ) {
@@ -1068,7 +1164,11 @@ internal fun PlayerGlassModalSheet(
         ) {
             com.netvio.ui.components.IsolateSeparateWindowOverlayLocals {
                 val isDismissingSheet = com.netvio.ui.theme.rememberIsSheetDismissing(sheetState)
-                ApplyWindowBlurEffect(enabled = effectiveBlur, dismissing = isDismissingSheet)
+                ApplyWindowBlurEffect(
+                    enabled = effectiveBlur,
+                    dismissing = isDismissingSheet,
+                    adjustResizeOnLegacy = true
+                )
                 content()
             }
         }

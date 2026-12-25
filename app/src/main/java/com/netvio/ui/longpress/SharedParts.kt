@@ -546,7 +546,7 @@ fun SharedScrim(
         !context.isLowEndHardware() &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         resolvedHazeState != null
-    val fallbackAlpha = if (isAmoled) 0.90f else 0.85f
+    val fallbackAlpha = if (isAmoled) 0.74f else 0.68f
     val blurDimAlpha = if (isLiquidGlass) {
         (scrimAlpha * 0.48f).coerceIn(0.28f, 0.44f)
     } else {

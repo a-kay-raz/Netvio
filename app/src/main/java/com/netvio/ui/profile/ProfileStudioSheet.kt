@@ -6,7 +6,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
@@ -53,7 +52,6 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -95,34 +93,29 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import com.netvio.data.preferences.PreferencesRepository
 import com.netvio.data.profile.CustomAvatarRepository
 import com.netvio.data.profile.ProfileManager
 import com.netvio.data.profile.ProfileType
 import com.netvio.data.profile.UserProfile
 import com.netvio.data.profile.defaultAvatarPresets
-import com.netvio.data.profile.normalizeProfileAvatarId
 import com.netvio.data.profile.hashPin
+import com.netvio.ui.components.EuthopiarSlideUpSheet
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.AppGlassTypography
-import com.netvio.ui.theme.ApplyWindowBlurEffect
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.NetvioMotionTokens
+import com.netvio.ui.theme.EuthopiarSlideUpTokens
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalReduceMotion
-import com.netvio.ui.theme.LocalUiBlurEnabled
 import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.ShapeCard
+import com.netvio.ui.theme.ShapeFull
 import com.netvio.ui.theme.ShapeL
 import com.netvio.ui.theme.ShapeM
-import com.netvio.ui.theme.ShapeSheet
-import com.netvio.ui.theme.adaptiveHorizontalSafePadding
 import com.netvio.ui.theme.euthopiarGlassCard
-import com.netvio.ui.theme.isLowEndHardware
 import com.netvio.ui.theme.pressable
-import com.netvio.ui.theme.rememberWindowDimensions
 import com.netvio.ui.theme.tabularNumbers
 import kotlinx.coroutines.launch
 
@@ -145,18 +138,19 @@ fun ProfileStudioSheet(
     val reduceMotion = LocalReduceMotion.current
 
     val profileManager = remember { ProfileManager.getInstance(context) }
-    val preferencesRepository = remember { PreferencesRepository.getInstance(context) }
+    val preferencesRepository = remember { com.netvio.data.preferences.PreferencesRepository.getInstance(context) }
     val existingProfiles by profileManager.profiles.collectAsState()
     val hiddenDefaultAvatars by preferencesRepository.hiddenDefaultAvatarIds.collectAsState(initial = emptySet())
 
     val initialName = remember { existingProfile?.name ?: "" }
     val initialAvatarId = remember {
-        normalizeProfileAvatarId(existingProfile?.avatarId)
+        com.netvio.data.profile.normalizeProfileAvatarId(existingProfile?.avatarId)
     }
     val initialRole = remember { existingProfile?.type ?: ProfileType.STANDARD }
     val initialIsKids = remember { existingProfile?.isKidsProfile ?: false }
     val initialPinHash = remember { existingProfile?.pinHash }
     val initialPlainPin = remember { existingProfile?.pin }
+
     var name by remember { mutableStateOf(initialName) }
     var selectedAvatarId by remember { mutableStateOf(initialAvatarId) }
     var selectedRole by remember { mutableStateOf(initialRole) }
@@ -199,1054 +193,202 @@ fun ProfileStudioSheet(
         plainPin != initialPlainPin
 
     val coroutineScope = rememberCoroutineScope()
-    val configuration = LocalConfiguration.current
-    val density = LocalDensity.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    val screenHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
-    val initialOffsetPx = if (reduceMotion) 0f else (screenHeightPx * 1.15f).coerceAtLeast(2400f)
+    var bypassUnsavedGuard by remember { mutableStateOf(false) }
 
-    val sheetAnimOffsetY = remember { Animatable(initialOffsetPx) }
-    val scrimAnimAlpha = remember { Animatable(if (reduceMotion) NetvioGlassTokens.ScrimAlpha else 0f) }
-    var isClosingSheet by remember { mutableStateOf(false) }
-    val velocityTracker = remember { VelocityTracker() }
-
-    LaunchedEffect(Unit) {
-        if (!reduceMotion && !isClosingSheet) {
-            launch {
-                scrimAnimAlpha.animateTo(
-                    targetValue = NetvioGlassTokens.ScrimAlpha,
-                    animationSpec = tween(durationMillis = Motion.DurationEnter, easing = Motion.EaseOutQuint)
-                )
+    EuthopiarSlideUpSheet(
+        onDismiss = onDismiss,
+        modifier = modifier.heightIn(max = 560.dp),
+        heightRatio = 0.90f,
+        maxWidth = EuthopiarSlideUpTokens.MaxWidth,
+        paneTitleText = if (existingProfile != null) "Edit profile" else "New profile",
+        useSeparateWindow = true,
+        onDismissAttempt = {
+            focusManager.clearFocus()
+            keyboardController?.hide()
+            if (!bypassUnsavedGuard && hasUnsavedChanges) {
+                showDiscardConfirm = true
+                true
+            } else {
+                false
             }
-            sheetAnimOffsetY.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(durationMillis = Motion.DurationSheetEnter, easing = Motion.EaseOutQuint)
-            )
-        } else {
-            scrimAnimAlpha.snapTo(NetvioGlassTokens.ScrimAlpha)
-            sheetAnimOffsetY.snapTo(0f)
         }
-    }
-
-    fun animateDismiss(initialVelocity: Float = 0f, onComplete: () -> Unit) {
-        if (isClosingSheet) return
-        isClosingSheet = true
-        focusManager.clearFocus()
-        keyboardController?.hide()
-        coroutineScope.launch {
-            if (!reduceMotion) {
-                val exitTarget = (screenHeightPx * 1.15f).coerceAtLeast(2400f)
-                val scrimJob = launch {
-                    scrimAnimAlpha.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(durationMillis = Motion.DurationExit, easing = LinearEasing)
-                    )
-                }
-                val sheetJob = launch {
-                    if (initialVelocity > 0f) {
-                        sheetAnimOffsetY.animateTo(
-                            targetValue = exitTarget,
-                            initialVelocity = initialVelocity,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        )
-                    } else {
-                        sheetAnimOffsetY.animateTo(
-                            targetValue = exitTarget,
-                            animationSpec = tween(durationMillis = Motion.DurationSheetExit, easing = Motion.DrawerCurve)
-                        )
-                    }
-                }
-                scrimJob.join()
-                sheetJob.join()
+    ) { sheetScope ->
+        fun handleSave() {
+            val trimmedName = name.trim()
+            if (trimmedName.isEmpty()) {
+                validationError = "Enter a name"
+                return
             }
-            onComplete()
-        }
-    }
 
-    fun attemptDismiss(initialVelocity: Float = 0f) {
-        if (isClosingSheet) return
-        if (hasUnsavedChanges) {
-            showDiscardConfirm = true
-        } else {
-            animateDismiss(initialVelocity = initialVelocity) { onDismiss() }
-        }
-    }
+            val isDuplicate = existingProfiles.any {
+                it.id != existingProfile?.id && it.name.trim().equals(trimmedName, ignoreCase = true)
+            }
+            if (isDuplicate) {
+                validationError = "That name is already taken"
+                return
+            }
 
-    BackHandler {
-        attemptDismiss()
-    }
-
-    fun handleSave() {
-        val trimmedName = name.trim()
-        if (trimmedName.isEmpty()) {
-            validationError = "Enter a name"
-            return
+            validationError = null
+            isSaving = true
+            focusManager.clearFocus()
+            keyboardController?.hide()
+            bypassUnsavedGuard = true
+            sheetScope.dismiss {
+                onSave(trimmedName, selectedAvatarId, selectedRole, isKids, plainPin, pinHash)
+            }
         }
 
-        val isDuplicate = existingProfiles.any {
-            it.id != existingProfile?.id && it.name.trim().equals(trimmedName, ignoreCase = true)
-        }
-        if (isDuplicate) {
-            validationError = "That name is already taken"
-            return
-        }
-
-        validationError = null
-        isSaving = true
-        animateDismiss {
-            onSave(trimmedName, selectedAvatarId, selectedRole, isKids, plainPin, pinHash)
-        }
-    }
-
-    Dialog(
-        onDismissRequest = { attemptDismiss() },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            dismissOnClickOutside = false,
-            dismissOnBackPress = true
-        )
-    ) {
-        com.netvio.ui.components.RegisterSeparateOverlayWindow()
-        ApplyWindowBlurEffect(dismissing = isClosingSheet)
-        BoxWithConstraints(
-            modifier = Modifier.fillMaxSize()
+        Column(
+            modifier = Modifier.fillMaxWidth()
         ) {
-            val fullHeightPx = constraints.maxHeight.toFloat()
-            val effectiveTargetExit = (fullHeightPx * 1.15f).coerceAtLeast(screenHeightPx)
-
-            Box(
+            // 1. Header Area
+            Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .drawBehind {
-                        drawRect(Color.Black.copy(alpha = scrimAnimAlpha.value))
-                    }
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { attemptDismiss() }
-                    ),
-                contentAlignment = Alignment.BottomCenter
+                    .fillMaxWidth()
+                    .padding(horizontal = Dimens.spacing24)
             ) {
-                val windowDims = rememberWindowDimensions()
-                val sheetBlurEnabled = LocalUiBlurEnabled.current && !LocalContext.current.isLowEndHardware()
-                Box(
-                    modifier = modifier
-                        .adaptiveHorizontalSafePadding(includeRailClearance = false)
-                        .widthIn(max = 600.dp)
-                        .fillMaxWidth()
-                        .fillMaxHeight(if (windowDims.isCompactHeight) 0.94f else 0.90f)
-                        .graphicsLayer {
-                            translationY = sheetAnimOffsetY.value
-                        }
-                        .euthopiarGlassCard(
-                            shape = ShapeSheet,
-                            blurRadius = NetvioGlassTokens.BlurRadius,
-                            useSpecularBrush = true
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {}
-                        )
-                        .statusBarsPadding()
-                        .imePadding()
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        // 1. Drag Handle & Header Area
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .pointerInput(Unit) {
-                                    detectVerticalDragGestures(
-                                        onDragStart = {
-                                            velocityTracker.resetTracking()
-                                        },
-                                        onVerticalDrag = { change, dragAmount ->
-                                            change.consume()
-                                            if (isClosingSheet) return@detectVerticalDragGestures
-                                            velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                            val newY = (sheetAnimOffsetY.value + dragAmount).coerceAtLeast(0f)
-                                            coroutineScope.launch {
-                                                sheetAnimOffsetY.snapTo(newY)
-                                                val dragProgress = (newY / (effectiveTargetExit * 0.40f)).coerceIn(0f, 1f)
-                                                scrimAnimAlpha.snapTo((1f - dragProgress) * NetvioGlassTokens.ScrimAlpha)
-                                            }
-                                        },
-                                        onDragEnd = {
-                                            if (isClosingSheet) return@detectVerticalDragGestures
-                                            val velocityY = velocityTracker.calculateVelocity().y
-                                            val dismissThresholdPx = with(density) { 110.dp.toPx() }
-                                            if (sheetAnimOffsetY.value > dismissThresholdPx || velocityY > 1200f) {
-                                                attemptDismiss(initialVelocity = velocityY.coerceAtLeast(0f))
-                                            } else {
-                                                coroutineScope.launch {
-                                                    launch {
-                                                        sheetAnimOffsetY.animateTo(
-                                                            targetValue = 0f,
-                                                            animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringSheet
-                                                        )
-                                                    }
-                                                    launch {
-                                                        scrimAnimAlpha.animateTo(
-                                                            targetValue = NetvioGlassTokens.ScrimAlpha,
-                                                            animationSpec = tween(durationMillis = Motion.DurationEnter, easing = Motion.EaseOutQuint)
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        onDragCancel = {
-                                            if (isClosingSheet) return@detectVerticalDragGestures
-                                            coroutineScope.launch {
-                                                launch {
-                                                    sheetAnimOffsetY.animateTo(
-                                                        targetValue = 0f,
-                                                        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringSheet
-                                                    )
-                                                }
-                                                launch {
-                                                    scrimAnimAlpha.animateTo(
-                                                        targetValue = NetvioGlassTokens.ScrimAlpha,
-                                                        animationSpec = tween(durationMillis = Motion.DurationEnter, easing = Motion.EaseOutQuint)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    )
-                                }
-                                .padding(horizontal = Dimens.spacing24)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = Dimens.spacing12, bottom = Dimens.spacing12),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = Dimens.dragHandleWidth, height = Dimens.dragHandleHeight)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.30f))
-                                )
-                            }
+                Text(
+                    text = if (existingProfile != null) "Edit profile" else "New profile",
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 26.sp,
+                        lineHeight = 30.sp,
+                        letterSpacing = (-0.02).sp,
+                        color = Color.White
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
 
-                            Text(
-                                text = if (existingProfile != null) "Edit profile" else "New profile",
-                                style = TextStyle(
-                                    fontFamily = AppFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 26.sp,
-                                    lineHeight = 30.sp,
-                                    letterSpacing = (-0.02).sp,
-                                    color = Color.White
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                Spacer(modifier = Modifier.height(Dimens.spacing4))
 
-                            Spacer(modifier = Modifier.height(Dimens.spacing4))
+                Text(
+                    text = if (existingProfile != null) existingProfile.name else "Customize avatar and preferences",
+                    style = AppGlassTypography.caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
 
-                            Text(
-                                text = if (existingProfile != null) existingProfile.name else "Customize avatar and preferences",
-                                style = AppGlassTypography.caption,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            Spacer(modifier = Modifier.height(Dimens.spacing16))
-                        }
-
-                        // 2. Scrollable Middle Body
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = Dimens.spacing24)
-                        ) {
-                            // Live Composed Profile Preview Card
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 104.dp)
-                                    .clip(ShapeCard)
-                                    .background(NetvioColors.SurfaceLow)
-                                    .border(
-                                        width = NetvioGlassTokens.HairlineWidth,
-                                        color = NetvioGlassTokens.HairlineBorder,
-                                        shape = ShapeCard
-                                    ),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    AvatarWithThinRing(
-                                        avatarId = selectedAvatarId,
-                                        avatarSize = 58.dp,
-                                        ringGap = 3.dp,
-                                        ringBorderWidth = NetvioGlassTokens.HairlineWidth,
-                                        ringColor = Color.White.copy(alpha = 0.45f)
-                                    )
-
-                                    Spacer(modifier = Modifier.width(14.dp))
-
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        Text(
-                                            text = if (name.isBlank()) "Profile name" else name.trim(),
-                                            style = TextStyle(
-                                                fontFamily = AppFontFamily,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 19.sp,
-                                                color = if (name.isBlank()) NetvioColors.TextWhite42 else Color.White
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-
-                                        Spacer(modifier = Modifier.height(6.dp))
-
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            ProfileGlassChip(
-                                                text = if (isKids) "Kids" else selectedRole.displayName,
-                                                showLockIcon = isPinSet
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(Dimens.spacing24))
-
-                            // 3. Avatar Section (8 default presets hideable/resettable + custom photo)
-                            val visibleDefaults = remember(defaultAvatarPresets, hiddenDefaultAvatars, selectedAvatarId) {
-                                defaultAvatarPresets.filter { it.id !in hiddenDefaultAvatars || it.id == selectedAvatarId }
-                            }
-                            val isCustomAvatarSelected = selectedAvatarId.startsWith("custom:")
-                            val totalAvatarSlots = visibleDefaults.size
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = "Avatars",
-                                        style = AppGlassTypography.sectionLabel
-                                    )
-                                    Text(
-                                        text = "${visibleDefaults.size}",
-                                        style = AppGlassTypography.caption.tabularNumbers().copy(
-                                            fontSize = 11.sp,
-                                            color = NetvioColors.TextWhite45
-                                        )
-                                    )
-                                }
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (hiddenDefaultAvatars.isNotEmpty()) {
-                                        Box(
-                                            modifier = Modifier
-                                                .defaultMinSize(minHeight = 36.dp)
-                                                .pressable(
-                                                    scaleDown = NetvioMotionTokens.PressScaleCompact,
-                                                    role = Role.Button,
-                                                    onClick = {
-                                                        coroutineScope.launch {
-                                                            preferencesRepository.resetHiddenDefaultAvatars()
-                                                        }
-                                                    }
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = "Restore",
-                                                style = AppGlassTypography.caption.copy(
-                                                    fontSize = 12.sp,
-                                                    color = NetvioColors.TextWhite72
-                                                )
-                                            )
-                                        }
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .defaultMinSize(minHeight = 36.dp)
-                                            .pressable(
-                                                scaleDown = NetvioMotionTokens.PressScaleCompact,
-                                                role = Role.Button,
-                                                onClick = { customizeAvatarRow = !customizeAvatarRow }
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = if (customizeAvatarRow) "Done" else "Manage",
-                                            style = AppGlassTypography.caption.copy(
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = if (customizeAvatarRow) Color.White else NetvioColors.TextWhite54
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(Dimens.spacing8))
-                            HairlineDivider()
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                item(key = "custom_photo_slot") {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier.width(62.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.size(58.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (isCustomAvatarSelected) {
-                                                AvatarWithThinRing(
-                                                    avatarId = selectedAvatarId,
-                                                    avatarSize = 50.dp,
-                                                    ringGap = 3.dp,
-                                                    isSelected = true,
-                                                    showSelectedCheck = true,
-                                                    isAvatarOption = true,
-                                                    onClick = { galleryLauncher.launch("image/*") }
-                                                )
-                                            } else {
-                                                DashedCircleButton(
-                                                    size = 52.dp,
-                                                    iconSize = Dimens.iconM,
-                                                    contentDescription = "Upload custom photo",
-                                                    onClick = { galleryLauncher.launch("image/*") }
-                                                )
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.height(5.dp))
-                                        Text(
-                                            text = if (isCustomAvatarSelected) "Change" else "Photo",
-                                            style = AppGlassTypography.caption.copy(
-                                                fontSize = 10.sp,
-                                                color = if (isCustomAvatarSelected) Color.White else NetvioColors.TextWhite54
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                items(visibleDefaults, key = { it.id }) { preset ->
-                                    val isSelected = selectedAvatarId == preset.id
-                                    val canHideThis = customizeAvatarRow && totalAvatarSlots > 1 && !isSelected
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier.width(62.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.size(58.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            AvatarWithThinRing(
-                                                avatarId = preset.id,
-                                                avatarSize = 50.dp,
-                                                ringGap = 3.dp,
-                                                isSelected = isSelected && !customizeAvatarRow,
-                                                showSelectedCheck = true,
-                                                isAvatarOption = true,
-                                                modifier = Modifier.graphicsLayer {
-                                                    alpha = if (canHideThis) 0.78f else 1f
-                                                },
-                                                onClick = {
-                                                    if (canHideThis) {
-                                                        coroutineScope.launch {
-                                                            preferencesRepository.setDefaultAvatarHidden(preset.id, true)
-                                                        }
-                                                    } else {
-                                                        selectedAvatarId = preset.id
-                                                        validationError = null
-                                                        avatarError = null
-                                                    }
-                                                }
-                                            )
-                                            if (canHideThis) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .size(18.dp)
-                                                        .clip(CircleShape)
-                                                        .background(NetvioColors.SurfaceHigh)
-                                                        .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Outlined.Remove,
-                                                        contentDescription = "Hide avatar",
-                                                        tint = NetvioColors.DestructiveText,
-                                                        modifier = Modifier.size(11.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.height(5.dp))
-                                        Text(
-                                            text = if (canHideThis) "Hide" else if (isSelected) "Active" else "",
-                                            style = AppGlassTypography.caption.copy(
-                                                fontSize = 10.sp,
-                                                color = if (canHideThis) NetvioColors.DestructiveText else Color.White
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (avatarError != null) {
-                                Spacer(modifier = Modifier.height(Dimens.spacing8))
-                                Text(
-                                    text = avatarError!!,
-                                    style = AppGlassTypography.caption.copy(color = NetvioColors.DestructiveText)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(Dimens.spacing24))
-
-                            // 4. Profile Name Section
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Profile name",
-                                    style = AppGlassTypography.sectionLabel
-                                )
-
-                                Text(
-                                    text = "${name.length}/20",
-                                    style = AppGlassTypography.caption.copy(
-                                        fontSize = 11.sp,
-                                        color = NetvioColors.TextWhite45
-                                    ).tabularNumbers(),
-                                    modifier = Modifier.semantics {
-                                        this.contentDescription = if (name.length >= 18) {
-                                            "${name.length} of 20 characters, approaching limit"
-                                        } else {
-                                            "${name.length} of 20 characters"
-                                        }
-                                    }
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(Dimens.spacing8))
-
-                            val fieldBorderColor = when {
-                                validationError != null -> NetvioColors.DestructiveText
-                                isNameFocused -> NetvioColors.HairlineBorderActive
-                                else -> NetvioGlassTokens.HairlineBorder
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(Dimens.buttonHeight)
-                                    .clip(ShapeM)
-                                    .background(NetvioColors.SurfaceSubtle)
-                                    .border(NetvioGlassTokens.HairlineWidth, fieldBorderColor, ShapeM)
-                                    .padding(start = Dimens.spacing16, end = Dimens.spacing4),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier.weight(1f),
-                                        contentAlignment = Alignment.CenterStart
-                                    ) {
-                                        if (name.isEmpty()) {
-                                            Text(
-                                                text = "Living Room",
-                                                style = TextStyle(
-                                                    fontFamily = AppFontFamily,
-                                                    fontWeight = FontWeight.Normal,
-                                                    fontSize = 15.sp,
-                                                    color = NetvioColors.TextWhite42
-                                                ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        BasicTextField(
-                                            value = name,
-                                            onValueChange = {
-                                                if (it.length <= 20) {
-                                                    name = it
-                                                    if (validationError != null) validationError = null
-                                                }
-                                            },
-                                            singleLine = true,
-                                            cursorBrush = SolidColor(Color.White),
-                                            textStyle = TextStyle(
-                                                fontFamily = AppFontFamily,
-                                                fontWeight = FontWeight.Normal,
-                                                fontSize = 15.sp,
-                                                color = Color.White
-                                            ),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .onFocusChanged { isNameFocused = it.isFocused }
-                                        )
-                                    }
-
-                                    if (name.isNotEmpty()) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(Dimens.minTouchTarget)
-                                                .pressable(
-                                                    scaleDown = NetvioMotionTokens.PressScaleCompact,
-                                                    role = Role.Button,
-                                                    onClickLabel = "Clear text",
-                                                    onClick = {
-                                                        name = ""
-                                                        validationError = null
-                                                    }
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Close,
-                                                contentDescription = "Clear",
-                                                tint = NetvioColors.TextWhite54,
-                                                modifier = Modifier.size(Dimens.iconM)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (validationError != null) {
-                                Spacer(modifier = Modifier.height(Dimens.spacing4))
-                                Text(
-                                    text = validationError ?: "",
-                                    style = AppGlassTypography.caption.copy(color = NetvioColors.DestructiveText),
-                                    modifier = Modifier.padding(start = Dimens.spacing4)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(Dimens.spacing24))
-
-                            // 5. Profile Role Section
-                            Text(
-                                text = "Profile role",
-                                style = AppGlassTypography.sectionLabel
-                            )
-
-                            Spacer(modifier = Modifier.height(Dimens.spacing8))
-
-                            var fieldWidthPx by remember { mutableStateOf(0) }
-                            var isRolePopupRendered by remember { mutableStateOf(false) }
-                            val rolePopupProgress = remember { Animatable(0f) }
-
-                            val chevronRotation by animateFloatAsState(
-                                targetValue = if (roleDropdownExpanded) 180f else 0f,
-                                animationSpec = if (reduceMotion) snap() else tween(Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint),
-                                label = "chevronRotation"
-                            )
-
-                            LaunchedEffect(roleDropdownExpanded, reduceMotion) {
-                                if (roleDropdownExpanded) {
-                                    isRolePopupRendered = true
-                                    if (reduceMotion) {
-                                        rolePopupProgress.snapTo(1f)
-                                    } else {
-                                        rolePopupProgress.animateTo(1f, NetvioMotionTokens.SpringDialogScale)
-                                    }
-                                } else if (isRolePopupRendered) {
-                                    if (reduceMotion) {
-                                        rolePopupProgress.snapTo(0f)
-                                        isRolePopupRendered = false
-                                    } else {
-                                        rolePopupProgress.animateTo(0f, tween(Motion.DurationPopoverExit, easing = Motion.EaseOutQuint))
-                                        isRolePopupRendered = false
-                                    }
-                                }
-                            }
-
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(Dimens.spacing56)
-                                        .onGloballyPositioned { fieldWidthPx = it.size.width }
-                                        .pressable(
-                                            scaleDown = NetvioMotionTokens.PressScaleLarge,
-                                            role = Role.DropdownList,
-                                            onClick = { roleDropdownExpanded = !roleDropdownExpanded }
-                                        )
-                                        .clip(ShapeM)
-                                        .background(NetvioColors.SurfaceSubtle)
-                                        .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, ShapeM)
-                                        .padding(horizontal = Dimens.spacing16),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        Text(
-                                            text = selectedRole.displayName,
-                                            style = TextStyle(
-                                                fontFamily = AppFontFamily,
-                                                fontWeight = FontWeight.Medium,
-                                                fontSize = 15.sp,
-                                                lineHeight = 18.sp,
-                                                color = Color.White
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(modifier = Modifier.height(Dimens.spacing2))
-                                        Text(
-                                            text = selectedRole.description,
-                                            style = AppGlassTypography.caption,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.width(Dimens.spacing8))
-
-                                    Icon(
-                                        imageVector = Icons.Outlined.KeyboardArrowDown,
-                                        contentDescription = "Select role",
-                                        tint = NetvioColors.TextWhite54,
-                                        modifier = Modifier
-                                            .size(Dimens.iconM)
-                                            .graphicsLayer { rotationZ = chevronRotation }
-                                    )
-                                }
-
-                                if (isRolePopupRendered) {
-                                    val progress = rolePopupProgress.value
-                                    val menuAlpha = progress.coerceIn(0f, 1f)
-                                    val menuScale = if (reduceMotion) 1f else NetvioMotionTokens.PopoverInitialScale + (1f - NetvioMotionTokens.PopoverInitialScale) * progress
-                                    val menuTranslationY = if (reduceMotion) 0f else (1f - progress) * with(density) { (-6).dp.toPx() }
-
-                                    Popup(
-                                        alignment = Alignment.TopStart,
-                                        offset = IntOffset(0, with(density) { 60.dp.roundToPx() }),
-                                        onDismissRequest = { roleDropdownExpanded = false },
-                                        properties = PopupProperties(focusable = true)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .then(if (fieldWidthPx > 0) Modifier.width(with(density) { fieldWidthPx.toDp() }) else Modifier.fillMaxWidth())
-                                                .graphicsLayer {
-                                                    alpha = menuAlpha
-                                                    scaleX = menuScale
-                                                    scaleY = menuScale
-                                                    translationY = menuTranslationY
-                                                    transformOrigin = TransformOrigin(0.5f, 0f)
-                                                }
-                                                .euthopiarGlassCard(
-                                                    shape = ShapeM,
-                                                    useSpecularBrush = true
-                                                )
-                                                .padding(vertical = Dimens.spacing4)
-                                        ) {
-                                            Column {
-                                                ProfileType.entries.forEachIndexed { index, roleOption ->
-                                                    val isSelected = selectedRole == roleOption
-                                                    val itemInteractionSource = remember { MutableInteractionSource() }
-                                                    val isItemPressed by itemInteractionSource.collectIsPressedAsState()
-                                                    val itemScale by animateFloatAsState(
-                                                        targetValue = if (isItemPressed && !reduceMotion) 0.98f else 1f,
-                                                        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
-                                                        label = "roleItemScale_${roleOption.name}"
-                                                    )
-
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .defaultMinSize(minHeight = Dimens.minTouchTarget)
-                                                            .graphicsLayer {
-                                                                scaleX = itemScale
-                                                                scaleY = itemScale
-                                                            }
-                                                            .clickable(
-                                                                interactionSource = itemInteractionSource,
-                                                                indication = null,
-                                                                role = Role.Button,
-                                                                onClick = {
-                                                                    selectedRole = roleOption
-                                                                    isKids = (roleOption == ProfileType.KIDS)
-                                                                    roleDropdownExpanded = false
-                                                                }
-                                                            )
-                                                            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.SpaceBetween
-                                                    ) {
-                                                        Column(modifier = Modifier.weight(1f)) {
-                                                            Text(
-                                                                text = roleOption.displayName,
-                                                                style = TextStyle(
-                                                                    fontFamily = AppFontFamily,
-                                                                    fontWeight = FontWeight.Medium,
-                                                                    fontSize = 15.sp,
-                                                                    color = Color.White
-                                                                ),
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
-                                                            Text(
-                                                                text = roleOption.description,
-                                                                style = AppGlassTypography.caption,
-                                                                maxLines = 2,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
-                                                        }
-
-                                                        if (isSelected) {
-                                                            Spacer(modifier = Modifier.width(Dimens.spacing8))
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .size(Dimens.spacing20)
-                                                                    .aspectRatio(1f)
-                                                                    .clip(CircleShape)
-                                                                    .background(Color.White),
-                                                                contentAlignment = Alignment.Center
-                                                            ) {
-                                                                Icon(
-                                                                    imageVector = Icons.Outlined.Check,
-                                                                    contentDescription = "Selected",
-                                                                    tint = NetvioColors.TextDark,
-                                                                    modifier = Modifier.size(Dimens.iconXS)
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-
-                                                    if (index < ProfileType.entries.size - 1) {
-                                                        HorizontalDivider(
-                                                            thickness = NetvioGlassTokens.HairlineWidth,
-                                                            color = NetvioGlassTokens.HairlineDivider,
-                                                            modifier = Modifier.padding(horizontal = Dimens.spacing16)
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(Dimens.spacing24))
-
-                            // 6. Hairline-divided Toggle Rows
-                            HairlineDivider()
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = Dimens.spacing12),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = Dimens.spacing12)
-                                ) {
-                                    Text(
-                                        text = "Kids profile",
-                                        style = TextStyle(
-                                            fontFamily = AppFontFamily,
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 15.sp,
-                                            lineHeight = 18.sp,
-                                            color = Color.White
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(Dimens.spacing2))
-                                    Text(
-                                        text = "Filter catalog for younger viewers",
-                                        style = AppGlassTypography.caption,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                ProfileGlassToggle(
-                                    checked = isKids,
-                                    onCheckedChange = { checked ->
-                                        isKids = checked
-                                        selectedRole = if (checked) ProfileType.KIDS else ProfileType.STANDARD
-                                    }
-                                )
-                            }
-
-                            HairlineDivider()
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = Dimens.spacing12),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = Dimens.spacing12)
-                                ) {
-                                    Text(
-                                        text = "PIN lock",
-                                        style = TextStyle(
-                                            fontFamily = AppFontFamily,
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 15.sp,
-                                            lineHeight = 18.sp,
-                                            color = Color.White
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(Dimens.spacing2))
-                                    Text(
-                                        text = "Require a 4-digit PIN to switch in",
-                                        style = AppGlassTypography.caption,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                ProfileGlassToggle(
-                                    checked = isPinSet,
-                                    onCheckedChange = { checked ->
-                                        if (checked) {
-                                            showPinCreator = true
-                                        } else {
-                                            pinHash = null
-                                            plainPin = null
-                                        }
-                                    }
-                                )
-                            }
-
-                            AnimatedVisibility(
-                                visible = isPinSet,
-                                enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)),
-                                exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationExit, easing = Motion.EaseOutQuint))
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(bottom = Dimens.spacing12),
-                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
-                                ) {
-                                    ProfileGlassPill(
-                                        text = "Change PIN",
-                                        onClick = { showPinCreator = true },
-                                        visualHeight = Dimens.spacing32,
-                                        fontSize = 12
-                                    )
-
-                                    ProfileGlassPill(
-                                        text = "Remove PIN",
-                                        onClick = {
-                                            pinHash = null
-                                            plainPin = null
-                                        },
-                                        visualHeight = Dimens.spacing32,
-                                        fontSize = 12
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(Dimens.spacing16))
-                        }
-
-                        // 7. Pinned Footer
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = Dimens.spacing24)
-                        ) {
-                            HairlineDivider()
-
-                            Spacer(modifier = Modifier.height(Dimens.spacing12))
-
-                            ProfileWhitePillButton(
-                                text = if (existingProfile != null) "Save changes" else "Create profile",
-                                onClick = ::handleSave,
-                                isLoading = isSaving
-                            )
-
-                            if (canDelete) {
-                                Spacer(modifier = Modifier.height(Dimens.spacing8))
-
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = Dimens.minTouchTarget)
-                                        .pressable(
-                                            scaleDown = NetvioMotionTokens.PressScaleLarge,
-                                            role = Role.Button,
-                                            onClickLabel = "Delete profile",
-                                            onClick = { showDeleteConfirm = true }
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "Delete profile",
-                                        style = TextStyle(
-                                            fontFamily = AppFontFamily,
-                                            fontWeight = FontWeight.Normal,
-                                            fontSize = 13.sp,
-                                            color = NetvioColors.DestructiveText
-                                        )
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(Dimens.spacing20))
-                        }
-                    }
-                }
+                Spacer(modifier = Modifier.height(Dimens.spacing16))
             }
+
+            // 2. Scrollable Middle Body
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = Dimens.spacing24)
+            ) {
+                ProfileStudioLivePreviewCard(
+                    name = name,
+                    selectedAvatarId = selectedAvatarId,
+                    isKids = isKids,
+                    selectedRole = selectedRole,
+                    isPinSet = isPinSet,
+                    reduceMotion = reduceMotion,
+                )
+
+                Spacer(modifier = Modifier.height(Dimens.spacing24))
+
+                ProfileStudioAvatarRails(
+                    defaultAvatarPresets = defaultAvatarPresets,
+                    hiddenDefaultAvatars = hiddenDefaultAvatars,
+                    selectedAvatarId = selectedAvatarId,
+                    customizeAvatarRow = customizeAvatarRow,
+                    onToggleCustomizeAvatarRow = { customizeAvatarRow = !customizeAvatarRow },
+                    onRestoreDefaultAvatars = {
+                        coroutineScope.launch {
+                            preferencesRepository.resetHiddenDefaultAvatars()
+                        }
+                    },
+                    onLaunchGallery = { galleryLauncher.launch("image/*") },
+                    onHideDefaultAvatar = { id ->
+                        coroutineScope.launch {
+                            preferencesRepository.setDefaultAvatarHidden(id, true)
+                        }
+                    },
+                    onSelectAvatar = { id ->
+                        selectedAvatarId = id
+                        validationError = null
+                        avatarError = null
+                    },
+                    avatarError = avatarError,
+                )
+
+                Spacer(modifier = Modifier.height(Dimens.spacing24))
+
+                ProfileStudioNameFieldSection(
+                    name = name,
+                    onNameChange = {
+                        if (it.length <= 20) {
+                            name = it
+                            if (validationError != null) validationError = null
+                        }
+                    },
+                    onClearName = {
+                        name = ""
+                        validationError = null
+                    },
+                    isNameFocused = isNameFocused,
+                    onFocusChanged = { isNameFocused = it },
+                    validationError = validationError,
+                )
+
+                Spacer(modifier = Modifier.height(Dimens.spacing24))
+
+                ProfileStudioRoleSelectorSection(
+                    selectedRole = selectedRole,
+                    roleDropdownExpanded = roleDropdownExpanded,
+                    onToggleDropdown = { roleDropdownExpanded = !roleDropdownExpanded },
+                    onDismissDropdown = { roleDropdownExpanded = false },
+                    onSelectRole = { roleOption ->
+                        selectedRole = roleOption
+                        isKids = (roleOption == ProfileType.KIDS)
+                        roleDropdownExpanded = false
+                    },
+                    reduceMotion = reduceMotion,
+                )
+
+                Spacer(modifier = Modifier.height(Dimens.spacing24))
+
+                ProfileStudioTogglesSection(
+                    isKids = isKids,
+                    onKidsChange = { checked ->
+                        isKids = checked
+                        selectedRole = if (checked) ProfileType.KIDS else ProfileType.STANDARD
+                    },
+                    isPinSet = isPinSet,
+                    onPinToggle = { checked ->
+                        if (checked) {
+                            showPinCreator = true
+                        } else {
+                            pinHash = null
+                            plainPin = null
+                        }
+                    },
+                    onChangePin = { showPinCreator = true },
+                    onRemovePin = {
+                        pinHash = null
+                        plainPin = null
+                    },
+                    reduceMotion = reduceMotion,
+                )
+
+                Spacer(modifier = Modifier.height(Dimens.spacing16))
+            }
+
+            // 7. Pinned Footer
+            ProfileStudioPinnedFooter(
+                isEditing = existingProfile != null,
+                isSaving = isSaving,
+                canDelete = canDelete,
+                onSave = ::handleSave,
+                onDeleteClick = { showDeleteConfirm = true },
+            )
         }
     }
 
@@ -1282,7 +424,8 @@ fun ProfileStudioSheet(
             isDestructive = true,
             onConfirm = {
                 showDeleteConfirm = false
-                animateDismiss { onDelete() }
+                bypassUnsavedGuard = true
+                onDelete()
             },
             onDismiss = { showDeleteConfirm = false }
         )
@@ -1298,8 +441,797 @@ fun ProfileStudioSheet(
             onDismiss = { showDiscardConfirm = false },
             onCancelAction = {
                 showDiscardConfirm = false
-                animateDismiss { onDismiss() }
+                bypassUnsavedGuard = true
+                onDismiss()
             }
         )
+    }
+}
+
+@Composable
+private fun ProfileStudioLivePreviewCard(
+    name: String,
+    selectedAvatarId: String,
+    isKids: Boolean,
+    selectedRole: ProfileType,
+    isPinSet: Boolean,
+    reduceMotion: Boolean,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 104.dp)
+            .clip(ShapeCard)
+            .background(NetvioColors.SurfaceLow)
+            .border(
+                width = NetvioGlassTokens.HairlineWidth,
+                color = NetvioGlassTokens.HairlineBorder,
+                shape = ShapeCard
+            ),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AvatarWithThinRing(
+                avatarId = selectedAvatarId,
+                avatarSize = 58.dp,
+                ringGap = 3.dp,
+                ringBorderWidth = NetvioGlassTokens.HairlineWidth,
+                ringColor = Color.White.copy(alpha = 0.45f)
+            )
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = if (name.isBlank()) "Profile name" else name.trim(),
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 19.sp,
+                        color = if (name.isBlank()) NetvioColors.TextWhite42 else Color.White
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ProfileGlassChip(
+                        text = if (isKids) "Kids" else selectedRole.displayName,
+                        showLockIcon = isPinSet
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileStudioAvatarRails(
+    defaultAvatarPresets: List<com.netvio.data.profile.ProfileAvatarPreset>,
+    hiddenDefaultAvatars: Set<String>,
+    selectedAvatarId: String,
+    customizeAvatarRow: Boolean,
+    onToggleCustomizeAvatarRow: () -> Unit,
+    onRestoreDefaultAvatars: () -> Unit,
+    onLaunchGallery: () -> Unit,
+    onHideDefaultAvatar: (String) -> Unit,
+    onSelectAvatar: (String) -> Unit,
+    avatarError: String?,
+) {
+    val visibleDefaults = remember(defaultAvatarPresets, hiddenDefaultAvatars, selectedAvatarId) {
+        defaultAvatarPresets.filter { it.id !in hiddenDefaultAvatars || it.id == selectedAvatarId }
+    }
+    val isCustomAvatarSelected = selectedAvatarId.startsWith("custom:")
+    val totalAvatarSlots = visibleDefaults.size
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "Avatars",
+                style = AppGlassTypography.sectionLabel
+            )
+            Text(
+                text = "${visibleDefaults.size}",
+                style = AppGlassTypography.caption.tabularNumbers().copy(
+                    fontSize = 11.sp,
+                    color = NetvioColors.TextWhite45
+                )
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (hiddenDefaultAvatars.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 36.dp)
+                        .pressable(
+                            scaleDown = NetvioMotionTokens.PressScaleCompact,
+                            role = Role.Button,
+                            onClick = onRestoreDefaultAvatars
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Restore",
+                        style = AppGlassTypography.caption.copy(
+                            fontSize = 12.sp,
+                            color = NetvioColors.TextWhite72
+                        )
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 36.dp)
+                    .pressable(
+                        scaleDown = NetvioMotionTokens.PressScaleCompact,
+                        role = Role.Button,
+                        onClick = onToggleCustomizeAvatarRow
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (customizeAvatarRow) "Done" else "Manage",
+                    style = AppGlassTypography.caption.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (customizeAvatarRow) Color.White else NetvioColors.TextWhite54
+                    )
+                )
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(Dimens.spacing8))
+    HairlineDivider()
+    Spacer(modifier = Modifier.height(14.dp))
+
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        item(key = "custom_photo_slot") {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.width(62.dp)
+            ) {
+                Box(
+                    modifier = Modifier.size(58.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isCustomAvatarSelected) {
+                        AvatarWithThinRing(
+                            avatarId = selectedAvatarId,
+                            avatarSize = 50.dp,
+                            ringGap = 3.dp,
+                            isSelected = true,
+                            showSelectedCheck = true,
+                            isAvatarOption = true,
+                            onClick = onLaunchGallery
+                        )
+                    } else {
+                        DashedCircleButton(
+                            size = 52.dp,
+                            iconSize = Dimens.iconM,
+                            contentDescription = "Upload custom photo",
+                            onClick = onLaunchGallery
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(5.dp))
+                Text(
+                    text = if (isCustomAvatarSelected) "Change" else "Photo",
+                    style = AppGlassTypography.caption.copy(
+                        fontSize = 10.sp,
+                        color = if (isCustomAvatarSelected) Color.White else NetvioColors.TextWhite54
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        items(visibleDefaults, key = { it.id }) { preset ->
+            val isSelected = selectedAvatarId == preset.id
+            val canHideThis = customizeAvatarRow && totalAvatarSlots > 1 && !isSelected
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.width(62.dp)
+            ) {
+                Box(
+                    modifier = Modifier.size(58.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AvatarWithThinRing(
+                        avatarId = preset.id,
+                        avatarSize = 50.dp,
+                        ringGap = 3.dp,
+                        isSelected = isSelected && !customizeAvatarRow,
+                        showSelectedCheck = true,
+                        isAvatarOption = true,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = if (canHideThis) 0.78f else 1f
+                        },
+                        onClick = {
+                            if (canHideThis) {
+                                onHideDefaultAvatar(preset.id)
+                            } else {
+                                onSelectAvatar(preset.id)
+                            }
+                        }
+                    )
+                    if (canHideThis) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(NetvioColors.SurfaceHigh)
+                                .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Remove,
+                                contentDescription = "Hide avatar",
+                                tint = NetvioColors.DestructiveText,
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(5.dp))
+                Text(
+                    text = if (canHideThis) "Hide" else if (isSelected) "Active" else "",
+                    style = AppGlassTypography.caption.copy(
+                        fontSize = 10.sp,
+                        color = if (canHideThis) NetvioColors.DestructiveText else Color.White
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+
+    if (avatarError != null) {
+        Spacer(modifier = Modifier.height(Dimens.spacing8))
+        Text(
+            text = avatarError,
+            style = AppGlassTypography.caption.copy(color = NetvioColors.DestructiveText)
+        )
+    }
+}
+
+@Composable
+private fun ProfileStudioNameFieldSection(
+    name: String,
+    onNameChange: (String) -> Unit,
+    onClearName: () -> Unit,
+    isNameFocused: Boolean,
+    onFocusChanged: (Boolean) -> Unit,
+    validationError: String?,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "Profile name",
+            style = AppGlassTypography.sectionLabel
+        )
+
+        Text(
+            text = "${name.length}/20",
+            style = AppGlassTypography.caption.copy(
+                fontSize = 11.sp,
+                color = NetvioColors.TextWhite45
+            ).tabularNumbers(),
+            modifier = Modifier.semantics {
+                this.contentDescription = if (name.length >= 18) {
+                    "${name.length} of 20 characters, approaching limit"
+                } else {
+                    "${name.length} of 20 characters"
+                }
+            }
+        )
+    }
+
+    Spacer(modifier = Modifier.height(Dimens.spacing8))
+
+    val fieldBorderColor = when {
+        validationError != null -> NetvioColors.DestructiveText
+        isNameFocused -> NetvioColors.HairlineBorderActive
+        else -> NetvioGlassTokens.HairlineBorder
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(Dimens.buttonHeight)
+            .clip(ShapeM)
+            .background(NetvioColors.SurfaceSubtle)
+            .border(NetvioGlassTokens.HairlineWidth, fieldBorderColor, ShapeM)
+            .padding(start = Dimens.spacing16, end = Dimens.spacing4),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (name.isEmpty()) {
+                    Text(
+                        text = "Living Room",
+                        style = TextStyle(
+                            fontFamily = AppFontFamily,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 15.sp,
+                            color = NetvioColors.TextWhite42
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = name,
+                    onValueChange = onNameChange,
+                    singleLine = true,
+                    cursorBrush = SolidColor(Color.White),
+                    textStyle = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 15.sp,
+                        color = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { onFocusChanged(it.isFocused) }
+                )
+            }
+
+            if (name.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .size(Dimens.minTouchTarget)
+                        .pressable(
+                            scaleDown = NetvioMotionTokens.PressScaleCompact,
+                            role = Role.Button,
+                            onClickLabel = "Clear text",
+                            onClick = onClearName
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Clear",
+                        tint = NetvioColors.TextWhite54,
+                        modifier = Modifier.size(Dimens.iconM)
+                    )
+                }
+            }
+        }
+    }
+
+    if (validationError != null) {
+        Spacer(modifier = Modifier.height(Dimens.spacing4))
+        Text(
+            text = validationError,
+            style = AppGlassTypography.caption.copy(color = NetvioColors.DestructiveText),
+            modifier = Modifier.padding(start = Dimens.spacing4)
+        )
+    }
+}
+
+@Composable
+private fun ProfileStudioRoleSelectorSection(
+    selectedRole: ProfileType,
+    roleDropdownExpanded: Boolean,
+    onToggleDropdown: () -> Unit,
+    onDismissDropdown: () -> Unit,
+    onSelectRole: (ProfileType) -> Unit,
+    reduceMotion: Boolean,
+) {
+    val density = LocalDensity.current
+    Text(
+        text = "Profile role",
+        style = AppGlassTypography.sectionLabel
+    )
+
+    Spacer(modifier = Modifier.height(Dimens.spacing8))
+
+    var fieldWidthPx by remember { mutableStateOf(0) }
+    var isRolePopupRendered by remember { mutableStateOf(false) }
+    val rolePopupProgress = remember { Animatable(0f) }
+
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (roleDropdownExpanded) 180f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint),
+        label = "chevronRotation"
+    )
+
+    LaunchedEffect(roleDropdownExpanded, reduceMotion) {
+        if (roleDropdownExpanded) {
+            isRolePopupRendered = true
+            if (reduceMotion) {
+                rolePopupProgress.snapTo(1f)
+            } else {
+                rolePopupProgress.animateTo(1f, NetvioMotionTokens.SpringDialogScale)
+            }
+        } else if (isRolePopupRendered) {
+            if (reduceMotion) {
+                rolePopupProgress.snapTo(0f)
+                isRolePopupRendered = false
+            } else {
+                rolePopupProgress.animateTo(0f, tween(Motion.DurationPopoverExit, easing = Motion.EaseOutQuint))
+                isRolePopupRendered = false
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(Dimens.spacing56)
+                .onGloballyPositioned { fieldWidthPx = it.size.width }
+                .pressable(
+                    scaleDown = NetvioMotionTokens.PressScaleLarge,
+                    role = Role.DropdownList,
+                    onClick = onToggleDropdown
+                )
+                .clip(ShapeM)
+                .background(NetvioColors.SurfaceSubtle)
+                .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, ShapeM)
+                .padding(horizontal = Dimens.spacing16),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = selectedRole.displayName,
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 15.sp,
+                        lineHeight = 18.sp,
+                        color = Color.White
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(Dimens.spacing2))
+                Text(
+                    text = selectedRole.description,
+                    style = AppGlassTypography.caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.width(Dimens.spacing8))
+
+            Icon(
+                imageVector = Icons.Outlined.KeyboardArrowDown,
+                contentDescription = "Select role",
+                tint = NetvioColors.TextWhite54,
+                modifier = Modifier
+                    .size(Dimens.iconM)
+                    .graphicsLayer { rotationZ = chevronRotation }
+            )
+        }
+
+        if (isRolePopupRendered) {
+            val progress = rolePopupProgress.value
+            val menuAlpha = progress.coerceIn(0f, 1f)
+            val menuScale = if (reduceMotion) 1f else NetvioMotionTokens.PopoverInitialScale + (1f - NetvioMotionTokens.PopoverInitialScale) * progress
+            val menuTranslationY = if (reduceMotion) 0f else (1f - progress) * with(density) { (-6).dp.toPx() }
+
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(0, with(density) { 60.dp.roundToPx() }),
+                onDismissRequest = onDismissDropdown,
+                properties = PopupProperties(focusable = true)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .then(if (fieldWidthPx > 0) Modifier.width(with(density) { fieldWidthPx.toDp() }) else Modifier.fillMaxWidth())
+                        .graphicsLayer {
+                            alpha = menuAlpha
+                            scaleX = menuScale
+                            scaleY = menuScale
+                            translationY = menuTranslationY
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                        }
+                        .euthopiarGlassCard(
+                            shape = ShapeM,
+                            useSpecularBrush = true
+                        )
+                        .padding(vertical = Dimens.spacing4)
+                ) {
+                    Column {
+                        ProfileType.entries.forEachIndexed { index, roleOption ->
+                            val isSelected = selectedRole == roleOption
+                            val itemInteractionSource = remember { MutableInteractionSource() }
+                            val isItemPressed by itemInteractionSource.collectIsPressedAsState()
+                            val itemScale by animateFloatAsState(
+                                targetValue = if (isItemPressed && !reduceMotion) 0.98f else 1f,
+                                animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
+                                label = "roleItemScale_${roleOption.name}"
+                            )
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                    .graphicsLayer {
+                                        scaleX = itemScale
+                                        scaleY = itemScale
+                                    }
+                                    .clickable(
+                                        interactionSource = itemInteractionSource,
+                                        indication = null,
+                                        role = Role.Button,
+                                        onClick = { onSelectRole(roleOption) }
+                                    )
+                                    .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = roleOption.displayName,
+                                        style = TextStyle(
+                                            fontFamily = AppFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 15.sp,
+                                            color = Color.White
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = roleOption.description,
+                                        style = AppGlassTypography.caption,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                if (isSelected) {
+                                    Spacer(modifier = Modifier.width(Dimens.spacing8))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(Dimens.spacing20)
+                                            .aspectRatio(1f)
+                                            .clip(CircleShape)
+                                            .background(Color.White),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Check,
+                                            contentDescription = "Selected",
+                                            tint = NetvioColors.TextDark,
+                                            modifier = Modifier.size(Dimens.iconXS)
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (index < ProfileType.entries.size - 1) {
+                                HorizontalDivider(
+                                    thickness = NetvioGlassTokens.HairlineWidth,
+                                    color = NetvioGlassTokens.HairlineDivider,
+                                    modifier = Modifier.padding(horizontal = Dimens.spacing16)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileStudioTogglesSection(
+    isKids: Boolean,
+    onKidsChange: (Boolean) -> Unit,
+    isPinSet: Boolean,
+    onPinToggle: (Boolean) -> Unit,
+    onChangePin: () -> Unit,
+    onRemovePin: () -> Unit,
+    reduceMotion: Boolean,
+) {
+    HairlineDivider()
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = Dimens.spacing12),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = Dimens.spacing12)
+        ) {
+            Text(
+                text = "Kids profile",
+                style = TextStyle(
+                    fontFamily = AppFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    lineHeight = 18.sp,
+                    color = Color.White
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(Dimens.spacing2))
+            Text(
+                text = "Filter catalog for younger viewers",
+                style = AppGlassTypography.caption,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        ProfileGlassToggle(
+            checked = isKids,
+            onCheckedChange = onKidsChange
+        )
+    }
+
+    HairlineDivider()
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = Dimens.spacing12),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = Dimens.spacing12)
+        ) {
+            Text(
+                text = "PIN lock",
+                style = TextStyle(
+                    fontFamily = AppFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    lineHeight = 18.sp,
+                    color = Color.White
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(Dimens.spacing2))
+            Text(
+                text = "Require a 4-digit PIN to switch in",
+                style = AppGlassTypography.caption,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        ProfileGlassToggle(
+            checked = isPinSet,
+            onCheckedChange = onPinToggle
+        )
+    }
+
+    AnimatedVisibility(
+        visible = isPinSet,
+        enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(Motion.DurationEnter, easing = Motion.EaseOutQuint)),
+        exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(Motion.DurationExit, easing = Motion.EaseOutQuint))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = Dimens.spacing12),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+        ) {
+            ProfileGlassPill(
+                text = "Change PIN",
+                onClick = onChangePin,
+                visualHeight = Dimens.spacing32,
+                fontSize = 12
+            )
+
+            ProfileGlassPill(
+                text = "Remove PIN",
+                onClick = onRemovePin,
+                visualHeight = Dimens.spacing32,
+                fontSize = 12
+            )
+        }
+    }
+
+}
+
+@Composable
+private fun ProfileStudioPinnedFooter(
+    isEditing: Boolean,
+    isSaving: Boolean,
+    canDelete: Boolean,
+    onSave: () -> Unit,
+    onDeleteClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Dimens.spacing24)
+    ) {
+        HairlineDivider()
+
+        Spacer(modifier = Modifier.height(Dimens.spacing12))
+
+        ProfileWhitePillButton(
+            text = if (isEditing) "Save changes" else "Create profile",
+            onClick = onSave,
+            isLoading = isSaving
+        )
+
+        if (canDelete) {
+            Spacer(modifier = Modifier.height(Dimens.spacing8))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                    .pressable(
+                        scaleDown = NetvioMotionTokens.PressScaleLarge,
+                        role = Role.Button,
+                        onClickLabel = "Delete profile",
+                        onClick = onDeleteClick
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Delete profile",
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 13.sp,
+                        color = NetvioColors.DestructiveText
+                    )
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(Dimens.spacing20))
     }
 }

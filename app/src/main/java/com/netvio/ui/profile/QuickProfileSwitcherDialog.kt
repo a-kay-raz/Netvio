@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -54,11 +57,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.window.DialogProperties
-import com.netvio.ui.theme.ShapeM
 import com.netvio.data.preferences.GlassStyle
 import com.netvio.data.profile.ProfileRepository
 import com.netvio.data.profile.UserProfile
 import com.netvio.ui.components.IsolateSeparateWindowOverlayLocals
+import com.netvio.ui.components.LocalOverlayDepth
 import com.netvio.ui.components.RegisterInWindowGlassOverlay
 import com.netvio.ui.components.rememberWindowSafeGlassOverlayHost
 import com.netvio.ui.components.tvFocusable
@@ -67,17 +70,17 @@ import com.netvio.ui.theme.AppGlassTypography
 import com.netvio.ui.theme.ApplyWindowBlurEffect
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.EuthopiarDialogTokens
 import com.netvio.ui.theme.NetvioGlassTokens
-import com.netvio.ui.theme.NetvioLiquidGlassTokens
 import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.LocalGlassStyle
 import com.netvio.ui.theme.LocalReduceMotion
-import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.ShapeDialog
 import com.netvio.ui.theme.ShapeFull
 import com.netvio.ui.theme.ShapeL
 import com.netvio.ui.theme.adaptiveGlassPressable
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
+import com.netvio.ui.theme.dialogContentMorph
 import com.netvio.ui.theme.euthopiarGlassCard
 import com.netvio.ui.theme.glassElevationShadow
 import com.netvio.ui.theme.pressable
@@ -99,7 +102,10 @@ fun QuickProfileSwitcherDialog(
 
     var pendingUnlockProfile by remember { mutableStateOf<UserProfile?>(null) }
     val reduceMotion = LocalReduceMotion.current
-    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val glassStyle = LocalGlassStyle.current
+    val isLiquidGlass = glassStyle == GlassStyle.LIQUID
+    val motionSpec = EuthopiarDialogTokens.motionFor(glassStyle)
+    val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
     val dialogAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
     var isClosing by remember { mutableStateOf(false) }
@@ -108,11 +114,7 @@ fun QuickProfileSwitcherDialog(
         if (!reduceMotion) {
             dialogAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = if (isLiquidGlass) {
-                    NetvioMotionTokens.SpringLiquidDialogEnter
-                } else {
-                    NetvioMotionTokens.SpringDialogScale
-                }
+                animationSpec = motionSpec.enterSpring
             )
         } else {
             dialogAnim.snapTo(1f)
@@ -124,25 +126,26 @@ fun QuickProfileSwitcherDialog(
         isClosing = true
         coroutineScope.launch {
             if (!reduceMotion) {
-                dialogAnim.animateTo(0f, tween(Motion.DurationExit, easing = Motion.EaseOutQuint))
+                dialogAnim.animateTo(
+                    0f,
+                    tween(motionSpec.exitDurationMs, easing = EuthopiarDialogTokens.ExitEasing)
+                )
             }
             onFinished()
         }
     }
 
     val animVal = dialogAnim.value
-    val targetScrim = if (isLiquidGlass) NetvioLiquidGlassTokens.DialogScrimAlpha else NetvioGlassTokens.ScrimAlpha
-    val scrimTint = if (isLiquidGlass) NetvioLiquidGlassTokens.DialogScrimTint else Color.Black
-    val scrimAlpha = if (reduceMotion) targetScrim else (targetScrim * animVal).coerceIn(0f, targetScrim)
-    val initialScale = if (isLiquidGlass) NetvioMotionTokens.LiquidDialogInitialScale else NetvioMotionTokens.DialogInitialScale
+    val enterLiftPx = with(density) { motionSpec.enterLiftDp.toPx() }
+    val initialScale = motionSpec.initialScale
     val cardScale = if (reduceMotion) 1f else initialScale + (1f - initialScale) * animVal
-    val cardTranslationY = if (reduceMotion) 0f else (1f - animVal) * (if (isLiquidGlass) 28f else 24f)
+    val cardTranslationY = if (reduceMotion) 0f else (1f - animVal).coerceIn(0f, 1f) * enterLiftPx
 
     val renderSwitcherBody: @Composable (HazeState?) -> Unit = { activeHaze ->
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(scrimTint.copy(alpha = scrimAlpha))
+                .imePadding()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -150,13 +153,31 @@ fun QuickProfileSwitcherDialog(
                 ),
             contentAlignment = Alignment.Center
         ) {
+            val overlayDepth = if (activeHaze == null) 0 else LocalOverlayDepth.current
+            val spotlightRadiusPx = with(density) { maxOf(maxWidth, maxHeight).toPx() * 0.65f }
+            val spotlightBrush = remember(glassStyle, spotlightRadiusPx, overlayDepth) {
+                EuthopiarDialogTokens.spotlightScrimBrush(glassStyle, spotlightRadiusPx, overlayDepth = overlayDepth)
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = if (reduceMotion) 1f else animVal.coerceIn(0f, 1f)
+                    }
+                    .background(spotlightBrush)
+            )
             val windowDims = rememberWindowDimensions()
+            val resolvedMaxHeight = EuthopiarDialogTokens.maxDialogHeight(
+                availableHeight = maxHeight,
+                isCuratedHero = false,
+                imeVisible = false
+            )
             Box(
                 modifier = Modifier
                     .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing16, baseEnd = Dimens.spacing16, includeRailClearance = false)
                     .widthIn(max = if (windowDims.isWideViewport) 480.dp else Dimens.maxDialogWidth)
                     .fillMaxWidth()
-                    .heightIn(max = windowDims.dialogMaxHeight())
+                    .heightIn(max = resolvedMaxHeight)
                     .graphicsLayer {
                         alpha = animVal.coerceIn(0f, 1f)
                         scaleX = cardScale
@@ -164,7 +185,7 @@ fun QuickProfileSwitcherDialog(
                         translationY = cardTranslationY
                     }
                     .glassElevationShadow(
-                        cornerRadius = NetvioGlassTokens.RadiusDialog,
+                        cornerRadius = EuthopiarDialogTokens.RadiusModal,
                         elevationAlpha = if (isLiquidGlass) 0.36f else 0.22f,
                         ambientBlur = 20.dp,
                         ambientDrop = 10.dp
@@ -172,8 +193,10 @@ fun QuickProfileSwitcherDialog(
                     .euthopiarGlassCard(
                         shape = ShapeDialog,
                         hazeState = activeHaze ?: hazeState,
-                        useSpecularBrush = true
+                        useSpecularBrush = true,
+                        scrimBacked = true
                     )
+                    .dialogContentMorph(reduceMotion = reduceMotion)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -185,62 +208,9 @@ fun QuickProfileSwitcherDialog(
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                 ) {
-                    // Header Block
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = Dimens.spacing24, end = Dimens.spacing12, top = Dimens.spacing16, bottom = Dimens.spacing16),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Who's watching?",
-                                style = AppGlassTypography.sheetTitle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(Dimens.spacing4))
-                            Text(
-                                text = "Choose a profile",
-                                style = AppGlassTypography.sheetSubtitle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(Dimens.spacing8))
-
-                        Box(
-                            modifier = Modifier
-                                .size(Dimens.minTouchTarget)
-                                .adaptiveGlassPressable(
-                                    liquidSwellScale = 1.08f,
-                                    frostedScaleDown = NetvioMotionTokens.PressScaleCompact,
-                                    role = Role.Button,
-                                    onClickLabel = "Close",
-                                    onClick = { animateDismiss { onDismissRequest() } }
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .aspectRatio(1f)
-                                    .clip(CircleShape)
-                                    .background(NetvioColors.SurfaceSubtle)
-                                    .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Close,
-                                    contentDescription = "Close",
-                                    tint = NetvioColors.TextWhite72,
-                                    modifier = Modifier.size(Dimens.iconM),
-                                )
-                            }
-                        }
-                    }
+                    QuickProfileSwitcherHeader(
+                        onClose = { animateDismiss { onDismissRequest() } },
+                    )
 
                     HairlineDivider()
 
@@ -255,190 +225,39 @@ fun QuickProfileSwitcherDialog(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             profiles.forEach { item ->
-                                val isActive = item.id == activeProfileId
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(68.dp)
-                                        .clip(ShapeL)
-                                        .background(if (isActive) NetvioColors.SurfaceHigh else NetvioColors.SurfaceSubtle)
-                                        .border(
-                                            width = if (isActive) 1.5.dp else NetvioGlassTokens.HairlineWidth,
-                                            color = if (isActive) Color.White else NetvioGlassTokens.HairlineBorder,
-                                            shape = ShapeL,
-                                        )
-                                        .pressable(
-                                            scaleDown = NetvioMotionTokens.PressScaleLarge,
-                                            role = Role.Tab,
-                                            onClick = {
-                                                if (item.id != activeProfileId) {
-                                                    if (item.isPinLocked) {
-                                                        pendingUnlockProfile = item
-                                                    } else {
-                                                        animateDismiss {
-                                                            ProfileRepository.unlockProfile(item.id)
-                                                            ProfileRepository.selectProfile(item.id)
-                                                            onDismissRequest()
-                                                        }
-                                                    }
-                                                } else {
-                                                    animateDismiss { onDismissRequest() }
-                                                }
-                                            },
-                                        )
-                                        .semantics {
-                                            this.role = Role.Tab
-                                            this.selected = isActive
-                                        }
-                                        .tvFocusable(shape = ShapeL),
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(horizontal = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        AvatarWithThinRing(
-                                            avatarId = item.avatarId,
-                                            avatarSize = 44.dp,
-                                            ringGap = 2.dp,
-                                            ringBorderWidth = if (isActive) 1.5.dp else NetvioGlassTokens.HairlineWidth,
-                                            ringColor = Color.White.copy(alpha = 0.28f),
-                                            isSelected = isActive,
-                                            showSelectedCheck = false,
-                                        )
-
-                                        Spacer(modifier = Modifier.width(12.dp))
-
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = item.name,
-                                                style = TextStyle(
-                                                    fontFamily = AppFontFamily,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 15.sp,
-                                                    color = if (isActive) Color.White else NetvioColors.TextWhite88,
-                                                ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = if (item.isKids) "Kids profile" else item.type.displayName,
-                                                style = AppGlassTypography.caption.copy(
-                                                    fontSize = 11.sp,
-                                                    color = NetvioColors.TextWhite54,
-                                                ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-
-                                        if (item.isPinLocked || isActive) {
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                if (item.isPinLocked) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(26.dp)
-                                                            .clip(CircleShape)
-                                                            .background(Color.Black.copy(alpha = 0.52f))
-                                                            .border(
-                                                                NetvioGlassTokens.HairlineWidth,
-                                                                NetvioGlassTokens.HairlineBorder,
-                                                                CircleShape,
-                                                            ),
-                                                        contentAlignment = Alignment.Center,
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Outlined.Lock,
-                                                            contentDescription = "PIN",
-                                                            tint = NetvioColors.TextWhite82,
-                                                            modifier = Modifier.size(13.dp),
-                                                        )
-                                                    }
-                                                }
-                                                if (isActive) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .clip(ShapeFull)
-                                                            .background(Color.Black.copy(alpha = 0.56f))
-                                                            .border(
-                                                                NetvioGlassTokens.HairlineWidth,
-                                                                Color.White.copy(alpha = 0.26f),
-                                                                ShapeFull,
-                                                            )
-                                                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                                                        contentAlignment = Alignment.Center,
-                                                    ) {
-                                                        Text(
-                                                            text = "Active",
-                                                            style = TextStyle(
-                                                                fontFamily = AppFontFamily,
-                                                                fontWeight = FontWeight.SemiBold,
-                                                                fontSize = 10.sp,
-                                                                color = Color.White,
-                                                            ),
-                                                            maxLines = 1,
-                                                        )
-                                                    }
+                                QuickProfileSwitcherRow(
+                                    item = item,
+                                    isActive = item.id == activeProfileId,
+                                    onClick = {
+                                        if (item.id != activeProfileId) {
+                                            if (item.isPinLocked) {
+                                                pendingUnlockProfile = item
+                                            } else {
+                                                animateDismiss {
+                                                    ProfileRepository.unlockProfile(item.id)
+                                                    ProfileRepository.selectProfile(item.id)
+                                                    onDismissRequest()
                                                 }
                                             }
+                                        } else {
+                                            animateDismiss { onDismissRequest() }
                                         }
-                                    }
-                                }
+                                    },
+                                )
                             }
                         }
 
                         Spacer(modifier = Modifier.height(Dimens.spacing24))
 
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(Dimens.buttonHeight)
-                                .adaptiveGlassPressable(
-                                    liquidSwellScale = 1.03f,
-                                    frostedScaleDown = NetvioMotionTokens.PressScaleLarge,
-                                    role = Role.Button,
-                                    onClick = {
-                                        animateDismiss {
-                                            onDismissRequest()
-                                            onManageProfilesClick()
-                                        }
-                                    }
-                                )
-                                .clip(CircleShape)
-                                .background(if (isLiquidGlass) Color.White.copy(alpha = 0.95f) else Color.White)
-                                .tvFocusable(shape = CircleShape, onClick = {
-                                    animateDismiss {
-                                        onDismissRequest()
-                                        onManageProfilesClick()
-                                    }
-                                }),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Settings,
-                                    contentDescription = null,
-                                    tint = NetvioColors.TextDark,
-                                    modifier = Modifier.size(Dimens.iconM)
-                                )
-                                Spacer(modifier = Modifier.width(Dimens.spacing8))
-                                Text(
-                                    text = "Manage Profiles",
-                                    style = AppGlassTypography.primaryButton,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                        QuickProfileManageButton(
+                            isLiquidGlass = isLiquidGlass,
+                            onClick = {
+                                animateDismiss {
+                                    onDismissRequest()
+                                    onManageProfilesClick()
+                                }
+                            },
+                        )
                     }
                 }
             }
@@ -481,5 +300,235 @@ fun QuickProfileSwitcherDialog(
             },
             hazeState = hazeState
         )
+    }
+}
+
+@Composable
+private fun QuickProfileSwitcherHeader(
+    onClose: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = Dimens.spacing24, end = Dimens.spacing12, top = Dimens.spacing16, bottom = Dimens.spacing16),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Who's watching?",
+                style = AppGlassTypography.sheetTitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(Dimens.spacing4))
+            Text(
+                text = "Choose a profile",
+                style = AppGlassTypography.sheetSubtitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.width(Dimens.spacing8))
+
+        Box(
+            modifier = Modifier
+                .size(Dimens.minTouchTarget)
+                .adaptiveGlassPressable(
+                    liquidSwellScale = 1.08f,
+                    frostedScaleDown = NetvioMotionTokens.PressScaleCompact,
+                    role = Role.Button,
+                    onClickLabel = "Close",
+                    onClick = onClose
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .aspectRatio(1f)
+                    .clip(CircleShape)
+                    .background(Color(0xFF0B0D14).copy(alpha = 0.48f))
+                    .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "Close",
+                    tint = NetvioColors.TextWhite96,
+                    modifier = Modifier.size(Dimens.iconM),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickProfileSwitcherRow(
+    item: UserProfile,
+    isActive: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(68.dp)
+            .clip(ShapeL)
+            .background(if (isActive) NetvioColors.SurfaceHigh else NetvioColors.SurfaceSubtle)
+            .border(
+                width = if (isActive) 1.5.dp else NetvioGlassTokens.HairlineWidth,
+                color = if (isActive) Color.White else NetvioGlassTokens.HairlineBorder,
+                shape = ShapeL,
+            )
+            .pressable(
+                scaleDown = NetvioMotionTokens.PressScaleLarge,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .semantics {
+                this.role = Role.Tab
+                this.selected = isActive
+            }
+            .tvFocusable(shape = ShapeL),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AvatarWithThinRing(
+                avatarId = item.avatarId,
+                avatarSize = 44.dp,
+                ringGap = 2.dp,
+                ringBorderWidth = if (isActive) 1.5.dp else NetvioGlassTokens.HairlineWidth,
+                ringColor = Color.White.copy(alpha = 0.28f),
+                isSelected = isActive,
+                showSelectedCheck = false,
+            )
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.name,
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                        color = if (isActive) Color.White else NetvioColors.TextWhite88,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (item.isKids) "Kids profile" else item.type.displayName,
+                        style = AppGlassTypography.caption.copy(
+                            fontSize = 11.sp,
+                            color = NetvioColors.TextWhite54,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+            }
+
+            if (item.isPinLocked || isActive) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (item.isPinLocked) {
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.52f))
+                                .border(
+                                    NetvioGlassTokens.HairlineWidth,
+                                    NetvioGlassTokens.HairlineBorder,
+                                    CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = "PIN",
+                                tint = NetvioColors.TextWhite82,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                    }
+                    if (isActive) {
+                        Box(
+                            modifier = Modifier
+                                .clip(ShapeFull)
+                                .background(Color.Black.copy(alpha = 0.56f))
+                                .border(
+                                    NetvioGlassTokens.HairlineWidth,
+                                    Color.White.copy(alpha = 0.26f),
+                                    ShapeFull,
+                                )
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Active",
+                                style = TextStyle(
+                                    fontFamily = AppFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 10.sp,
+                                    color = Color.White,
+                                ),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickProfileManageButton(
+    isLiquidGlass: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(Dimens.buttonHeight)
+            .adaptiveGlassPressable(
+                liquidSwellScale = 1.03f,
+                frostedScaleDown = NetvioMotionTokens.PressScaleLarge,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .clip(CircleShape)
+            .background(if (isLiquidGlass) Color.White.copy(alpha = 0.95f) else Color.White)
+            .tvFocusable(shape = CircleShape, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Settings,
+                contentDescription = null,
+                tint = NetvioColors.TextDark,
+                modifier = Modifier.size(Dimens.iconM)
+            )
+            Spacer(modifier = Modifier.width(Dimens.spacing8))
+            Text(
+                text = "Manage Profiles",
+                style = AppGlassTypography.primaryButton,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

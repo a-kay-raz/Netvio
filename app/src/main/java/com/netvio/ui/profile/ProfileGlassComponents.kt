@@ -16,6 +16,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -80,6 +81,7 @@ import com.netvio.ui.theme.AppGlassTypography
 import com.netvio.ui.theme.ApplyWindowBlurEffect
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.EuthopiarDialogTokens
 import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.LocalAmoledMode
@@ -93,6 +95,7 @@ import com.netvio.ui.theme.ShapeS
 import com.netvio.ui.theme.adaptiveGlassPressable
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
 import com.netvio.ui.theme.animateLiquidPressProgress
+import com.netvio.ui.theme.destructiveDialogPill
 import com.netvio.ui.theme.euthopiarGlassCard
 import com.netvio.ui.theme.liquidGlassButtonEdgeOverlay
 import com.netvio.ui.theme.pressable
@@ -356,56 +359,13 @@ fun ProfileGlassToggle(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
-    val reduceMotion = LocalReduceMotion.current
-    val density = LocalDensity.current
-    val toggleProgress by rememberGpuToggleProgress(checked)
-    val startPx = with(density) { 4.dp.toPx() }
-    val endPx = with(density) { 20.dp.toPx() }
-
-    val trackColor by animateColorAsState(
-        targetValue = if (checked) Color.White else ProfileGlassTokens.GlassFill,
-        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationExit, easing = Motion.EaseOutQuint),
-        label = "trackColor"
+    com.netvio.ui.components.EuthopiarSwitch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled,
+        size = com.netvio.ui.components.EuthopiarSwitchSize.STANDARD
     )
-
-    val knobColor = if (checked) ProfileGlassTokens.TextDarkButton else NetvioColors.TextWhite45
-
-    Box(
-        modifier = modifier
-            .size(width = 56.dp, height = Dimens.minTouchTarget)
-            .toggleable(
-                value = checked,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Switch,
-                enabled = enabled,
-                onValueChange = onCheckedChange
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(width = 46.dp, height = 28.dp)
-                .clip(CircleShape)
-                .background(trackColor)
-                .then(
-                    if (!checked) {
-                        Modifier.border(ProfileGlassTokens.HairlineWidthDp, ProfileGlassTokens.HairlineBorder, CircleShape)
-                    } else Modifier
-                ),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            Box(
-                modifier = Modifier
-                    .graphicsLayer {
-                        translationX = startPx + (endPx - startPx) * toggleProgress
-                    }
-                    .size(Dimens.spacing20)
-                    .clip(CircleShape)
-                    .background(knobColor)
-            )
-        }
-    }
 }
 
 /**
@@ -688,16 +648,19 @@ fun GlassConfirmDialog(
         isClosing = true
         coroutineScope.launch {
             if (!reduceMotion) {
-                dialogAnim.animateTo(0f, tween(Motion.DurationExit, easing = Motion.EaseOutQuint))
+                dialogAnim.animateTo(0f, tween(Motion.DurationExit, easing = EuthopiarDialogTokens.ExitEasing))
             }
             action()
         }
     }
 
+    val glassStyle = LocalGlassStyle.current
+    val motionSpec = EuthopiarDialogTokens.motionFor(glassStyle)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val enterLiftPx = with(density) { motionSpec.enterLiftDp.toPx() }
     val animVal = dialogAnim.value
-    val scrimAlpha = if (reduceMotion) NetvioGlassTokens.ScrimAlpha else (NetvioGlassTokens.ScrimAlpha * animVal).coerceIn(0f, NetvioGlassTokens.ScrimAlpha)
-    val cardScale = if (reduceMotion) 1f else NetvioMotionTokens.DialogInitialScale + (1f - NetvioMotionTokens.DialogInitialScale) * animVal
-    val cardTranslationY = if (reduceMotion) 0f else (1f - animVal) * 24f
+    val cardScale = if (reduceMotion) 1f else motionSpec.initialScale + (1f - motionSpec.initialScale) * animVal
+    val cardTranslationY = if (reduceMotion) 0f else (1f - animVal) * enterLiftPx
 
     Dialog(
         onDismissRequest = { animateDismiss(onDismiss) },
@@ -705,10 +668,9 @@ fun GlassConfirmDialog(
     ) {
         com.netvio.ui.components.IsolateSeparateWindowOverlayLocals {
             ApplyWindowBlurEffect(dismissing = isClosing)
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = scrimAlpha))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -716,6 +678,18 @@ fun GlassConfirmDialog(
                     ),
                 contentAlignment = Alignment.Center
             ) {
+                val spotlightRadiusPx = with(density) { maxOf(maxWidth, maxHeight).toPx() * 0.65f }
+                val spotlightBrush = remember(glassStyle, spotlightRadiusPx) {
+                    EuthopiarDialogTokens.spotlightScrimBrush(glassStyle, spotlightRadiusPx, overlayDepth = 0)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = if (reduceMotion) 1f else animVal.coerceIn(0f, 1f)
+                        }
+                        .background(spotlightBrush)
+                )
                 Box(
                     modifier = Modifier
                         .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing16, baseEnd = Dimens.spacing16, includeRailClearance = false)
@@ -729,7 +703,9 @@ fun GlassConfirmDialog(
                         }
                         .euthopiarGlassCard(
                             shape = ShapeDialog,
-                            hazeState = null
+                            hazeState = null,
+                            useSpecularBrush = true,
+                            scrimBacked = true
                         )
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -758,42 +734,37 @@ fun GlassConfirmDialog(
 
                         Spacer(modifier = Modifier.height(Dimens.spacing24))
 
-                    if (isDestructive) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(Dimens.buttonHeight)
-                                .pressable(
-                                    scaleDown = NetvioMotionTokens.PressScaleLarge,
-                                    role = Role.Button,
-                                    onClick = { animateDismiss(onConfirm) }
+                        if (isDestructive) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(Dimens.buttonHeight)
+                                    .pressable(
+                                        scaleDown = NetvioMotionTokens.PressScaleLarge,
+                                        role = Role.Button,
+                                        onClick = { animateDismiss(onConfirm) }
+                                    )
+                                    .clip(CircleShape)
+                                    .destructiveDialogPill(CircleShape)
+                                    .tvFocusable(shape = CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = confirmText,
+                                    style = AppGlassTypography.primaryButton.copy(
+                                        fontSize = 15.sp,
+                                        color = NetvioColors.DestructiveText
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                .clip(CircleShape)
-                                .background(NetvioColors.DestructiveSurface)
-                                .border(
-                                    NetvioGlassTokens.HairlineWidth,
-                                    NetvioColors.Error.copy(alpha = 0.40f),
-                                    CircleShape
-                                )
-                                .tvFocusable(shape = CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
+                            }
+                        } else {
+                            ProfileWhitePillButton(
                                 text = confirmText,
-                                style = AppGlassTypography.primaryButton.copy(
-                                    fontSize = 15.sp,
-                                    color = NetvioColors.DestructiveText
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                onClick = { animateDismiss(onConfirm) }
                             )
                         }
-                    } else {
-                        ProfileWhitePillButton(
-                            text = confirmText,
-                            onClick = { animateDismiss(onConfirm) }
-                        )
-                    }
 
                         Spacer(modifier = Modifier.height(Dimens.spacing8))
 

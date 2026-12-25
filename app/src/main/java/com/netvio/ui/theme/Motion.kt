@@ -593,7 +593,7 @@ object EuthopiarNavTransitions {
     fun lateralPopExit(reduceMotion: Boolean, isRtl: Boolean = false): ExitTransition =
         if (reduceMotion) fadeOut(snap())
         else slideOutHorizontally(
-            animationSpec = tween(250, easing = Motion.DrawerCurve),
+            animationSpec = EuthopiarMotionTokens.SpringLateralNavigation,
             targetOffsetX = { fullWidth -> if (isRtl) -fullWidth else fullWidth }
         ) + fadeOut(tween(210, delayMillis = 30, easing = Motion.EaseOutQuint))
 
@@ -728,6 +728,7 @@ fun Modifier.pressScale(
 val LocalReduceMotion = compositionLocalOf { false }
 val LocalAmoledMode = compositionLocalOf { true }
 val LocalUiBlurEnabled = compositionLocalOf { true }
+val LocalHapticFeedbackEnabled = compositionLocalOf { true }
 
 /**
  * Standard pressable modifier for consumer-grade streaming UI (recoil scale 0.96, alpha 1.0, tuned spring, haptics).

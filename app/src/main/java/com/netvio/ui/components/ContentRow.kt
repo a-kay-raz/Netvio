@@ -40,6 +40,10 @@ fun ContentRow(
         androidx.compose.foundation.lazy.LazyListState()
     }
 
+    val displayItems = androidx.compose.runtime.remember(row.items) {
+        row.items.distinctBy { item -> "${item.type.name}_${item.id}_${item.provider ?: ""}" }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -63,8 +67,8 @@ fun ContentRow(
             modifier = Modifier.fillMaxWidth()
         ) {
             itemsIndexed(
-                items = row.items,
-                key = { _, item -> "${item.id}_${item.provider ?: ""}" },
+                items = displayItems,
+                key = { _, item -> "${item.type.name}_${item.id}_${item.provider ?: ""}" },
                 contentType = { _, _ -> "media_card" }
             ) { _, item ->
                 MediaCard(

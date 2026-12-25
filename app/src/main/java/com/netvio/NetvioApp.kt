@@ -30,10 +30,20 @@ import okio.Path.Companion.toOkioPath
 import java.util.concurrent.TimeUnit
 
 class NetvioApp : Application(), SingletonImageLoader.Factory {
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     override fun onCreate() {
         super.onCreate()
+        // Disable Compose Foundation 1.10.0 experimental ToolbarRequester context-menu path
+        // to prevent IllegalStateException("ToolbarRequester is not initialized.") during
+        // BasicTextField gesture cancellation / disposal (uses stable legacy TextToolbar).
+        try {
+            androidx.compose.foundation.ComposeFoundationFlags.isNewContextMenuEnabled = false
+        } catch (_: Throwable) {}
+        com.netvio.data.telemetry.AppCrashReporter.install(this)
+        com.netvio.data.preferences.AppFontManager.restoreSync(this)
         // Lightweight non-blocking reference wiring on main thread
         com.netvio.core.util.TmdbBridge.initDiskCache(cacheDir)
+        com.netvio.core.util.TmdbMediaExtrasClient.initDiskCache(cacheDir)
         com.netvio.core.util.TmdbBridge.configureStaticCatalog(com.netvio.core.BuildConfig.STATIC_CATALOG_BASE_URL)
         com.netvio.core.js.JsPluginStorage.getInstance(this)
         com.netvio.core.addons.AddonRepository.getInstance(this)
@@ -62,6 +72,8 @@ class NetvioApp : Application(), SingletonImageLoader.Factory {
             try {
                 DohDns.initHttpCache(cacheDir)
                 DohDns.DEFAULT.prefetch(
+                    "catalog.nuvio.tv",
+                    "v3.sg.media-imdb.com",
                     "euthopiar-vault.sehgalvansh716.workers.dev",
                     "thearcreactorguy.github.io",
                     "image.tmdb.org",
@@ -76,6 +88,18 @@ class NetvioApp : Application(), SingletonImageLoader.Factory {
 
             try {
                 com.netvio.data.tv.TvCompanionManager.getInstance(this@NetvioApp)
+            } catch (_: Exception) {}
+
+            try {
+                com.netvio.data.badges.StreamBadgeManager.getInstance(this@NetvioApp).warmUp()
+            } catch (_: Exception) {}
+
+            try {
+                val crashEnabled = PreferencesRepository.getInstance(this@NetvioApp).crashReportingEnabled.first()
+                com.netvio.data.telemetry.AppCrashReporter.setEnabledSync(this@NetvioApp, crashEnabled)
+                if (crashEnabled) {
+                    com.netvio.data.telemetry.AppCrashReporter.flushPendingAsync(this@NetvioApp)
+                }
             } catch (_: Exception) {}
         }
 

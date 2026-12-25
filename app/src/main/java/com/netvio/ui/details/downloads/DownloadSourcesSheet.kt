@@ -68,6 +68,8 @@ import com.netvio.data.preferences.GlassStyle
 import com.netvio.ui.theme.ApplyWindowBlurEffect
 import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.EuthopiarLiquidGlassTokens
+import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.EuthopiarSlideUpTokens
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalGlassStyle
 import com.netvio.ui.theme.LocalUiBlurEnabled
@@ -196,12 +198,7 @@ fun DownloadSourcesSheet(
             )
             allowedByPolicy && (stream.isSupportedDownloadUrl() || (stream.isTorrentStream && !stream.effectiveMagnetOrHash.isNullOrBlank()))
         }.sortedForGroupedDisplay()
-        val seen = HashSet<String>()
-        valid.filter { stream ->
-            val id = stream.playableDirectUrl ?: stream.effectiveMagnetOrHash ?: stream.url ?: "${stream.name}_${stream.title}_${stream.size}"
-            val dedupeKey = "${stream.addonId}_${id}_${stream.quality.orEmpty()}"
-            seen.add(dedupeKey)
-        }
+        DownloadTokens.deduplicateDownloadStreams(valid)
     }
 
     val subtitleText = remember(detail, effectiveEpisode) {
@@ -223,6 +220,11 @@ fun DownloadSourcesSheet(
 
     val executeStreamDownload: (StreamItem, String) -> Unit = { stream, streamKey ->
         val cleanKey = DownloadTokens.getStableStreamKey(stream)
+        val sourceSlot = when {
+            streamKey.startsWith("hero_") -> "hero"
+            streamKey.startsWith("row_") -> "row"
+            else -> "unknown"
+        }
         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
         activeDownloadStreamId = cleanKey
         activeDownloadState = StreamDownloadState.STARTING
@@ -270,6 +272,7 @@ fun DownloadSourcesSheet(
                     stream = stream,
                     debrid = debrid,
                     allowP2pFallback = p2pEnabled,
+                    sourceSlot = sourceSlot,
                     onProgressNotice = onDownloadStarted
                 )
                 handleEnqueueResult(outcome.preflight, outcome.statusMessage)
@@ -319,54 +322,41 @@ fun DownloadSourcesSheet(
     val dlContext = LocalContext.current
     val isAmoled = LocalAmoledMode.current
     val uiBlurEnabled = LocalUiBlurEnabled.current
-    val isLiquidGlass = LocalGlassStyle.current == com.netvio.data.preferences.GlassStyle.LIQUID
+    val glassStyle = LocalGlassStyle.current
+    val isLiquidGlass = glassStyle == GlassStyle.LIQUID
     val effectiveBlur = uiBlurEnabled && !dlContext.isLowEndHardware()
-    val sheetContainerColor = if (isLiquidGlass && effectiveBlur) {
-        if (isAmoled) EuthopiarLiquidGlassTokens.GlazeAmoled.copy(alpha = 0.56f)
-        else EuthopiarLiquidGlassTokens.GlazeDark.copy(alpha = 0.48f)
-    } else {
-        NetvioGlassTokens.sheetWindowFill(
-            isAmoled = isAmoled,
-            blurEnabled = effectiveBlur
-        )
-    }
+    val sheetContainerColor = EuthopiarGlassTokens.resolveSheetContainerColor(
+        isLiquidGlass = isLiquidGlass,
+        isAmoled = isAmoled,
+        blurEnabled = effectiveBlur
+    )
+    val sheetScrimColor = EuthopiarSlideUpTokens.scrimTint(glassStyle)
+        .copy(alpha = EuthopiarSlideUpTokens.scrimAlpha(glassStyle, blurEnabled = effectiveBlur))
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         sheetMaxWidth = com.netvio.ui.theme.Dimens.maxSheetWidth,
-        shape = RoundedCornerShape(
-            topStart = DownloadTokens.sheetCornerRadius,
-            topEnd = DownloadTokens.sheetCornerRadius
-        ),
+        shape = EuthopiarSlideUpTokens.SheetShape,
         containerColor = sheetContainerColor,
         tonalElevation = 0.dp,
-        scrimColor = if (isLiquidGlass) Color.Black.copy(alpha = 0.44f) else DownloadTokens.scrimColor,
+        scrimColor = sheetScrimColor,
         dragHandle = {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(
-                            width = DownloadTokens.dragHandleWidth,
-                            height = DownloadTokens.dragHandleHeight
-                        )
-                        .background(
-                            color = DownloadTokens.dragHandleColor,
-                            shape = RoundedCornerShape(2.dp)
-                        )
-                )
-            }
+            com.netvio.ui.components.EuthopiarSheetDragHandle(
+                isLiquidGlass = isLiquidGlass,
+                isAmoled = isAmoled,
+                drawTopRim = true
+            )
         },
         modifier = modifier
     ) {
         com.netvio.ui.components.IsolateSeparateWindowOverlayLocals {
             val isDismissingSheet = com.netvio.ui.theme.rememberIsSheetDismissing(sheetState)
-            ApplyWindowBlurEffect(enabled = uiBlurEnabled, dismissing = isDismissingSheet)
+            ApplyWindowBlurEffect(
+                enabled = effectiveBlur,
+                dismissing = isDismissingSheet,
+                adjustResizeOnLegacy = true
+            )
             EditorialDownloadContent(
                 title = subtitleText,
                 allStreams = availableStreams,
@@ -490,6 +480,28 @@ fun EditorialDownloadContent(
     // Common resolution check across filtered streams
     val commonResolution = remember(filteredStreams) {
         DownloadTokens.parseCommonResolution(filteredStreams)
+    }
+
+    // Precompute stream badge matches off the main thread whenever streams or badge packs change
+    val badgeRuleset by remember(sheetContext) {
+        com.netvio.data.badges.StreamBadgeManager.getInstance(sheetContext)
+    }.activeRuleset.collectAsState()
+    val precomputedBadges by androidx.compose.runtime.produceState<Map<String, List<com.netvio.core.streams.MatchedStreamBadge>>>(
+        initialValue = emptyMap(),
+        filteredStreams,
+        badgeRuleset.version,
+    ) {
+        value = if (badgeRuleset.isEmpty || filteredStreams.isEmpty()) {
+            emptyMap()
+        } else {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                filteredStreams.associate { st ->
+                    val k = DownloadTokens.getStableStreamKey(st)
+                    val txt = com.netvio.core.streams.StreamBadgeEngine.buildStreamItemMatchText(st)
+                    k to com.netvio.core.streams.StreamBadgeEngine.matchText(txt, badgeRuleset, maxBadges = 6)
+                }
+            }
+        }
     }
 
     // Track entrance for stagger & count-up animations after content has loaded
@@ -775,7 +787,8 @@ fun EditorialDownloadContent(
                                     enabled = activeDownloadStreamId == null,
                                     isInitialEntrance = isInitialEntrance,
                                     fallbackEstimate = heroFallback,
-                                    onDownloadClick = { onDownloadClick(targetHero, cleanKey) }
+                                    matchedBadges = precomputedBadges[cleanKey].orEmpty(),
+                                    onDownloadClick = { onDownloadClick(targetHero, "hero_$cleanKey") }
                                 )
                             }
                             Spacer(modifier = Modifier.height(DownloadTokens.heroGapBottom))
@@ -801,7 +814,8 @@ fun EditorialDownloadContent(
                                 enabled = activeDownloadStreamId == null,
                                 isInitialEntrance = isInitialEntrance,
                                 fallbackEstimate = rowFallback,
-                                onClick = { onDownloadClick(stream, cleanKey) },
+                                matchedBadges = precomputedBadges[cleanKey].orEmpty(),
+                                onClick = { onDownloadClick(stream, "row_$cleanKey") },
                                 onLongClick = onLongClick?.let { { it(stream) } }
                             )
                             if (index < keyedRemaining.lastIndex) {

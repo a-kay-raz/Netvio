@@ -62,16 +62,17 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.netvio.data.preferences.GlassStyle
 import com.netvio.ui.theme.AppGlassTypography
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.ApplyWindowBlurEffect
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.NetvioColors
+import com.netvio.data.preferences.GlassStyle
 import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.NetvioLiquidGlassTokens
 import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.NetvioRadii
+import com.netvio.ui.theme.EuthopiarSlideUpTokens
 import com.netvio.ui.theme.LiquidGlassVariant
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalGlassStyle
@@ -81,7 +82,7 @@ import com.netvio.ui.theme.liquidGlassButtonEdgeOverlay
 import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.ShapeM
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
-import com.netvio.ui.theme.netvioGlassCard
+import com.netvio.ui.theme.euthopiarGlassCard
 import com.netvio.ui.theme.isLowEndHardware
 import com.netvio.ui.theme.pressable
 import com.netvio.ui.theme.rememberGpuToggleProgress
@@ -154,11 +155,8 @@ fun Modifier.pluginsGlassSurface(
     val canBlur = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
 
     val tintColor = when {
-        isSheetOrDialog && !isLowEnd && uiBlurEnabled && isLiquidGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (isAmoled) NetvioLiquidGlassTokens.GlazeAmoled.copy(alpha = 0.56f)
-            else NetvioLiquidGlassTokens.GlazeDark.copy(alpha = 0.48f)
-        }
-        isSheetOrDialog -> NetvioGlassTokens.sheetWindowFill(
+        isSheetOrDialog -> NetvioGlassTokens.resolveSheetContainerColor(
+            isLiquidGlass = isLiquidGlass,
             isAmoled = isAmoled,
             blurEnabled = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         )
@@ -166,10 +164,7 @@ fun Modifier.pluginsGlassSurface(
         else -> PluginsGlassTokens.GlassFill
     }
     val fallback = if (isSheetOrDialog) {
-        NetvioGlassTokens.sheetWindowFill(
-            isAmoled = isAmoled,
-            blurEnabled = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        )
+        EuthopiarSlideUpTokens.sheetFallbackFill(isAmoled)
     } else if (isAmoled) {
         NetvioColors.GlassFallbackAmoled
     } else {
@@ -798,7 +793,7 @@ fun PluginsInstallStatusDialog(
                         indication = null,
                         onClick = {}
                     )
-                    .netvioGlassCard(
+                    .euthopiarGlassCard(
                         shape = RoundedCornerShape(PluginsGlassTokens.RadiusDialog),
                         hazeState = null,
                         isAmoled = isAmoled

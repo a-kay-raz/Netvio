@@ -30,7 +30,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.nio.file.Files
 import java.util.Locale
 
 sealed class BackupUiState {
@@ -371,7 +370,7 @@ class StorageSettingsViewModel(application: Application) : AndroidViewModel(appl
         val files = dir.listFiles() ?: return 0L
         for (file in files) {
             try {
-                if (Files.isSymbolicLink(file.toPath())) {
+                if (AppCacheManager.checkSymbolicLink(file) != false) {
                     continue
                 }
                 val fileCanonical = file.canonicalFile
@@ -414,7 +413,12 @@ class StorageSettingsViewModel(application: Application) : AndroidViewModel(appl
         val files = dir.listFiles() ?: return true
         for (file in files) {
             try {
-                if (Files.isSymbolicLink(file.toPath())) {
+                val isSymlink = AppCacheManager.checkSymbolicLink(file)
+                if (isSymlink == null) {
+                    allDeleted = false
+                    continue
+                }
+                if (isSymlink) {
                     file.delete()
                     continue
                 }

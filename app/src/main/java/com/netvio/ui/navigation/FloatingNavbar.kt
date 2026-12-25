@@ -8,8 +8,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -207,6 +209,8 @@ fun FloatingNavbar(
     isVisible: Boolean = true,
     profileAvatarId: String = com.netvio.data.profile.DEFAULT_AVATAR_ID,
     profileName: String = "",
+    showProfileUnreadDot: Boolean = false,
+    onProfileLongPress: (() -> Unit)? = null,
 ) {
     val hazeState = LocalNavbarHazeState.current
     val reduceMotion = LocalReduceMotion.current
@@ -215,7 +219,7 @@ fun FloatingNavbar(
     val effectivelyVisible = isVisible && !isImeVisible
 
     val isLiquidChrome = LocalGlassStyle.current == GlassStyle.LIQUID && style == NavbarStyle.FLOATING
-    val barHeightForHide = Dimens.spacing56
+    val barHeightForHide = Dimens.navBarHeight
     val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val hideDistancePx = with(density) {
         val clearance = when (style) {
@@ -357,7 +361,7 @@ fun FloatingNavbar(
     } else {
         0f
     }
-    val effectiveBarHeight = Dimens.spacing56
+    val effectiveBarHeight = Dimens.navBarHeight
 
     Box(
         modifier = modifier
@@ -415,7 +419,7 @@ fun FloatingNavbar(
                 Box(
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .widthIn(min = 216.dp, max = 284.dp)
+                        .widthIn(min = 232.dp, max = 304.dp)
                         .registerAsOverlayHazeSource(
                             hazeState = overlayHaze,
                             zIndex = 2f,
@@ -463,13 +467,14 @@ fun FloatingNavbar(
                             onAnyTabPressedChanged = { navAnyTabPressed = it },
                             onTabRipple = triggerTabRipple,
                             onTabSelected = onTabSelected,
-                            onTabReselected = onTabReselected
+                            onTabReselected = onTabReselected,
+                            onProfileLongPress = onProfileLongPress
                         )
                     }
                 }
 
                 DetachedProfileAvatarOrb(
-                    orbDiameter = effectiveBarHeight,
+                    orbDiameter = 64.dp,
                     isSelected = isProfileSelected,
                     profileAvatarId = profileAvatarId,
                     profileName = profileName,
@@ -478,13 +483,15 @@ fun FloatingNavbar(
                     visibilityProgress = visibilityProgress,
                     isLiquidGlass = isLiquidGlass,
                     reduceMotion = reduceMotion,
+                    showUnreadDot = showProfileUnreadDot,
                     onClick = {
                         if (isProfileSelected) {
                             onTabReselected?.invoke(NavTab.PROFILE)
                         } else {
                             onTabSelected(NavTab.PROFILE)
                         }
-                    }
+                    },
+                    onLongClick = onProfileLongPress
                 )
             }
         } else {
@@ -543,7 +550,8 @@ fun FloatingNavbar(
                             onAnyTabPressedChanged = { navAnyTabPressed = it },
                             onTabRipple = triggerTabRipple,
                             onTabSelected = onTabSelected,
-                            onTabReselected = onTabReselected
+                            onTabReselected = onTabReselected,
+                            onProfileLongPress = onProfileLongPress
                         )
                     }
                 }
@@ -552,6 +560,7 @@ fun FloatingNavbar(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DetachedProfileAvatarOrb(
     orbDiameter: androidx.compose.ui.unit.Dp,
@@ -563,7 +572,9 @@ private fun DetachedProfileAvatarOrb(
     visibilityProgress: Float,
     isLiquidGlass: Boolean,
     reduceMotion: Boolean,
+    showUnreadDot: Boolean = false,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -609,78 +620,107 @@ private fun DetachedProfileAvatarOrb(
                         pressProgress = orbPressProgress
                     )
                 } else Modifier
-            )
-            .registerAsOverlayHazeSource(
-                hazeState = overlayHaze,
-                zIndex = 2f,
-                active = visibilityProgress > 0.01f
-            )
-            .clip(CircleShape)
-            .then(
-                if (!isLiquidGlass) {
-                    Modifier.frostedGlassSurface(shape = CircleShape, hazeState = hazeState)
-                } else Modifier
             ),
         contentAlignment = Alignment.Center
     ) {
-        if (isLiquidGlass && visibilityProgress > 0.01f) {
-            LiquidGlassBackdropLayer(
-                shape = CircleShape,
-                cornerRadius = cornerRadius,
-                hazeState = hazeState,
-                lensCenterNormalized = Offset(0.5f, 0.5f),
-                pressProgress = orbPressProgress,
-                preset = LiquidGlassPreset.COMPACT_PILL,
-                modifier = Modifier.matchParentSize()
-            )
-        }
-
         Box(
             modifier = Modifier
                 .matchParentSize()
+                .registerAsOverlayHazeSource(
+                    hazeState = overlayHaze,
+                    zIndex = 2f,
+                    active = visibilityProgress > 0.01f
+                )
+                .clip(CircleShape)
                 .then(
-                    if (isLiquidGlass) {
-                        Modifier.liquidGlassButtonEdgeOverlay(
-                            shape = CircleShape,
-                            isAmoled = isAmoled,
-                            variant = LiquidGlassVariant.DARK_CRYSTAL,
-                            pressProgress = orbPressProgress,
-                            lightState = lightState
-                        )
+                    if (!isLiquidGlass) {
+                        Modifier.frostedGlassSurface(shape = CircleShape, hazeState = hazeState)
                     } else Modifier
-                )
-                .semantics {
-                    this.role = Role.Tab
-                    this.selected = isSelected
-                    this.contentDescription = a11yLabel
-                }
-                .selectable(
-                    selected = isSelected,
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Tab,
-                    onClick = handleActivate
-                )
-                .tvFocusable(
-                    shape = CircleShape,
-                    focusedScale = 1.04f,
-                    onClick = handleActivate
                 ),
             contentAlignment = Alignment.Center
         ) {
-            ProfileAvatarImage(
-                avatarId = profileAvatarId,
-                size = innerAvatarSize,
-                borderColor = if (isSelected) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.18f),
-                borderWidth = if (isSelected) 2.dp else 0.75.dp,
-                contentDescription = null,
-                animate = false,
-                modifier = Modifier.clip(CircleShape)
+            if (isLiquidGlass && visibilityProgress > 0.01f) {
+                LiquidGlassBackdropLayer(
+                    shape = CircleShape,
+                    cornerRadius = cornerRadius,
+                    hazeState = hazeState,
+                    lensCenterNormalized = Offset(0.5f, 0.5f),
+                    pressProgress = orbPressProgress,
+                    preset = LiquidGlassPreset.COMPACT_PILL,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .then(
+                        if (isLiquidGlass) {
+                            Modifier.liquidGlassButtonEdgeOverlay(
+                                shape = CircleShape,
+                                isAmoled = isAmoled,
+                                variant = LiquidGlassVariant.DARK_CRYSTAL,
+                                pressProgress = orbPressProgress,
+                                lightState = lightState
+                            )
+                        } else Modifier
+                    )
+                    .semantics {
+                        this.role = Role.Tab
+                        this.selected = isSelected
+                        this.contentDescription = a11yLabel
+                    }
+                    .combinedClickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Tab,
+                        onClick = handleActivate,
+                        onLongClickLabel = if (onLongClick != null) "Switch profile" else null,
+                        onLongClick = if (onLongClick != null) {
+                            {
+                                try {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                } catch (_: Exception) {}
+                                onLongClick()
+                            }
+                        } else {
+                            null
+                        }
+                    )
+                    .tvFocusable(
+                        shape = CircleShape,
+                        focusedScale = 1.04f,
+                        onClick = handleActivate
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                ProfileAvatarImage(
+                    avatarId = profileAvatarId,
+                    size = innerAvatarSize,
+                    borderColor = if (isSelected) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.18f),
+                    borderWidth = if (isSelected) 2.dp else 0.75.dp,
+                    contentDescription = null,
+                    animate = false,
+                    modifier = Modifier.clip(CircleShape)
+                )
+            }
+        }
+        // Rendered as an unclipped sibling so the circular orb mask never cuts off the unread dot.
+        if (showUnreadDot) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 2.dp, end = 2.dp)
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF6EF2B7))
+                    .border(1.5.dp, Color(0xFF0A0A0D), CircleShape)
             )
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun NavbarRow(
     tabs: List<NavTab>,
@@ -698,7 +738,8 @@ private fun NavbarRow(
     onAnyTabPressedChanged: (Boolean) -> Unit = {},
     onTabRipple: (Int) -> Unit = {},
     onTabSelected: (NavTab) -> Unit,
-    onTabReselected: ((NavTab) -> Unit)?
+    onTabReselected: ((NavTab) -> Unit)?,
+    onProfileLongPress: (() -> Unit)? = null
 ) {
     val haptic = LocalHapticFeedback.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -1006,6 +1047,18 @@ private fun NavbarRow(
                 val tabFocusShape = RoundedCornerShape(tabInnerRadius)
 
                 val tabLabel = stringResource(tab.labelRes)
+                val handleTabClick: () -> Unit = {
+                    onTabRipple(i)
+                    if (isSelected) {
+                        onTabReselected?.invoke(tab)
+                    } else {
+                        try {
+                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                        } catch (_: Exception) {}
+                        onTabSelected(tab)
+                    }
+                }
+                val isProfileLongPressEnabled = tab == NavTab.PROFILE && onProfileLongPress != null
 
                 Column(
                     modifier = Modifier
@@ -1017,22 +1070,33 @@ private fun NavbarRow(
                         }
                         .semantics {
                             this.contentDescription = tabLabel
+                            if (isProfileLongPressEnabled) {
+                                this.selected = isSelected
+                            }
                         }
-                        .selectable(
-                            selected = isSelected,
-                            interactionSource = interaction,
-                            indication = null,
-                            role = Role.Tab,
-                            onClick = {
-                                onTabRipple(i)
-                                if (isSelected) {
-                                    onTabReselected?.invoke(tab)
-                                } else {
-                                    try {
-                                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                                    } catch (_: Exception) {}
-                                    onTabSelected(tab)
-                                }
+                        .then(
+                            if (isProfileLongPressEnabled) {
+                                Modifier.combinedClickable(
+                                    interactionSource = interaction,
+                                    indication = null,
+                                    role = Role.Tab,
+                                    onClick = handleTabClick,
+                                    onLongClickLabel = "Switch profile",
+                                    onLongClick = {
+                                        try {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        } catch (_: Exception) {}
+                                        onProfileLongPress?.invoke()
+                                    }
+                                )
+                            } else {
+                                Modifier.selectable(
+                                    selected = isSelected,
+                                    interactionSource = interaction,
+                                    indication = null,
+                                    role = Role.Tab,
+                                    onClick = handleTabClick
+                                )
                             }
                         )
                         .padding(horizontal = Dimens.spacing4, vertical = Dimens.spacing4)
@@ -1055,7 +1119,7 @@ private fun NavbarRow(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(if (tab == NavTab.PROFILE && style == NavbarStyle.DOCKED) 32.dp else 28.dp)
                             .drawBehind {
                                 val sAlpha = iconShineAlpha.value
                                 if (sAlpha > 0.01f) {
@@ -1080,7 +1144,7 @@ private fun NavbarRow(
                         if (tab == NavTab.PROFILE && style == NavbarStyle.DOCKED) {
                             ProfileAvatarImage(
                                 avatarId = profileAvatarId,
-                                size = 28.dp,
+                                size = 32.dp,
                                 borderColor = if (isSelected) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.24f),
                                 borderWidth = if (isSelected) 1.75.dp else 0.75.dp,
                                 contentDescription = null,
@@ -1414,6 +1478,8 @@ fun FrostedNavigationRail(
     modifier: Modifier = Modifier,
     profileAvatarId: String = com.netvio.data.profile.DEFAULT_AVATAR_ID,
     profileName: String = "",
+    showProfileUnreadDot: Boolean = false,
+    onProfileLongPress: (() -> Unit)? = null,
 ) {
     val hazeState = LocalNavbarHazeState.current
     val reduceMotion = LocalReduceMotion.current
@@ -1621,13 +1687,15 @@ fun FrostedNavigationRail(
                         visibilityProgress = visibilityProgress,
                         isLiquidGlass = isLiquidGlass,
                         reduceMotion = reduceMotion,
+                        showUnreadDot = showProfileUnreadDot,
                         onClick = {
                             if (isProfileSelected) {
                                 onTabReselected?.invoke(NavTab.PROFILE)
                             } else {
                                 onTabSelected(NavTab.PROFILE)
                             }
-                        }
+                        },
+                        onLongClick = onProfileLongPress
                     )
                 }
             }

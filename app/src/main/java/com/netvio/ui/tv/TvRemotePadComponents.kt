@@ -81,7 +81,6 @@ import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.NetvioMotionTokens
-import com.netvio.ui.theme.EuthopiarMotionTokens
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalGlassStyle
 import com.netvio.ui.theme.LocalReduceMotion
@@ -354,7 +353,7 @@ private fun DPadChevron(
     )
     val scale by animateFloatAsState(
         targetValue = if (active && !reduceMotion) 1.12f else 1f,
-        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringPress,
+        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
         label = "dpadChevronScale"
     )
     Icon(
@@ -552,7 +551,7 @@ private fun TrackpadPulseDot(
     )
     val scale by animateFloatAsState(
         targetValue = if (active && !reduceMotion) (activeSize / baseSize) else 1f,
-        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringPress,
+        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringPress,
         label = "trackpadDotScale"
     )
     Box(
@@ -573,53 +572,22 @@ fun TvRemoteModeToggle(
     onModeSelected: (TvRemoteMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val reduceMotion = LocalReduceMotion.current
-    val options = listOf(TvRemoteMode.DPAD to "D-Pad", TvRemoteMode.TOUCHPAD to "Touchpad")
-
-    Row(
-        modifier = modifier
-            .height(38.dp)
-            .clip(CircleShape)
-            .background(NetvioColors.SurfaceSubtle)
-            .border(NetvioGlassTokens.HairlineWidth, NetvioGlassTokens.HairlineBorder, CircleShape)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        options.forEach { (itemMode, label) ->
-            val selected = mode == itemMode
-            val bg by animateColorAsState(
-                targetValue = if (selected) Color.White else Color.Transparent,
-                animationSpec = if (reduceMotion) snap() else tween(Motion.DurationEnter, easing = Motion.EaseOutQuint),
-                label = "remoteModeBg"
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(bg, CircleShape)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.Tab,
-                        onClick = { onModeSelected(itemMode) }
-                    )
-                    .padding(horizontal = Dimens.spacing16),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        fontSize = 12.5.sp,
-                        color = if (selected) NetvioColors.TextDark else NetvioColors.TextWhite72
-                    ),
-                    maxLines = 1
-                )
-            }
-        }
+    val options = remember {
+        listOf(
+            com.netvio.ui.components.EuthopiarSegmentOption(value = TvRemoteMode.DPAD, label = "D-Pad"),
+            com.netvio.ui.components.EuthopiarSegmentOption(value = TvRemoteMode.TOUCHPAD, label = "Touchpad")
+        )
     }
+    com.netvio.ui.components.EuthopiarSegmentedControl(
+        options = options,
+        selectedValue = mode,
+        onSelect = onModeSelected,
+        modifier = modifier.width(208.dp),
+        shape = com.netvio.ui.components.EuthopiarSegmentShape.PILL,
+        size = com.netvio.ui.components.EuthopiarSegmentSize.REGULAR,
+        equalWidth = true,
+        selectionRole = Role.Tab
+    )
 }
 
 @Composable

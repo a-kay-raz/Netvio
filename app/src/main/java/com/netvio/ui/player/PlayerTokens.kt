@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.sp
 import com.netvio.R
 import com.netvio.data.preferences.GlassStyle
 import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.AppHeadingFontFamily
+import com.netvio.ui.theme.AppSmallFontFamily
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
@@ -151,6 +153,7 @@ object PlayerTokens {
     val IconHeader: Dp = Dimens.iconM
     val IconBackArrow: Dp = 22.dp
     val IconSeekButton: Dp = 24.dp
+    val IconEpisodeNav: Dp = 18.dp
     val IconPlayPause: Dp = Dimens.iconXL
     val IconPill: Dp = Dimens.iconS
     val IconRow: Dp = Dimens.iconM
@@ -159,6 +162,8 @@ object PlayerTokens {
     val SizeHeaderButton: Dp = 44.dp
     val SizeSeekButtonLandscape: Dp = Dimens.spacing56
     val SizeSeekButtonPortrait: Dp = Dimens.spacing48
+    val SizeEpisodeNavLandscape: Dp = 40.dp
+    val SizeEpisodeNavPortrait: Dp = 36.dp
     val SizePlayPauseLandscape: Dp = 76.dp
     val SizePlayPausePortrait: Dp = 68.dp
     val SizeExpanderCircle: Dp = Dimens.spacing32
@@ -244,130 +249,144 @@ object PlayerTokens {
         blurRadius = 3f
     )
 
-    val HeaderTitle = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        color = Color.White,
-        shadow = VideoTextShadow
-    )
+    val HeaderTitle: TextStyle
+        get() = TextStyle(
+            fontFamily = AppHeadingFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            color = Color.White,
+            shadow = VideoTextShadow
+        )
 
-    val HeaderSubtitle = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontFeatureSettings = "tnum",
-        color = NetvioColors.TextWhite72,
-        shadow = VideoTextShadow
-    )
+    val HeaderSubtitle: TextStyle
+        get() = TextStyle(
+            fontFamily = AppFontFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontFeatureSettings = "tnum",
+            color = NetvioColors.TextWhite72,
+            shadow = VideoTextShadow
+        )
 
-    val Timecode = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 16.sp,
-        fontFeatureSettings = "tnum",
-        color = NetvioColors.TextWhite82,
-        shadow = VideoTextShadow
-    )
+    val Timecode: TextStyle
+        get() = TextStyle(
+            fontFamily = AppFontFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 13.sp,
+            lineHeight = 16.sp,
+            fontFeatureSettings = "tnum",
+            color = NetvioColors.TextWhite82,
+            shadow = VideoTextShadow
+        )
 
-    val ScrubBadgeTime = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 15.sp,
-        lineHeight = 18.sp,
-        fontFeatureSettings = "tnum",
-        color = Color.White
-    )
+    val ScrubBadgeTime: TextStyle
+        get() = TextStyle(
+            fontFamily = AppFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 15.sp,
+            lineHeight = 18.sp,
+            fontFeatureSettings = "tnum",
+            color = Color.White
+        )
 
-    val ScrubBadgeOffset = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontFeatureSettings = "tnum",
-        color = NetvioColors.TextWhite72
-    )
+    val ScrubBadgeOffset: TextStyle
+        get() = TextStyle(
+            fontFamily = AppFontFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontFeatureSettings = "tnum",
+            color = NetvioColors.TextWhite72
+        )
 
-    val PillText = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontFeatureSettings = "tnum",
-        color = Color.White
-    )
+    val PillText: TextStyle
+        get() = TextStyle(
+            fontFamily = AppSmallFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontFeatureSettings = "tnum",
+            color = Color.White
+        )
 
-    val AspectPillText = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 13.sp,
-        lineHeight = 16.sp,
-        fontFeatureSettings = "tnum",
-        color = Color.White
-    )
+    val AspectPillText: TextStyle
+        get() = TextStyle(
+            fontFamily = AppSmallFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 13.sp,
+            lineHeight = 16.sp,
+            fontFeatureSettings = "tnum",
+            color = Color.White
+        )
 
-    val SheetHeadline = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 24.sp,
-        lineHeight = 28.sp,
-        letterSpacing = (-0.3).sp,
-        color = Color.White
-    )
+    val SheetHeadline: TextStyle
+        get() = TextStyle(
+            fontFamily = AppHeadingFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 24.sp,
+            lineHeight = 28.sp,
+            letterSpacing = (-0.3).sp,
+            color = Color.White
+        )
 
-    val SheetSubtitle = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontFeatureSettings = "tnum",
-        color = NetvioColors.TextWhite72
-    )
+    val SheetSubtitle: TextStyle
+        get() = TextStyle(
+            fontFamily = AppFontFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontFeatureSettings = "tnum",
+            color = NetvioColors.TextWhite72
+        )
 
-    val SectionLabel = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        color = NetvioColors.TextWhite72
-    )
+    val SectionLabel: TextStyle
+        get() = TextStyle(
+            fontFamily = AppSmallFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            color = NetvioColors.TextWhite72
+        )
 
-    val RowTitle = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        color = Color.White
-    )
+    val RowTitle: TextStyle
+        get() = TextStyle(
+            fontFamily = AppFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            color = Color.White
+        )
 
-    val RowMeta = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontFeatureSettings = "tnum",
-        color = NetvioColors.TextWhite72
-    )
+    val RowMeta: TextStyle
+        get() = TextStyle(
+            fontFamily = AppFontFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontFeatureSettings = "tnum",
+            color = NetvioColors.TextWhite72
+        )
 
-    val TabLabel = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 13.sp,
-        lineHeight = 16.sp,
-        color = Color.White
-    )
+    val TabLabel: TextStyle
+        get() = TextStyle(
+            fontFamily = AppFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 13.sp,
+            lineHeight = 16.sp,
+            color = Color.White
+        )
 
-    val TooltipLabel = TextStyle(
-        fontFamily = AppFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        fontFeatureSettings = "tnum",
-        color = Color.White
-    )
+    val TooltipLabel: TextStyle
+        get() = TextStyle(
+            fontFamily = AppFontFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            fontFeatureSettings = "tnum",
+            color = Color.White
+        )
 }
 
 /**

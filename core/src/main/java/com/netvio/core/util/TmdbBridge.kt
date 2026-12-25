@@ -777,7 +777,8 @@ object TmdbBridge {
         val name: String,
         val overview: String?,
         val stillUrl: String?,
-        val duration: String?
+        val duration: String?,
+        val rating: String? = null
     )
 
     fun getCachedCatalogItem(rawId: String, isTv: Boolean): MediaItem? {
@@ -876,13 +877,9 @@ object TmdbBridge {
 
     fun searchLocalCachedCatalogs(query: String, limit: Int = 12): List<MediaItem> {
         if (limit <= 0) return emptyList()
-        val rawQuery = query.trim().lowercase(Locale.US)
-        val normQuery = rawQuery
-            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-        if (normQuery.length < 2) return emptyList()
-        val tokens = normQuery.split(' ').filter { it.isNotBlank() }
+        val compactQuery = FuzzySearchMatcher.compact(query)
+        val normQuery = FuzzySearchMatcher.normalize(query)
+        if (compactQuery.length < 2 && normQuery.length < 2) return emptyList()
 
         val deduped = LinkedHashMap<String, MediaItem>()
         fun collect(items: Iterable<MediaItem>) {
@@ -901,27 +898,11 @@ object TmdbBridge {
             collect(bundle.trendingAllDay)
         }
 
-        fun normalizeTitle(title: String): String =
-            title.trim()
-                .lowercase(Locale.US)
-                .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
-                .replace(Regex("\\s+"), " ")
-                .trim()
-
         data class ScoredMatch(val item: MediaItem, val tier: Int, val hasQuality: Int, val year: Int, val rating: Float)
 
         val matches = ArrayList<ScoredMatch>()
         for (item in deduped.values) {
-            val rawTitle = item.title.trim().lowercase(Locale.US)
-            val normTitle = normalizeTitle(item.title)
-            val tier = when {
-                normTitle == normQuery -> 5
-                normTitle.startsWith("$normQuery ") -> 4
-                normTitle.startsWith(normQuery) -> 3
-                normTitle.contains(normQuery) || rawTitle.contains(rawQuery) -> 2
-                tokens.isNotEmpty() && tokens.all { normTitle.contains(it) } -> 1
-                else -> 0
-            }
+            val tier = FuzzySearchMatcher.matchTier(item.title, query)
             if (tier > 0) {
                 val r = item.rating?.toFloatOrNull() ?: 0f
                 val hasQuality = if (!item.posterUrl.isNullOrBlank() && r > 0f) 1 else 0
@@ -999,6 +980,12 @@ object TmdbBridge {
             return if (cached == NO_LOGO_SENTINEL) null else cached
         }
         return getCachedEnrichedDetails(rawId, isTv)?.logoUrl ?: getCachedEnrichedDetails(rawId, !isTv)?.logoUrl
+    }
+
+    fun getCachedTmdbIdByImdb(imdbId: String): String? {
+        val clean = imdbId.trim().substringBefore(':').substringBefore('/')
+        if (!clean.startsWith("tt", ignoreCase = true)) return null
+        return imdbIdCache[clean]?.takeIf { it.isNotBlank() && it.all { c -> c.isDigit() } }
     }
 
     fun recordIdMapping(tmdbId: String, imdbId: String, isTv: Boolean) {
@@ -1267,28 +1254,31 @@ object TmdbBridge {
             } catch (_: Exception) {}
         }
 
-        try {
-            val endpoint = if (isTv) "tv" else "movie"
-            val url = appendApiKey("$BASE_URL/$endpoint/$clean/external_ids", apiKey)
-            if (isQuotaLimited() && isVaultUrl(url)) return@withContext null
-            val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
-            client.newCall(req).execute().use { resp ->
-                val body = resp.body?.string() ?: ""
-                if (!resp.isSuccessful) {
-                    inspectResponseForQuotaLimit(url, resp.code, body)
-                    return@withContext null
+        coalesceInFlight("resolve_imdb:$cacheKey") {
+            imdbIdCache[cacheKey]?.let { return@coalesceInFlight it }
+            try {
+                val endpoint = if (isTv) "tv" else "movie"
+                val url = appendApiKey("$BASE_URL/$endpoint/$clean/external_ids", apiKey)
+                if (isQuotaLimited() && isVaultUrl(url)) return@coalesceInFlight null
+                val req = Request.Builder().url(url).header("User-Agent", DEFAULT_USER_AGENT).build()
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string() ?: ""
+                    if (!resp.isSuccessful) {
+                        inspectResponseForQuotaLimit(url, resp.code, body)
+                        return@coalesceInFlight null
+                    }
+                    if (body.isBlank()) return@coalesceInFlight null
+                    cacheTmdbExternalIdsJson(endpoint, clean, body)
+                    val root = json.parseToJsonElement(body).jsonObject
+                    val found = root["imdb_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("tt") }
+                    if (found != null) {
+                        recordIdMapping(clean, found, isTv)
+                        return@coalesceInFlight found
+                    }
                 }
-                if (body.isBlank()) return@withContext null
-                cacheTmdbExternalIdsJson(endpoint, clean, body)
-                val root = json.parseToJsonElement(body).jsonObject
-                val found = root["imdb_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("tt") }
-                if (found != null) {
-                    recordIdMapping(clean, found, isTv)
-                    return@withContext found
-                }
-            }
-        } catch (_: Throwable) {}
-        null
+            } catch (_: Throwable) {}
+            null
+        }
     }
 
     /**
@@ -2277,7 +2267,7 @@ object TmdbBridge {
             for (attempt in 1..3) {
                 try {
                     var endpoint = if (isTv) "tv" else "movie"
-                    val append = "credits,external_ids,videos,recommendations,images,alternative_titles,translations," +
+                    val append = "credits,external_ids,videos,recommendations,images,alternative_titles,translations,watch/providers," +
                             if (isTv) "content_ratings" else "release_dates"
                     var activeUrl = appendApiKey("$BASE_URL/$endpoint/$numericTmdbId?append_to_response=$append&include_image_language=en,null", apiKey)
 
@@ -2295,7 +2285,7 @@ object TmdbBridge {
                     }
                     if (statusCode == 404) {
                         val altEndpoint = if (endpoint == "tv") "movie" else "tv"
-                        val altAppend = "credits,external_ids,videos,recommendations,images,alternative_titles,translations," +
+                        val altAppend = "credits,external_ids,videos,recommendations,images,alternative_titles,translations,watch/providers," +
                                 if (altEndpoint == "tv") "content_ratings" else "release_dates"
                         val altUrl = appendApiKey("$BASE_URL/$altEndpoint/$numericTmdbId?append_to_response=$altAppend&include_image_language=en,null", apiKey)
                         val altReq = Request.Builder().url(altUrl).header("User-Agent", DEFAULT_USER_AGENT).build()
@@ -2326,6 +2316,13 @@ object TmdbBridge {
                     }
 
                 cacheTmdbDetailsJson(endpoint, numericTmdbId, body)
+                runCatching {
+                    TmdbMediaExtrasClient.seedBrandingFromDetailsJson(
+                        tmdbId = numericTmdbId,
+                        isTv = endpoint == "tv",
+                        payload = body
+                    )
+                }
                 val root = json.parseToJsonElement(body).jsonObject
                 root["external_ids"]?.jsonObject?.let { ext ->
                     cacheTmdbExternalIdsJson(endpoint, numericTmdbId, ext.toString())
@@ -2873,13 +2870,26 @@ object TmdbBridge {
                                     val stillPath = epObj["still_path"]?.jsonPrimitive?.contentOrNull
                                     val stillUrl = stillPath?.let { "https://image.tmdb.org/t/p/w500$it" }
                                     val runtime = epObj["runtime"]?.jsonPrimitive?.intOrNull?.let { "${it}m" }
+                                    val voteAvg = epObj["vote_average"]?.jsonPrimitive?.doubleOrNull
+                                    val voteCount = epObj["vote_count"]?.jsonPrimitive?.intOrNull ?: 1
+                                    val rating = if (voteAvg != null && voteAvg > 0.0 && voteCount > 0) {
+                                        String.format(Locale.US, "%.1f", voteAvg)
+                                    } else null
 
                                     epMap[epNum] = EpisodeDetail(
                                         episodeNumber = epNum,
                                         name = epName,
                                         overview = epOverview,
                                         stillUrl = stillUrl,
-                                        duration = runtime
+                                        duration = runtime,
+                                        rating = rating
+                                    )
+                                }
+                                runCatching {
+                                    TmdbMediaExtrasClient.seedSeasonExtrasFromJson(
+                                        tmdbId = cleanId,
+                                        seasonNumber = sNum,
+                                        payload = body
                                     )
                                 }
                                 val resultMap = epMap as Map<Int, EpisodeDetail>
@@ -2944,6 +2954,7 @@ object TmdbBridge {
                 val root = json.parseToJsonElement(body).jsonObject
                 val resultsArr = root["results"]?.jsonArray ?: return@withContext null
 
+                val seenItemKeys = mutableSetOf<String>()
                 val items = mutableListOf<MediaItem>()
                 for (elem in resultsArr) {
                     val obj = elem.jsonObject
@@ -2951,6 +2962,9 @@ object TmdbBridge {
                     val mediaTypeStr = obj["media_type"]?.jsonPrimitive?.contentOrNull
                     val isTv = forceItemType?.let { it == MediaType.TV_SERIES || it == MediaType.ANIME }
                         ?: (mediaTypeStr == "tv" || obj.containsKey("first_air_date") || obj.containsKey("name"))
+                    val resolvedType = forceItemType ?: if (isTv) MediaType.TV_SERIES else MediaType.MOVIE
+                    val normalizedId = id.trim().removePrefix("tmdb:").removePrefix("tmdb/").lowercase(Locale.US)
+                    if (!seenItemKeys.add("${resolvedType.name}|$normalizedId")) continue
                     val itemTitle = obj["title"]?.jsonPrimitive?.contentOrNull
                         ?: obj["name"]?.jsonPrimitive?.contentOrNull
                         ?: "Unknown"
@@ -2973,7 +2987,7 @@ object TmdbBridge {
                             url = "tmdb://$id",
                             posterUrl = posterUrl,
                             backdropUrl = backdropUrl,
-                            type = forceItemType ?: if (isTv) MediaType.TV_SERIES else MediaType.MOVIE,
+                            type = resolvedType,
                             year = year,
                             rating = vote?.let { String.format(Locale.US, "%.1f", it) },
                             quality = "1080p",

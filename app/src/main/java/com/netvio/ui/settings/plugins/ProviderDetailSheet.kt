@@ -40,14 +40,14 @@ import com.netvio.ui.settings.PluginManagerViewModel
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.AppGlassTypography
 import com.netvio.ui.theme.AppTypography
-import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.ApplyWindowBlurEffect
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.EuthopiarSlideUpTokens
+import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalGlassStyle
 import com.netvio.ui.theme.LocalReduceMotion
-import com.netvio.ui.theme.NetvioLiquidGlassTokens
 import com.netvio.ui.theme.LocalUiBlurEnabled
 import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.ShapeCard
@@ -79,7 +79,8 @@ fun ProviderDetailSheet(
     val haptic = LocalHapticFeedback.current
     val isAmoled = LocalAmoledMode.current
     val uiBlurEnabled = LocalUiBlurEnabled.current
-    val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val glassStyle = LocalGlassStyle.current
+    val isLiquidGlass = glassStyle == GlassStyle.LIQUID
     val reduceMotion = LocalReduceMotion.current
     val isLowEnd = LocalContext.current.isLowEndHardware()
     val effectiveBlur = uiBlurEnabled && !isLowEnd
@@ -93,31 +94,41 @@ fun ProviderDetailSheet(
         isAmoled = isAmoled,
         blurEnabled = effectiveBlur
     )
+    val scrimColor = EuthopiarSlideUpTokens.scrimTint(glassStyle)
+        .copy(alpha = EuthopiarSlideUpTokens.scrimAlpha(glassStyle, blurEnabled = effectiveBlur))
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         sheetMaxWidth = Dimens.maxSheetWidth,
-        shape = ShapeSheet,
+        shape = EuthopiarSlideUpTokens.SheetShape,
         containerColor = containerBg,
         tonalElevation = 0.dp,
-        scrimColor = if (isLiquidGlass) Color.Black.copy(alpha = 0.42f) else Color.Black.copy(alpha = NetvioGlassTokens.ScrimAlpha),
+        scrimColor = scrimColor,
         dragHandle = {
             com.netvio.ui.components.NetvioSheetDragHandle(
                 isLiquidGlass = isLiquidGlass,
-                isAmoled = isAmoled
+                isAmoled = isAmoled,
+                drawTopRim = true
             )
         }
     ) {
         com.netvio.ui.components.IsolateSeparateWindowOverlayLocals {
         val isDismissingSheet = com.netvio.ui.theme.rememberIsSheetDismissing(sheetState)
-        ApplyWindowBlurEffect(enabled = effectiveBlur, dismissing = isDismissingSheet)
+        ApplyWindowBlurEffect(
+            enabled = effectiveBlur,
+            dismissing = isDismissingSheet,
+            adjustResizeOnLegacy = true
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false)
-                .padding(vertical = Dimens.spacing8)
+                .adaptiveHorizontalSafePadding(
+                    baseStart = EuthopiarSlideUpTokens.HorizontalPadding,
+                    baseEnd = EuthopiarSlideUpTokens.HorizontalPadding,
+                    includeRailClearance = false
+                )
+                .padding(top = Dimens.spacing8, bottom = EuthopiarSlideUpTokens.BottomContentPadding)
         ) {
             // Scrollable Content
             Column(

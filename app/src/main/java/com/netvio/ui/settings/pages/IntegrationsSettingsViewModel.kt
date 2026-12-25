@@ -3,7 +3,12 @@ package com.netvio.ui.settings.pages
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.netvio.R
 import com.netvio.data.preferences.PreferencesRepository
+import com.netvio.data.recommender.GeminiApiClient
+import com.netvio.data.recommender.GeminiKeyVault
+import com.netvio.data.recommender.GeminiVaultSnapshot
+import com.netvio.data.recommender.KeyVerificationResult
 import com.netvio.data.sync.MediaSyncManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,8 +17,25 @@ import kotlinx.coroutines.launch
 
 class IntegrationsSettingsViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val appContext = application.applicationContext
     private val prefs = PreferencesRepository.getInstance(application)
     private val syncManager = MediaSyncManager.getInstance(application)
+    private val geminiVault = GeminiKeyVault.getInstance(application)
+    private val geminiApi = GeminiApiClient()
+
+    val geminiVaultState: StateFlow<GeminiVaultSnapshot> = geminiVault.vaultState
+
+    private val _isGeminiVerifying = MutableStateFlow(false)
+    val isGeminiVerifying: StateFlow<Boolean> = _isGeminiVerifying.asStateFlow()
+
+    private val _isGeminiRefreshing = MutableStateFlow(false)
+    val isGeminiRefreshing: StateFlow<Boolean> = _isGeminiRefreshing.asStateFlow()
+
+    private val _geminiError = MutableStateFlow<String?>(null)
+    val geminiError: StateFlow<String?> = _geminiError.asStateFlow()
+
+    private val _geminiBanner = MutableStateFlow<String?>(null)
+    val geminiBanner: StateFlow<String?> = _geminiBanner.asStateFlow()
 
     private val _traktAccessToken = MutableStateFlow("")
     val traktAccessToken: StateFlow<String> = _traktAccessToken.asStateFlow()
@@ -229,5 +251,80 @@ class IntegrationsSettingsViewModel(application: Application) : AndroidViewModel
             prefs.clearSimklAuth()
             prefs.setSimklScrobbleEnabled(false)
         }
+    }
+
+    fun verifyAndSaveGeminiKey(rawKey: String) {
+        if (_isGeminiVerifying.value) return
+        _isGeminiVerifying.value = true
+        _geminiError.value = null
+        _geminiBanner.value = null
+        viewModelScope.launch {
+            try {
+                when (val res = geminiApi.verifyKeyAndDiscoverModels(rawKey)) {
+                    is KeyVerificationResult.Success -> {
+                        geminiVault.saveVerifiedConnection(rawKey.trim(), res.models)
+                        val hiddenNote = if (res.filteredOutPaidCount > 0) {
+                            appContext.getString(R.string.gemini_paid_only_hidden)
+                        } else ""
+                        _geminiBanner.value = if (res.models.size == 1) {
+                            appContext.getString(R.string.gemini_connected_one, hiddenNote)
+                        } else {
+                            appContext.getString(R.string.gemini_connected_many, res.models.size, hiddenNote)
+                        }
+                    }
+                    is KeyVerificationResult.Failure -> {
+                        _geminiError.value = res.message
+                    }
+                }
+            } finally {
+                _isGeminiVerifying.value = false
+            }
+        }
+    }
+
+    fun refreshGeminiModels() {
+        if (_isGeminiRefreshing.value) return
+        _isGeminiRefreshing.value = true
+        _geminiError.value = null
+        viewModelScope.launch {
+            try {
+                val key = geminiVault.getDecryptedApiKey()
+                if (key.isNullOrBlank()) {
+                    _geminiError.value = appContext.getString(R.string.gemini_no_saved_key)
+                } else {
+                    geminiApi.fetchVerifiedWorkingModels(key)
+                        .onSuccess { models ->
+                            geminiVault.updateDiscoveredModels(models)
+                            _geminiBanner.value = if (models.size == 1) {
+                                appContext.getString(R.string.gemini_updated_one)
+                            } else {
+                                appContext.getString(R.string.gemini_updated_many, models.size)
+                            }
+                        }
+                        .onFailure { err ->
+                            _geminiError.value = err.message ?: appContext.getString(R.string.gemini_refresh_err)
+                        }
+                }
+            } finally {
+                _isGeminiRefreshing.value = false
+            }
+        }
+    }
+
+    fun selectGeminiModel(modelId: String) {
+        viewModelScope.launch { geminiVault.setPreferredModelId(modelId) }
+    }
+
+    fun clearGeminiKey() {
+        viewModelScope.launch {
+            geminiVault.clearKey()
+            _geminiError.value = null
+            _geminiBanner.value = null
+        }
+    }
+
+    fun clearGeminiFeedback() {
+        _geminiError.value = null
+        _geminiBanner.value = null
     }
 }

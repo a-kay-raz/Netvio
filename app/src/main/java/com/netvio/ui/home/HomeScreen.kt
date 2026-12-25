@@ -238,7 +238,9 @@ fun HomeScreen(
             // Screen content behind the sheet & sticky header (single shared Haze + GPU backdrop source).
             // Place background INSIDE hazeSource/liquidBackdropSource so captured layers stay opaque (alpha = 1).
             val needsHomeHaze = liquidBackdropController == null ||
-                quickActionItem != null
+                quickActionItem != null ||
+                addToPlaylistMedia != null ||
+                watchlistSheetMedia != null
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -695,11 +697,21 @@ fun HomeScreen(
                                                 { cb(catalogKey, row.title, row.subtitle) }
                                             }
                                         } else null,
-                                        modifier = Modifier.gpuStaggeredEntrance(
-                                            key = rowKey,
-                                            index = stagger,
-                                            revealedKeys = revealedRowKeys
-                                        )
+                                        modifier = Modifier
+                                            .animateItem(
+                                                fadeInSpec = null,
+                                                fadeOutSpec = null,
+                                                placementSpec = if (isReducedMotion) {
+                                                    QuietRecedeMotionTokens.ReduceMotionPlacementSpec
+                                                } else {
+                                                    spring(dampingRatio = 1.0f, stiffness = 280f)
+                                                }
+                                            )
+                                            .gpuStaggeredEntrance(
+                                                key = rowKey,
+                                                index = stagger,
+                                                revealedKeys = revealedRowKeys
+                                            )
                                     )
                                 }
                             }

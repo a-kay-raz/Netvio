@@ -114,22 +114,13 @@ fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
 
     // Appearance
     SettingsSearchEntry(
-        id = "app_language",
-        title = "App Language",
-        description = "Switch display language across English, Hindi, Spanish, Portuguese, Arabic, French, Indonesian, or Turkish",
+        id = "typography_fonts",
+        title = "Typography & Fonts",
+        description = "Switch between Cinema Mix, Inter Classic, JetBrains, Serif, or import .ttf/.otf files",
         category = SettingsCategory.General,
         page = SettingsPage.Appearance,
-        keywords = listOf("language", "locale", "hindi", "spanish", "arabic", "french", "portuguese", "indonesian", "turkish", "english", "rtl", "translation"),
-        icon = Icons.Outlined.Language
-    ),
-    SettingsSearchEntry(
-        id = "catalog_region",
-        title = "Catalog Regions",
-        description = "Blend up to 4 countries or languages into your Home feed",
-        category = SettingsCategory.General,
-        page = SettingsPage.Appearance,
-        keywords = listOf("region", "country", "language", "catalog", "blend", "multi", "india", "korea", "japan", "content", "discovery"),
-        icon = Icons.Outlined.Public
+        keywords = listOf("font", "typography", "typeface", "inter", "jetbrains", "oswald", "serif", "custom", "ttf", "otf", "text size", "scale", "normalize"),
+        icon = Icons.Outlined.TextFields
     ),
     SettingsSearchEntry(
         id = "reorder_catalogs",
@@ -178,6 +169,15 @@ fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
         icon = Icons.Outlined.FormatListNumbered
     ),
     SettingsSearchEntry(
+        id = "media_details_layout",
+        title = "Media Details Layout",
+        description = "Choose Classic, Monograph, Poster Ledger, Screening Room, or Key Art layout",
+        category = SettingsCategory.General,
+        page = SettingsPage.Appearance,
+        keywords = listOf("details", "layout", "classic", "monograph", "poster", "poster ledger", "screening", "screening room", "key art", "key-art", "hero"),
+        icon = LucideIcons.AspectRatio
+    ),
+    SettingsSearchEntry(
         id = "long_press_style",
         title = "Long-Press Sheet Style",
         description = "Select preview style: Hero peek, Glass menu, Tinted resume, Trailer card, Pill actions, Reaction list",
@@ -194,6 +194,42 @@ fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
         page = SettingsPage.Appearance,
         keywords = listOf("motion", "animation", "reduce", "speed", "smooth"),
         icon = Icons.Outlined.MotionPhotosOff
+    ),
+    SettingsSearchEntry(
+        id = "haptic_feedback",
+        title = "Haptic Feedback",
+        description = "Enable or disable tactile vibration on taps, toggles, and gestures",
+        category = SettingsCategory.General,
+        page = SettingsPage.Appearance,
+        keywords = listOf("haptic", "vibration", "vibrate", "feedback", "tactile", "buzz"),
+        icon = Icons.Outlined.Vibration
+    ),
+    SettingsSearchEntry(
+        id = "audio_decoder",
+        title = "Audio Decoder (Auto / System / FFmpeg)",
+        description = "Switch audio decoding engine for unsupported AC3, EAC3, DTS, or TrueHD tracks",
+        category = SettingsCategory.General,
+        page = SettingsPage.Playback,
+        keywords = listOf("audio", "codec", "ffmpeg", "dts", "ac3", "eac3", "truehd", "unsupported", "sound", "decoder"),
+        icon = Icons.Outlined.GraphicEq
+    ),
+    SettingsSearchEntry(
+        id = "preferred_audio_language",
+        title = "Default Audio Language",
+        description = "Set your preferred default audio language (English, Hindi, etc.)",
+        category = SettingsCategory.General,
+        page = SettingsPage.Playback,
+        keywords = listOf("audio language", "english", "default language", "track", "dub"),
+        icon = Icons.Outlined.RecordVoiceOver
+    ),
+    SettingsSearchEntry(
+        id = "preferred_subtitle_language",
+        title = "Default Subtitle Language",
+        description = "Set your preferred default subtitle language or keep subtitles off",
+        category = SettingsCategory.General,
+        page = SettingsPage.Playback,
+        keywords = listOf("subtitle language", "captions", "english", "default subtitles", "off"),
+        icon = Icons.Outlined.Subtitles
     ),
 
     // Integrations
@@ -309,6 +345,44 @@ fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
         keywords = listOf("backup", "export", "import", "restore", "json"),
         icon = Icons.Outlined.FileDownload
     ),
+
+    // Help & Feedback
+    SettingsSearchEntry(
+        id = "help_bug_report",
+        title = "Report a Bug",
+        description = "Send a bug report with auto-attached device, OS, version & plugin diagnostics",
+        category = SettingsCategory.Advanced,
+        page = SettingsPage.HelpFeedback,
+        keywords = listOf("bug", "issue", "crash", "broken", "error", "report", "problem", "fix"),
+        icon = Icons.Outlined.BugReport
+    ),
+    SettingsSearchEntry(
+        id = "help_feature_request",
+        title = "Request a Feature",
+        description = "Submit a feature idea directly to Discord #feature-requests with community voting",
+        category = SettingsCategory.Advanced,
+        page = SettingsPage.HelpFeedback,
+        keywords = listOf("feature", "idea", "suggestion", "request", "roadmap", "upvote"),
+        icon = Icons.Outlined.Lightbulb
+    ),
+    SettingsSearchEntry(
+        id = "help_support_ticket",
+        title = "Private Support Tickets",
+        description = "Open a private 1-on-1 support ticket and track replies directly inside the app",
+        category = SettingsCategory.Advanced,
+        page = SettingsPage.HelpFeedback,
+        keywords = listOf("ticket", "support", "help", "contact", "reply", "receipt", "billing", "discord"),
+        icon = Icons.Outlined.SupportAgent
+    ),
+    SettingsSearchEntry(
+        id = "help_crash_reporting",
+        title = "Automatic Crash Reporting",
+        description = "Toggle anonymous crash stack trace reporting with zero PII",
+        category = SettingsCategory.Advanced,
+        page = SettingsPage.HelpFeedback,
+        keywords = listOf("crash", "telemetry", "diagnostics", "stack", "logs", "privacy", "automatic"),
+        icon = Icons.Outlined.Shield
+    )
 )
 
 @Composable

@@ -244,8 +244,14 @@ class SupabaseRestClient(
         }
     }
 
-    suspend fun upsertPlaybackBatch(items: List<CloudPlaybackItem>): Result<Unit> = withContext(Dispatchers.IO) {
-        if (items.isEmpty()) return@withContext Result.success(Unit)
+    suspend fun upsertPlaybackBatch(items: List<CloudPlaybackItem>): Result<Unit> {
+        return upsertPlaybackBatchWithAccepted(items).map { }
+    }
+
+    suspend fun upsertPlaybackBatchWithAccepted(
+        items: List<CloudPlaybackItem>
+    ): Result<Set<String>> = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext Result.success(emptySet())
         try {
             // Deduplicate by composite primary key (user_id, profile_id, provider, media_id), keeping latest row
             val deduped = items
@@ -273,7 +279,19 @@ class SupabaseRestClient(
 
             httpClient.newCall(rpcRequest).execute().use { rpcResponse ->
                 if (rpcResponse.isSuccessful) {
-                    return@withContext Result.success(Unit)
+                    val raw = rpcResponse.body?.string().orEmpty()
+                    val accepted = if (raw.isBlank()) {
+                        emptySet()
+                    } else {
+                        runCatching {
+                            json.decodeFromString<List<CloudPlaybackItem>>(raw)
+                                .map { "${it.profileId}|${it.provider.trim().lowercase()}|${it.mediaId}" }
+                                .toSet()
+                        }.getOrElse {
+                            deduped.map { "${it.profileId}|${it.provider.trim().lowercase()}|${it.mediaId}" }.toSet()
+                        }
+                    }
+                    return@withContext Result.success(accepted)
                 }
             }
 
@@ -293,7 +311,8 @@ class SupabaseRestClient(
                     android.util.Log.e("SupabaseRestClient", "Upsert playback batch failed [${response.code}]: $err")
                     return@withContext Result.failure(IOException("Upsert playback batch failed [${response.code}]: $err"))
                 }
-                Result.success(Unit)
+                val allKeys = deduped.map { "${it.profileId}|${it.provider.trim().lowercase()}|${it.mediaId}" }.toSet()
+                Result.success(allKeys)
             }
         } catch (e: Exception) {
             android.util.Log.e("SupabaseRestClient", "Upsert playback batch exception", e)

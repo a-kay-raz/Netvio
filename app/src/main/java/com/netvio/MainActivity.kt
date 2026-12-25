@@ -146,7 +146,7 @@ class MainActivity : ComponentActivity() {
         if (!isWarmStart) {
             com.netvio.ui.splash.AppLaunchCoordinator.reset()
         } else {
-            // Guarantees Home/PIN/Onboarding are immediately visible after process-restored starts
+            // Guarantees Home/PIN are immediately visible after process-restored starts
             // where savedInstanceState != null skips AppIgnitionSequence.
             hasShownSplashInProcess = true
             com.netvio.ui.splash.AppLaunchCoordinator.notifyIgnitionFinished()
@@ -177,6 +177,9 @@ class MainActivity : ComponentActivity() {
             } catch (_: Exception) {}
             try {
                 com.netvio.data.sync.MediaSyncManager.getInstance(applicationContext).syncAll()
+            } catch (_: Exception) {}
+            try {
+                com.netvio.data.telemetry.FeedbackInboxManager.checkForRepliesAsync(applicationContext)
             } catch (_: Exception) {}
         }
         setContent {
@@ -226,6 +229,7 @@ class MainActivity : ComponentActivity() {
                 delay(250L)
             }
             com.netvio.data.sync.supabase.SupabaseSyncManager.getInstance(applicationContext).syncAll()
+            com.netvio.data.telemetry.FeedbackInboxManager.checkForRepliesAsync(applicationContext)
         }
     }
 
@@ -263,6 +267,8 @@ class MainActivity : ComponentActivity() {
         PipController.setInPipMode(isInPictureInPictureMode)
         if (isInPictureInPictureMode) {
             updatePipActions(PipController.isPlaying())
+        } else if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+            PipController.onPipDismissed?.invoke()
         }
     }
 

@@ -357,10 +357,10 @@ fun TopHeaderBar(
     val density = LocalDensity.current
     val profileManager = remember { com.netvio.data.profile.ProfileManager.getInstance(context) }
     val activeProfile by profileManager.activeProfile.collectAsState()
-    var showProfileSheet by remember { mutableStateOf(false) }
     val isIgnitionActive by AppLaunchCoordinator.isIgnitionActive.collectAsState()
     val isHeaderRevealReady by AppLaunchCoordinator.isHeaderRevealReady.collectAsState()
 
+    var showProfileSheet by remember { mutableStateOf(false) }
     val isAmoled = LocalAmoledMode.current
     val reduceMotion = LocalReduceMotion.current
     val headerRevealTarget = !isIgnitionActive || isHeaderRevealReady || reduceMotion
@@ -506,6 +506,7 @@ fun HeaderGlassActionButton(
     cornerRadius: Dp = NetvioHeaderTokens.ActionButtonCornerRadius,
     size: Dp = NetvioHeaderTokens.ActionButtonSize,
     innerPadding: Dp = 0.dp,
+    scrollDockFraction: Float? = null,
     content: @Composable BoxScope.(Float) -> Unit
 ) {
     val pressState = rememberLiquidPressState()
@@ -513,11 +514,27 @@ fun HeaderGlassActionButton(
         isPressed = pressState.isPressed,
         enabled = enabled
     )
+    val clampedDock = scrollDockFraction?.coerceIn(0f, 1f)
+    val resolvedElevation = if (clampedDock != null) {
+        NetvioHeaderTokens.ActionButtonElevationAlpha +
+            (0.05f - NetvioHeaderTokens.ActionButtonElevationAlpha) * clampedDock
+    } else if (floatingOverArtwork) {
+        NetvioHeaderTokens.ActionButtonElevationAlpha
+    } else {
+        0.05f
+    }
+    val resolvedCustomFill = clampedDock?.let { frac ->
+        lerp(
+            NetvioGlassTokens.appleDarkFillColor(NetvioGlassTokens.AppleHazeMaterial.ULTRA_THIN, isAmoled),
+            NetvioGlassTokens.appleDarkFillColor(NetvioGlassTokens.AppleHazeMaterial.THIN, isAmoled),
+            frac
+        )
+    }
 
     val buttonSurface = Modifier
         .glassElevationShadow(
             cornerRadius = cornerRadius,
-            elevationAlpha = if (floatingOverArtwork) NetvioHeaderTokens.ActionButtonElevationAlpha else 0.05f
+            elevationAlpha = resolvedElevation
         )
         .adaptiveGlassSurface(
             shape = shape,
@@ -531,7 +548,8 @@ fun HeaderGlassActionButton(
             pressProgress = pressProgress,
             isAmoled = isAmoled,
             touchPointNormalized = pressState.touchNormalized,
-            pressState = pressState
+            pressState = pressState,
+            customFillColor = resolvedCustomFill
         )
 
     Box(

@@ -39,6 +39,10 @@ import com.netvio.data.cache.HomeCatalogDiskCache
 import com.netvio.data.local.PlaybackHistoryEntity
 import com.netvio.data.repository.LibraryRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 import com.netvio.ui.theme.ItemRemovalVisualState
 import com.netvio.ui.theme.QuietRecedeMotionTokens
@@ -101,6 +105,7 @@ class HomeViewModel(
     val keepContinueWatchingShelfAlive: StateFlow<Boolean> = _keepContinueWatchingShelfAlive.asStateFlow()
 
     private var removalTxCounter = 0L
+    private val continueWatchingMutationMutex = Mutex()
 
     val top10Style: StateFlow<com.netvio.data.preferences.Top10Style> = preferencesRepository.top10Style
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.netvio.data.preferences.Top10Style.PosterTinted)
@@ -270,13 +275,8 @@ class HomeViewModel(
         return true
     }
 
-    private fun deduplicateCatalogRows(rows: List<CatalogRow>): List<CatalogRow> {
-        val seen = mutableSetOf<String>()
-        return rows.filter { row ->
-            val key = "${row.title.trim().lowercase()}|${row.subtitle?.trim()?.lowercase().orEmpty()}"
-            seen.add(key)
-        }
-    }
+    private fun deduplicateCatalogRows(rows: List<CatalogRow>): List<CatalogRow> =
+        deduplicateHomeRowHeaders(rows)
 
     /**
      * Deduplicates items across the first [maxRows] catalog rows among themselves.
@@ -469,14 +469,27 @@ class HomeViewModel(
         onUndoAvailable: (undoAction: () -> Unit) -> Unit
     ) {
         _pendingRemovalContinueWatchingIds.update { it + id }
-        val job = viewModelScope.launch {
-            delay(5000L)
-            libraryRepository.dismissFromContinueWatching(id)
+        var affectedIds: List<String> = emptyList()
+        var undoRequestedBeforeCommit = false
+        val dismissJob = viewModelScope.launch {
+            continueWatchingMutationMutex.withLock {
+                if (!undoRequestedBeforeCommit) {
+                    affectedIds = libraryRepository.dismissFromContinueWatching(id)
+                }
+            }
             _pendingRemovalContinueWatchingIds.update { it - id }
         }
         onUndoAvailable {
-            job.cancel()
-            _pendingRemovalContinueWatchingIds.update { it - id }
+            viewModelScope.launch {
+                continueWatchingMutationMutex.withLock {
+                    undoRequestedBeforeCommit = true
+                    if (affectedIds.isNotEmpty()) {
+                        libraryRepository.undismissContinueWatchingIds(affectedIds)
+                    }
+                }
+                dismissJob.join()
+                _pendingRemovalContinueWatchingIds.update { it - id }
+            }
         }
     }
 
@@ -484,18 +497,31 @@ class HomeViewModel(
         onUndoAvailable: (undoAction: () -> Unit) -> Unit
     ) {
         _pendingClearContinueWatching.value = true
-        val job = viewModelScope.launch {
-            delay(5000L)
-            // Clear every provider, not just the active plugin: the Home
-            // list shows all providers, and the stored rows are TMDB items
-            // (provider "tmdb"), so scoping the dismiss to the active
-            // plugin's name matched zero rows and Clear did nothing.
-            libraryRepository.clearContinueWatching(null)
+        var affectedIds: List<String> = emptyList()
+        var undoRequestedBeforeCommit = false
+        val clearJob = viewModelScope.launch {
+            continueWatchingMutationMutex.withLock {
+                if (!undoRequestedBeforeCommit) {
+                    // Clear every provider, not just the active plugin: the Home
+                    // list shows all providers, and the stored rows are TMDB items
+                    // (provider "tmdb"), so scoping the dismiss to the active
+                    // plugin's name matched zero rows and Clear did nothing.
+                    affectedIds = libraryRepository.clearContinueWatching(null)
+                }
+            }
             _pendingClearContinueWatching.value = false
         }
         onUndoAvailable {
-            job.cancel()
-            _pendingClearContinueWatching.value = false
+            viewModelScope.launch {
+                continueWatchingMutationMutex.withLock {
+                    undoRequestedBeforeCommit = true
+                    if (affectedIds.isNotEmpty()) {
+                        libraryRepository.undismissContinueWatchingIds(affectedIds)
+                    }
+                }
+                clearJob.join()
+                _pendingClearContinueWatching.value = false
+            }
         }
     }
 
@@ -518,12 +544,13 @@ class HomeViewModel(
             _isContinueWatchingShelfCollapsed.value = false
             _continueWatchingRemovalStates.update { it + (id to ItemRemovalVisualState.Exiting(txId, 0L)) }
 
-            var pendingDbJob: Job? = null
+            var affectedIds: List<String> = emptyList()
+            var undoRequested = false
             lateinit var coordinatorJob: Job
 
             val undoAction: () -> Unit = {
+                undoRequested = true
                 coordinatorJob.cancel()
-                pendingDbJob?.cancel()
                 val restoreTxId = ++removalTxCounter
                 _isContinueWatchingClearing.value = false
                 _isContinueWatchingShelfCollapsed.value = false
@@ -531,6 +558,11 @@ class HomeViewModel(
                 _continueWatchingRemovalStates.update { it + (id to ItemRemovalVisualState.Restoring(restoreTxId, 0L)) }
                 _pendingRemovalContinueWatchingIds.update { it - id }
                 viewModelScope.launch {
+                    continueWatchingMutationMutex.withLock {
+                        if (affectedIds.isNotEmpty()) {
+                            libraryRepository.undismissContinueWatchingIds(affectedIds)
+                        }
+                    }
                     delay(QuietRecedeMotionTokens.RestoreCleanupDelayMs)
                     _continueWatchingRemovalStates.update { state ->
                         state.filterValues { (it as? ItemRemovalVisualState.Restoring)?.transactionId != restoreTxId }
@@ -561,26 +593,35 @@ class HomeViewModel(
                 _keepContinueWatchingShelfAlive.value = false
                 _isContinueWatchingShelfCollapsed.value = false
 
-                pendingDbJob = viewModelScope.launch {
-                    delay(5000L)
-                    libraryRepository.dismissFromContinueWatching(id)
-                    _pendingRemovalContinueWatchingIds.update { it - id }
+                continueWatchingMutationMutex.withLock {
+                    if (!undoRequested) {
+                        affectedIds = withContext(NonCancellable) {
+                            libraryRepository.dismissFromContinueWatching(id)
+                        }
+                    }
                 }
+                _pendingRemovalContinueWatchingIds.update { it - id }
             }
             return
         }
 
         _continueWatchingRemovalStates.update { it + (id to ItemRemovalVisualState.Exiting(txId, 0L)) }
-        var pendingDbJob: Job? = null
+        var affectedIds: List<String> = emptyList()
+        var undoRequested = false
         lateinit var exitJob: Job
 
         val undoAction: () -> Unit = {
+            undoRequested = true
             exitJob.cancel()
-            pendingDbJob?.cancel()
             val restoreTxId = ++removalTxCounter
             _continueWatchingRemovalStates.update { it + (id to ItemRemovalVisualState.Restoring(restoreTxId, 0L)) }
             _pendingRemovalContinueWatchingIds.update { it - id }
             viewModelScope.launch {
+                continueWatchingMutationMutex.withLock {
+                    if (affectedIds.isNotEmpty()) {
+                        libraryRepository.undismissContinueWatchingIds(affectedIds)
+                    }
+                }
                 delay(QuietRecedeMotionTokens.RestoreCleanupDelayMs)
                 _continueWatchingRemovalStates.update { state ->
                     state.filterValues { (it as? ItemRemovalVisualState.Restoring)?.transactionId != restoreTxId }
@@ -599,12 +640,15 @@ class HomeViewModel(
             _continueWatchingRemovalStates.update { state ->
                 state.filterValues { (it as? ItemRemovalVisualState.Exiting)?.transactionId != txId }
             }
-            onUndoAvailable(undoAction)
-            pendingDbJob = viewModelScope.launch {
-                delay(5000L)
-                libraryRepository.dismissFromContinueWatching(id)
-                _pendingRemovalContinueWatchingIds.update { it - id }
+            continueWatchingMutationMutex.withLock {
+                if (!undoRequested) {
+                    affectedIds = withContext(NonCancellable) {
+                        libraryRepository.dismissFromContinueWatching(id)
+                    }
+                }
             }
+            _pendingRemovalContinueWatchingIds.update { it - id }
+            onUndoAvailable(undoAction)
         }
     }
 
@@ -632,12 +676,13 @@ class HomeViewModel(
             state + allIds.associateWith { ItemRemovalVisualState.Exiting(txId, staggers[it] ?: 0L) }
         }
 
-        var pendingDbJob: Job? = null
+        var affectedIds: List<String> = emptyList()
+        var undoRequested = false
         lateinit var coordinatorJob: Job
 
         val undoAction: () -> Unit = {
+            undoRequested = true
             coordinatorJob.cancel()
-            pendingDbJob?.cancel()
             val restoreTxId = ++removalTxCounter
             val restoreStaggers = if (reduceMotion) {
                 allIds.associateWith { 0L }
@@ -652,6 +697,11 @@ class HomeViewModel(
             }
             _pendingClearContinueWatching.value = false
             viewModelScope.launch {
+                continueWatchingMutationMutex.withLock {
+                    if (affectedIds.isNotEmpty()) {
+                        libraryRepository.undismissContinueWatchingIds(affectedIds)
+                    }
+                }
                 delay(QuietRecedeMotionTokens.RestoreCleanupDelayMs + 48L)
                 _continueWatchingRemovalStates.update { state ->
                     state.filterValues { (it as? ItemRemovalVisualState.Restoring)?.transactionId != restoreTxId }
@@ -681,12 +731,14 @@ class HomeViewModel(
             _keepContinueWatchingShelfAlive.value = false
             _isContinueWatchingShelfCollapsed.value = false
 
-            pendingDbJob = viewModelScope.launch {
-                delay(5000L)
-                val currentProvider = repository.activePlugin.value.name
-                libraryRepository.clearContinueWatching(currentProvider)
-                _pendingClearContinueWatching.value = false
+            continueWatchingMutationMutex.withLock {
+                if (!undoRequested) {
+                    affectedIds = withContext(NonCancellable) {
+                        libraryRepository.clearContinueWatching(null)
+                    }
+                }
             }
+            _pendingClearContinueWatching.value = false
         }
     }
 
@@ -1084,6 +1136,32 @@ internal fun classifyCatalogItem(item: MediaItem, rowTitle: String): HomeFilterT
 }
 
 internal const val MAX_HERO_EPISODE_COUNT = 100
+
+internal fun deduplicateHomeRowHeaders(rows: List<CatalogRow>): List<CatalogRow> {
+    val seenTitleSubtitle = mutableSetOf<String>()
+    val seenTitles = mutableSetOf<String>()
+    return rows.mapNotNull { row ->
+        val normTitle = row.title.trim().lowercase(java.util.Locale.US)
+        val normSubtitle = row.subtitle?.trim()?.lowercase(java.util.Locale.US).orEmpty()
+        val key = "$normTitle|$normSubtitle"
+        // Drop default Nuvio Catalog rows that duplicate an already-present primary row title
+        // (e.g. "Trending Movies" / "Popular Movies") while keeping distinct titles & custom addons.
+        val isDuplicateNuvioRow = normSubtitle == "nuvio catalog" && normTitle in seenTitles
+        if (isDuplicateNuvioRow || !seenTitleSubtitle.add(key)) {
+            null
+        } else {
+            seenTitles.add(normTitle)
+            val distinctItems = deduplicateRowItems(row.items)
+            if (distinctItems.size == row.items.size) row else row.copy(items = distinctItems)
+        }
+    }
+}
+
+internal fun deduplicateRowItems(items: List<MediaItem>): List<MediaItem> =
+    items.distinctBy { item ->
+        val normId = item.id.trim().removePrefix("tmdb:").removePrefix("tmdb/").lowercase(java.util.Locale.US)
+        "${item.type.name}|$normId"
+    }
 
 internal fun isHeroEligible(
     item: MediaItem,

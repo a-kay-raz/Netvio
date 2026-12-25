@@ -69,13 +69,12 @@ object SequentialStreamManager {
             return false
         }
 
-        // 6. Check Accept-Ranges: none (always sequential)
-        val acceptRanges = responseHeaders["Accept-Ranges"]
-        if (acceptRanges != null && acceptRanges.equals("none", ignoreCase = true)) {
+        // 6. Check Accept-Ranges: none (case-insensitive, always sequential)
+        if (com.netvio.ui.player.SmartStreamSelection.hasAcceptRangesNone(responseHeaders)) {
             return true
         }
 
-        // 7. Non-range / non-seekable cloud hosts
+        // 7. Non-range / non-seekable cloud hosts (allows R2 and Pixeldrain when seekable)
         if (isKnownSequentialCloudHost(urlLower)) {
             return true
         }
@@ -84,21 +83,11 @@ object SequentialStreamManager {
     }
 
     /**
-     * Identifies known cloud download hosts (e.g. Google CDN, HubCloud, Cloudflare workers)
-     * that serve rate-limited or single-pipe video streams.
+     * Identifies known download-style non-seekable cloud hosts (e.g. Google CDN, HubCloud, workers.dev).
+     * Intentionally allows R2 (`r2.cloudflarestorage.com`) and Pixeldrain when they support Range seeking.
      */
-    fun isKnownSequentialCloudHost(url: String): Boolean {
-        val u = url.trim().lowercase()
-        return u.contains("googleusercontent.com") ||
-                u.contains("drive.usercontent.google.com") ||
-                u.contains("docs.googleusercontent.com") ||
-                u.contains("video-seed.dev") ||
-                u.contains("cdn.video-gen.xyz") ||
-                u.contains("pixel.hubcloud") ||
-                u.contains("gpdl.hubcloud") ||
-                u.contains("hubcloud") ||
-                u.contains("workers.dev")
-    }
+    fun isKnownSequentialCloudHost(url: String): Boolean =
+        com.netvio.ui.player.SmartStreamSelection.isNonSeekableCloudHost(url)
 
     /**
      * Backward-compatible overload for callers passing (url, responseHeaders).

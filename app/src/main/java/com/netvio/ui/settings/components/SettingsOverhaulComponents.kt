@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -64,32 +65,31 @@ import com.netvio.ui.components.IsolateSeparateWindowOverlayLocals
 import com.netvio.ui.components.RegisterInWindowGlassOverlay
 import com.netvio.ui.components.rememberWindowSafeGlassOverlayHost
 import com.netvio.ui.components.tvFocusable
-import com.netvio.ui.theme.GlassSurfaceRole
-import com.netvio.ui.theme.adaptiveGlassPressable
-import com.netvio.ui.theme.glassElevationShadow
 import com.netvio.ui.theme.AppFontFamily
-import com.netvio.data.preferences.GlassStyle
 import com.netvio.ui.theme.AppGlassTypography
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.ApplyWindowBlurEffect
 import com.netvio.ui.theme.Dimens
-import com.netvio.ui.theme.LiquidGlassVariant
-import com.netvio.ui.theme.LocalAmoledMode
-import com.netvio.ui.theme.LocalGlassStyle
-import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.data.preferences.GlassStyle
 import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.NetvioLiquidGlassTokens
 import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.NetvioRadii
-import com.netvio.ui.theme.adaptiveHorizontalSafePadding
-import com.netvio.ui.theme.rememberWindowDimensions
+import com.netvio.ui.theme.GlassSurfaceRole
+import com.netvio.ui.theme.LiquidGlassVariant
+import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalGlassStyle
+import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.LocalUiBlurEnabled
 import com.netvio.ui.theme.liquidGlassButtonEdgeOverlay
 import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.ShapeL
 import com.netvio.ui.theme.ShapeM
+import com.netvio.ui.theme.adaptiveGlassPressable
+import com.netvio.ui.theme.adaptiveHorizontalSafePadding
 import com.netvio.ui.theme.euthopiarGlassCard
+import com.netvio.ui.theme.glassElevationShadow
 import com.netvio.ui.theme.isLowEndHardware
 import com.netvio.ui.theme.liquidBackdropSource
 import com.netvio.ui.theme.liquidButtonIconMotion
@@ -97,6 +97,7 @@ import com.netvio.ui.theme.originPopoverReveal
 import com.netvio.ui.theme.pressable
 import com.netvio.ui.theme.rememberActiveScreenLiquidBackdropController
 import com.netvio.ui.theme.rememberGpuToggleProgress
+import com.netvio.ui.theme.rememberWindowDimensions
 import com.netvio.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
@@ -682,12 +683,11 @@ fun OpenSettingsToggleRow(
                 }
             }
 
-            // Right Toggle Column
-            CustomGlassToggle(
+            // Right Toggle Column (row owns Role.Switch + toggle action — decorative switch avoids double TalkBack!)
+            com.netvio.ui.components.EuthopiarSwitch(
                 checked = checked,
-                onCheckedChange = onCheckedChange,
-                enabled = enabled,
-                hazeState = hazeState
+                onCheckedChange = null,
+                enabled = enabled
             )
         }
 
@@ -711,74 +711,17 @@ fun CustomGlassToggle(
     enabled: Boolean = true,
     @Suppress("UNUSED_PARAMETER") hazeState: HazeState? = null
 ) {
-    val reduceMotion = LocalReduceMotion.current
-    val isAmoled = LocalAmoledMode.current
-    val density = LocalDensity.current
-    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-
-    val thumbProgress by rememberGpuToggleProgress(checked)
-    val thumbTravelPx = with(density) { Dimens.spacing20.toPx() }
-
-    val colorSpec = if (reduceMotion) snap<Color>() else tween<Color>(Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint)
-
-    val trackBorderColor by animateColorAsState(
-        targetValue = if (checked) Color.White.copy(alpha = 0.35f) else SettingsTokens.HairlineBorder,
-        animationSpec = colorSpec,
-        label = "trackBorder"
+    com.netvio.ui.components.EuthopiarSwitch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled,
+        size = com.netvio.ui.components.EuthopiarSwitchSize.STANDARD
     )
-
-    val trackBgColor by animateColorAsState(
-        targetValue = when {
-            checked -> Color.White.copy(alpha = 0.72f)
-            isAmoled -> SettingsTokens.GlassFillAmoled
-            else -> SettingsTokens.GlassFillLcd
-        },
-        animationSpec = colorSpec,
-        label = "trackBg"
-    )
-
-    val thumbColor by animateColorAsState(
-        targetValue = if (checked) SettingsTokens.TextDark else Color.White.copy(alpha = 0.48f),
-        animationSpec = colorSpec,
-        label = "thumbColor"
-    )
-
-    Box(
-        modifier = modifier
-            .size(width = 54.dp, height = Dimens.minTouchTarget)
-            .settingsPressable(
-                enabled = enabled,
-                scaleDown = 1f,
-                role = Role.Switch,
-                onClick = { onCheckedChange(!checked) }
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(width = Dimens.spacing48, height = 28.dp)
-                .clip(CircleShape)
-                .background(trackBgColor, CircleShape)
-                .border(SettingsTokens.HairlineWidth, trackBorderColor, CircleShape)
-                .padding(Dimens.spacing4),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            Box(
-                modifier = Modifier
-                    .graphicsLayer {
-                        val sign = if (isRtl) -1f else 1f
-                        translationX = sign * thumbProgress * thumbTravelPx
-                    }
-                    .size(Dimens.spacing20)
-                    .clip(CircleShape)
-                    .background(thumbColor)
-            )
-        }
-    }
 }
 
 /**
- * Monochrome Segmented Pill Row (48dp touch target wrappers, 36dp visual pills, 12dp radius).
+ * Monochrome Segmented Control (unified EuthopiarSegmentedControl — enclosed track + sliding pearl plate).
  */
 @Composable
 fun <T> MonochromeSegmentedPillRow(
@@ -790,88 +733,23 @@ fun <T> MonochromeSegmentedPillRow(
     labelProvider: (T) -> String = { it.toString() },
     isAllowed: (T) -> Boolean = { true }
 ) {
-    val haptic = LocalHapticFeedback.current
-    val reduceMotion = LocalReduceMotion.current
-    val isAmoled = LocalAmoledMode.current
-    val colorSpec = if (reduceMotion) snap<Color>() else tween<Color>(Motion.DurationPopoverExit, easing = Motion.EaseOutQuint)
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = Dimens.spacing12),
-        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
-    ) {
-        options.forEach { option ->
-            val isCurrentSelected = option == selected
-            val enabled = isAllowed(option)
-
-            val bgColor by animateColorAsState(
-                targetValue = when {
-                    !enabled -> Color.White.copy(alpha = 0.03f)
-                    isCurrentSelected -> Color.White
-                    isAmoled -> SettingsTokens.GlassFillAmoled
-                    else -> SettingsTokens.GlassFillLcd
-                },
-                animationSpec = colorSpec,
-                label = "segBg"
-            )
-
-            val borderColor by animateColorAsState(
-                targetValue = when {
-                    !enabled -> Color.White.copy(alpha = 0.05f)
-                    isCurrentSelected -> Color.White
-                    else -> SettingsTokens.HairlineBorder
-                },
-                animationSpec = colorSpec,
-                label = "segBorder"
-            )
-
-            val textColor by animateColorAsState(
-                targetValue = when {
-                    !enabled -> SettingsTokens.TextWhite30
-                    isCurrentSelected -> SettingsTokens.TextDark
-                    else -> SettingsTokens.TextWhite72
-                },
-                animationSpec = colorSpec,
-                label = "segText"
-            )
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = Dimens.minTouchTarget)
-                    .settingsPressable(
-                        enabled = enabled,
-                        role = Role.RadioButton,
-                        onClick = {
-                            if (enabled && !isCurrentSelected) {
-                                try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
-                                onSelected(option)
-                            }
-                        }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(Dimens.chipHeight)
-                        .clip(ShapeM)
-                        .background(bgColor, ShapeM)
-                        .border(SettingsTokens.HairlineWidth, borderColor, ShapeM)
-                        .padding(horizontal = Dimens.spacing8),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = labelProvider(option),
-                        style = AppTypography.labelMedium.copy(color = textColor),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
+    val mapped = options.map { opt ->
+        com.netvio.ui.components.EuthopiarSegmentOption(
+            value = opt,
+            label = labelProvider(opt),
+            enabled = isAllowed(opt)
+        )
     }
+    com.netvio.ui.components.EuthopiarSegmentedControl(
+        options = mapped,
+        selectedValue = selected,
+        onSelect = onSelected,
+        modifier = modifier.padding(top = Dimens.spacing12),
+        shape = com.netvio.ui.components.EuthopiarSegmentShape.ROUNDED,
+        size = com.netvio.ui.components.EuthopiarSegmentSize.REGULAR,
+        equalWidth = true,
+        selectionRole = Role.RadioButton
+    )
 }
 
 /**
@@ -1070,90 +948,15 @@ fun <T> FrostedGlassDropdown(
                         .padding(vertical = Dimens.spacing8)
                 ) {
                     options.forEachIndexed { index, option ->
-                        val isSelected = option.value == selected
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = Dimens.minTouchTarget)
-                                .settingsPressable(
-                                    onClick = {
-                                        try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
-                                        onSelected(option.value)
-                                        dismissPopover()
-                                    }
-                                )
-                                .padding(vertical = Dimens.spacing12, horizontal = Dimens.spacing16)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = Dimens.spacing12)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
-                                    ) {
-                                        if (option.colorSwatch != null) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(Dimens.spacing12 - Dimens.spacing2)
-                                                    .clip(RoundedCornerShape(NetvioRadii.xs))
-                                                    .background(option.colorSwatch)
-                                                    .border(SettingsTokens.HairlineWidth, Color.White.copy(alpha = 0.35f), RoundedCornerShape(NetvioRadii.xs))
-                                            )
-                                        }
-
-                                        Text(
-                                            text = option.title,
-                                            style = AppTypography.bodyMedium.copy(
-                                                fontWeight = FontWeight.Medium,
-                                                color = SettingsTokens.TextWhite96
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-                                    }
-
-                                    if (!option.description.isNullOrBlank()) {
-                                        Spacer(modifier = Modifier.height(Dimens.spacing4))
-                                        Text(
-                                            text = option.description,
-                                            style = AppGlassTypography.caption,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                Box(
-                                    modifier = Modifier.size(Dimens.spacing20),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isSelected) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(Dimens.spacing20)
-                                                .clip(CircleShape)
-                                                .background(Color.White),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Check,
-                                                contentDescription = "Selected",
-                                                tint = SettingsTokens.TextDark,
-                                                modifier = Modifier.size(Dimens.iconXS)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        FrostedGlassDropdownOptionRow(
+                            option = option,
+                            isSelected = option.value == selected,
+                            onSelect = {
+                                try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
+                                onSelected(option.value)
+                                dismissPopover()
+                            },
+                        )
 
                         if (index < options.lastIndex) {
                             HorizontalDivider(
@@ -1194,6 +997,90 @@ fun <T> FrostedGlassDropdown(
                     dismissing = !dialogVisible
                 )
                 renderPopoverContent(null)
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> FrostedGlassDropdownOptionRow(
+    option: PopoverOption<T>,
+    isSelected: Boolean,
+    onSelect: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = Dimens.minTouchTarget)
+            .settingsPressable(onClick = onSelect)
+            .padding(vertical = Dimens.spacing12, horizontal = Dimens.spacing16)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = Dimens.spacing12)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+                ) {
+                    if (option.colorSwatch != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(Dimens.spacing12 - Dimens.spacing2)
+                                .clip(RoundedCornerShape(NetvioRadii.xs))
+                                .background(option.colorSwatch)
+                                .border(SettingsTokens.HairlineWidth, Color.White.copy(alpha = 0.35f), RoundedCornerShape(NetvioRadii.xs))
+                        )
+                    }
+
+                    Text(
+                        text = option.title,
+                        style = AppTypography.bodyMedium.copy(
+                            fontWeight = FontWeight.Medium,
+                            color = SettingsTokens.TextWhite96
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+
+                if (!option.description.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(Dimens.spacing4))
+                    Text(
+                        text = option.description,
+                        style = AppGlassTypography.caption,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier.size(Dimens.spacing20),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isSelected) {
+                    Box(
+                        modifier = Modifier
+                            .size(Dimens.spacing20)
+                            .clip(CircleShape)
+                            .background(Color.White),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Check,
+                            contentDescription = "Selected",
+                            tint = SettingsTokens.TextDark,
+                            modifier = Modifier.size(Dimens.iconXS)
+                        )
+                    }
+                }
             }
         }
     }

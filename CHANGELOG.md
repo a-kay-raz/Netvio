@@ -1,3 +1,113 @@
+## Netvio v1.9.9
+
+Quick hotfix addressing a touch-freeze regression introduced in `v1.9.8`.
+
+### Fixes
+- **Media Details freeze when changing seasons:** Fixed `SeasonSheet` not calling `onDismiss()` after selecting a season inside `EuthopiarSlideUpSheet`, which left an invisible full-screen scrim mounted over Media Details intercepting all taps and scrolls.
+- **Profile Studio → Gift Box return freeze:** Fixed the same missing `onDismiss()` inside `ProfileStudioSheet`'s `onExploreGiftBox` action so returning from Gift Box never leaves an invisible overlay blocking touches.
+- **Developer safeguard:** Documented `EuthopiarSlideUpSheetScope.dismiss` contract to prevent future omitted `onDismiss()` callbacks.
+
+### Verification
+- `:app:assembleDebug` and R8-minified signed release build verified cleanly with zero changes to app icon Vault gating or protected bridges.
+- Drop-in upgrade from `v1.9.8` (versionCode `26` → `27`) using the same release signing key.
+---
+
+## Netvio v1.9.8
+
+![Euthopiar v1.9.8 Release Banner](https://github.com/TheARCreactorGUY/Euthopiar/releases/download/v1.9.8/euthopiar_v198_release_banner.png)
+
+A major stability, playback intelligence, visual craft, and supporter Vault update for Android 8.0+ (API 26–35).
+
+### Smarter Playback & Audio Selection
+- **Audio & quality auto-matching:** Set your preferred audio language (including Hindi, Tamil, Telugu, Malayalam, Kannada, Bengali, Marathi, Punjabi, Gujarati, Urdu, Thai, Vietnamese, Spanish/LAT, English, and more) and quality to automatically pick the best matching stream and audio track.
+- **Redesigned single-row Sources filter bar:** Replaced the three stacked pill rows with a pinned, compact single-row bar (`All`, `Audio`, `Quality`, `Sort`) with cross-filtered counts, auto-hiding empty dimensions, and smooth origin-aware popovers — reclaiming `176dp` of vertical list space in landscape.
+- **Accurate cloud-stream detection:** Removed blanket upfront cloud locking so seekable direct streams (e.g. StreamHub Direct, R2, Pixeldrain when range-capable) play normally, while non-seekable cloud/download streams are excluded from auto-play/failover and require explicit confirmation. Live `HEAD`/`Range: bytes=0-1` probing verifies seekability automatically.
+- **Playback memory hardening:** Heap-clamped ExoPlayer `DefaultLoadControl` buffers (`32 MB` max on `256 MB` heaps), capped HLS audio probes (`64 KB`), subtitle loading (`4 MB`), and latency probes (`24` max with immediate header-only cancellation).
+- **Stream badges support (Xperience / FR-Badges / Fusion):** Paste any badge pack `.json` URL or GitHub repo link (such as `FR-Badges`) in **Settings → Appearance → Stream badges** or **Plugins & Addons → Install addon**. Badges are compiled & matched once off the main thread when changed or when streams load (zero regex lag during scrolling), replacing duplicate pills in Player Sources and Download Sources while keeping essential Euthopiar tags (`Cloud`/`Direct`, `Cached`, `seeds`, `size`, `ms`, `Now playing`, addon names).
+
+### 8 Liquid-Glass App Icons (Open-Core Vault)
+- Switch your launcher icon right inside **Settings → Appearance → App icon** using native Android adaptive icons reusing the exact original Play+E artwork:
+  - **3 Free icons:** `Obsidian` (default), `Arctic Slate`, `Midnight Sapphire`
+  - **5 Supporter Vault editions:** `Glacier Cyan`, `Emerald Mint`, `Amethyst Glow`, `Imperial Gold`, and **`Rose Crimson`**
+- **Open-core Vault protection:** Only the 3 free icon previews ship in APK assets and the public repository. The 5 premium `512×512` masters live in private Supabase Storage (`supporter-vault`), with watermarked teasers in `supporter-previews` and official-only adaptive icon overlays excluded from public forks.
+
+### Optical Glass UI, Motion & Controls
+- **Unified dialogs & slide-up sheets:** Rolled out cohesive radial spotlight scrims, glass rims, IME/inset handling, swipe-to-dismiss thresholds, and video-aware player sheets across the app.
+- **Redesigned App Ignition & controls:** Smoother launch sequence (with Reduce Motion home-screen leak fix), redesigned `EuthopiarSwitch`, `EuthopiarSegmentedControl`, and shared `EuthopiarBackButton` glass token while keeping the familiar Settings hub layout.
+- **Gemini AI Studio updates:** Updated live model catalog and key management sheet polish.
+
+### Stability & Crash Fixes
+- **DataStore `ENOENT` startup crash:** Upgraded `androidx.datastore:datastore-preferences` from `1.1.1` → `1.1.7` (fixes upstream `OkioStorage` startup race & missing ProGuard rules), added `ReplaceFileCorruptionHandler` to all 3 DataStores, and wrapped all remaining uncaught `IOException` reads.
+- **Plugin & catalog OOM fixes:** Eliminated massive `PluginScraper` serialization allocations and oversized string buffering (`137 MB` / `94 MB` / `67 MB` OOM crashes).
+- **Android 10 (`NoSuchMethodError`):** Replaced `File.toPath()` in `AppCacheManager.getDirSizeFast`.
+- **Duplicate `LazyColumn` keys:** Resolved crashes for duplicate catalog/TMDB items (`83121_tmdb`, `65733_tmdb`, `tt2824920_Nuvio Catalog`).
+- **Preferences `ClassCastException`:** Hardened `last_cache_reclaimed_bytes` and numeric preference getters (`getLongSafe` / `getFloatSafe`).
+- **Compose `ToolbarRequester` crash:** Guarded uninitialized toolbar focus/action requester crashes.
+
+### Trakt Sync, Support Hub v2 & Efficiency
+- **Trakt watchlist sync fixes:** Fixed pagination, expired-auth short-circuiting, single-use token refresh guards, and overlapping sync serialization.
+- **Support Hub v2 (`My Reports & Tickets`):** In-app bug reports, feature requests, and help tickets now support two-way creator replies with unread dot notifications — including anonymous devices via secure install tokens.
+- **Lower API overhead:** Deduplicated TMDB calls on Media Details and added quota-safe handling across Home/Details.
+
+### Verification & Notes
+- `745/745` unit & compatibility tests passing (`291` `:core` + `454` `:app`, including `StreamBadgeEngineTest`, Android 10, and multi-API `26–35` smoke checks) plus static API > 26 audit.
+- R8-minified & resource-shrunk release APK signed with the consistent Euthopiar release key for seamless in-place updates.
+- Supporter/Member tiers automatically receive app icon unlocks (Supporter: `1` random icon · Supporter Plus: pick `2` icons · Legend, Member & Member Plus: all `5` icons).
+---
+
+## What's New in Euthopiar v1.9.7
+
+### Full Home Screen Localization & Arabic RTL Polish (Fixes #52)
+- Localized all Home Screen catalog headings, subtitles, section eyebrows, and all 24 regional discovery presets across all 8 app languages (English, Arabic, Spanish, French, Hindi, Indonesian, Portuguese (BR), and Turkish).
+- Translated remaining Home Screen labels including Hero metadata chips, **In Cinemas** / **Coming Soon** badges, and **Continue Watching** controls and dialogs.
+- Mirrored Hero contrast scrims and Top 10 card shadows for clean right-to-left (RTL) presentation in Arabic.
+
+### Typography Library & Catalog Rail Overhaul
+- Added **Settings → Appearance → Typography** with built-in font presets (defaulting to **Device System**) and custom `.ttf` / `.otf` font file import.
+- Unified typography tokens across Search, Library, Plugins, Repositories, and Video Player HUD so every screen respects your selected font.
+- Refined vertical catalog rail cards with the Split Ledger layout (2-line titles paired with stacked IMDb badge & score) and responsive phone-width scaling for consistent proportions across devices.
+
+### Smarter Typo-Tolerant Search & Faster Metadata
+- Added typo-tolerant fuzzy matching and instant suggestions in Search so misspelled movie and series titles still find the right result.
+- Improved Nuvio/addon metadata routing and disk-cached deferred extras for faster Details & Cast loads with far fewer background network calls.
+
+### Help & Feedback Hub, Crash Reporting & Supporter Refresh
+- Added **Settings → Help & Feedback** to submit bug reports, feature requests, and private support tickets (with in-app ticket reply tracking).
+- Added privacy-sanitized automatic crash reporting to catch and diagnose issues faster.
+- Updated Supporter Tiers, **Member Plus**, and Gift Box / Supporters Wall experiences across Buy Me a Coffee, Ko-fi, and GitHub Sponsors.
+
+### Stability & ART Verification Hardening
+- Refactored 23 complex Compose screens to stay safely below Android's 256-register DEX ceiling, permanently eliminating `VerifyError` crashes in Onboarding, Media Details, Supporters Wall, Gift Box, Plugins, Search, and Settings.
+---
+
+## What's New in Euthopiar v1.9.5
+
+### Playback Progress & Sync Reliability (Issue #47)
+- **Non-seekable & short-clip protection:** Switching to non-seekable or range-failing cloud sources, or hitting short notice clips, can no longer overwrite saved progress, mark items completed early, fire false Trakt/Simkl scrobbles, or skip episodes.
+- **Timeline-aware resume handling:** Shorter alternate cuts clamp safely and require confirmed continuous playback before marking an episode complete; cold resumes keep a gentle safety buffer without drifting backwards.
+- **Accurate cross-device & multi-profile sync:** Fixed profile progress isolation so secondary profiles no longer read the default profile's playback state, stopped episode-order rollbacks across Supabase/Trakt/Simkl, preserved legitimate rewatches, and serialized Continue Watching clear & Undo updates so cleared shows stay cleared.
+- **Player & download fixes:** Fixed frozen position recovery during quality/server switches, prevented PiP dismissal background drift, resolved duplicate exit saves, and fixed Best Source downloads running slower than normal sources.
+
+### Media Details & Episode Experience
+- **4 selectable layouts:** Switch between Media Details styles right from Appearance settings, with refined backdrop framing, seamless non-AMOLED edges, and smart sticky-header fade timing.
+- **Liquid-glass hold-to-search back button:** Repositioned to the top-right with smooth fluid expansion into a compact search box on long press.
+- **Cast dialog & Trailers rail:** Tap any cast member to view their bio and previous titles with posters; trailers now live in their own consistent rail with clean thumbnails.
+- **Episode shelf redesign:** Switch smoothly between horizontal and vertical episode layouts at 60fps with season posters, IMDb badges, episode summaries, watch progress bars, and redesigned multi-episode download and 3-dot menus.
+- **Visual & metadata polish:** Added IMDb yellow badges, studio/OTT availability badges, reusable in-tab metadata caching, redesigned More Like This cards with content logos and AI Recommender CTA, and refreshed compact typography with Oswald.
+
+### Supporter Showcase, Navigation & New App Icon
+- **Creator Gift Box redesign:** Redesigned "Instant View" showcase and unwrap experience matching Euthopiar's glass system.
+- **Supporters Wall redesign:** "Final Reel" credits showcase with Google profile photos for supporters alongside Ko-fi, Buy Me a Coffee, and GitHub Sponsors tags.
+- **Navbar & quick profile switch:** Slightly larger floating navbar and profile button; long-press the profile circle to open the quick profile switcher.
+- **New monochrome Play+E app icon:** Crisp continuous superellipse icon with refined adaptive layers across all Android launcher shapes.
+
+### Unified Support Dialog & Payment Verification
+- **Fixed-height glass support dialog:** Merged the support reminder and provider chooser into one consistent glass dialog that matches your selected glass mode (**Liquid Glass**, **Frosted Glass**, or **Blur off**) and **AMOLED** theme.
+- **Verified payment method badges:** Displays accurate payment methods on each option (Ko-fi, Buy Me a Coffee including Link, and GitHub Sponsors), plus an inline dual-QR drawer.
+- **Automatic payment confirmation:** Checks for confirmed support automatically when returning from checkout, with clear loading, success, and recovery states plus inline receipt ID linking.
+- **6-hour supporter-aware reminder:** Reduced reminder cooldown to 6 hours and automatically hides it for active supporters.
+---
+
 # Netvio v1.9.2
 
 ## ✨ New Features

@@ -97,6 +97,10 @@ import com.netvio.ui.library.sanitizeTitle
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.GoldAccent
+import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.EuthopiarMotionTokens
+import com.netvio.ui.theme.EuthopiarSlideUpTokens
+import com.netvio.ui.theme.LiquidDropletPhysics
 import com.netvio.ui.theme.ShapeFull
 import com.netvio.ui.theme.glassElevationShadow
 import com.netvio.ui.theme.tabularNumbers
@@ -124,6 +128,7 @@ fun GlassMenuSheet(
     val reduceMotion = LocalReduceMotion.current
     val openAnim = remember { Animatable(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var rawDragAccumulator by remember { mutableFloatStateOf(0f) }
     var isDismissing by remember { mutableStateOf(false) }
 
     val posterTint = rememberPosterTint(
@@ -131,6 +136,16 @@ fun GlassMenuSheet(
         imageUrl = item.posterUrl ?: item.backdropUrl,
         fallbackColor = Color.White
     )
+
+    val configuration = LocalConfiguration.current
+    val density = LocalDensity.current
+    val windowDimensions = LocalWindowDimensions.current
+    val screenHeight = configuration.screenHeightDp.dp
+
+    val dismissDistancePx = with(density) { EuthopiarSlideUpTokens.DismissDragDistanceDp.toPx() }
+    val dismissVelocityPx = with(density) { EuthopiarSlideUpTokens.DismissVelocityDpPerSec.toPx() }
+    val maxUpwardPullPx = with(density) { EuthopiarSlideUpTokens.MaxUpwardRubberBandDp.toPx() }
+    val dismissSlideDistancePx = with(density) { 420.dp.toPx() }
 
     LaunchedEffect(Unit) {
         if (reduceMotion) {
@@ -143,27 +158,35 @@ fun GlassMenuSheet(
         }
     }
 
-    val dismissWithAnim: () -> Unit = {
+    val dismissWithAnim: (Float) -> Unit = { velocityPxPerSec ->
         if (!isDismissing) {
             isDismissing = true
             coroutineScope.launch {
                 if (!reduceMotion) {
-                    openAnim.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(durationMillis = Motion.DurationExit, easing = Motion.DrawerCurve)
-                    )
+                    val activeDrag = dragOffsetY.coerceAtLeast(0f)
+                    val startProgress = (openAnim.value - (activeDrag / dismissSlideDistancePx)).coerceIn(0f, 1f)
+                    dragOffsetY = 0f
+                    openAnim.snapTo(startProgress)
+                    val normalizedVelocity = (-velocityPxPerSec / dismissSlideDistancePx).coerceAtMost(0f)
+                    if (velocityPxPerSec > dismissVelocityPx) {
+                        openAnim.animateTo(
+                            targetValue = 0f,
+                            initialVelocity = normalizedVelocity,
+                            animationSpec = EuthopiarSlideUpTokens.FlickDismissSpring
+                        )
+                    } else {
+                        openAnim.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = Motion.DurationExit, easing = Motion.DrawerCurve)
+                        )
+                    }
                 }
                 onDismiss()
             }
         }
     }
 
-    BackHandler { dismissWithAnim() }
-
-    val configuration = LocalConfiguration.current
-    val density = LocalDensity.current
-    val windowDimensions = LocalWindowDimensions.current
-    val screenHeight = configuration.screenHeightDp.dp
+    BackHandler(enabled = !isDismissing) { dismissWithAnim(0f) }
 
     val rowCount = if (actions.onAddToPlaylist != null) 6 else 5
     val menuHeight = (rowCount * 48 + 10).dp
@@ -187,20 +210,33 @@ fun GlassMenuSheet(
             .fillMaxSize()
             .draggable(
                 state = rememberDraggableState { delta ->
-                    dragOffsetY = if (dragOffsetY + delta < 0f) {
-                        // Gentle upward rubber-band resistance instead of a hard brick wall
-                        (dragOffsetY + delta * 0.18f).coerceAtLeast(-28f)
+                    if (isDismissing) return@rememberDraggableState
+                    rawDragAccumulator += delta
+                    dragOffsetY = if (rawDragAccumulator >= 0f) {
+                        rawDragAccumulator
                     } else {
-                        (dragOffsetY + delta).coerceAtLeast(-28f)
+                        LiquidDropletPhysics.rubberBand(rawDragAccumulator, maxUpwardPullPx)
                     }
                 },
                 orientation = Orientation.Vertical,
+                onDragStarted = {
+                    if (!isDismissing) {
+                        rawDragAccumulator = dragOffsetY
+                    }
+                },
                 onDragStopped = { velocity ->
-                    if (dragOffsetY > 130f || (dragOffsetY > 40f && velocity > 950f)) {
-                        dismissWithAnim()
+                    if (isDismissing) return@draggable
+                    val currentDrag = dragOffsetY
+                    rawDragAccumulator = 0f
+                    val projected = currentDrag + velocity * EuthopiarSlideUpTokens.MomentumProjectionSeconds
+                    val shouldDismiss = currentDrag > 0f && (
+                        projected > dismissDistancePx || velocity > dismissVelocityPx
+                    )
+                    if (shouldDismiss) {
+                        dismissWithAnim(velocity.coerceAtLeast(0f))
                     } else {
                         coroutineScope.launch {
-                            Animatable(dragOffsetY).animateTo(
+                            Animatable(currentDrag).animateTo(
                                 targetValue = 0f,
                                 animationSpec = spring(
                                     dampingRatio = Spring.DampingRatioNoBouncy,
@@ -216,7 +252,7 @@ fun GlassMenuSheet(
             )
     ) {
         SharedScrim(
-            onDismiss = dismissWithAnim,
+            onDismiss = { dismissWithAnim(0f) },
             scrimAlpha = 0.74f,
             progress = animProgress,
             hazeState = hazeState
@@ -432,7 +468,7 @@ fun GlassMenuSheet(
                     isEmphasized = true,
                     onClick = {
                         try { haptic.performHapticFeedback(HapticFeedbackType.Confirm) } catch (_: Throwable) {}
-                        dismissWithAnim()
+                        dismissWithAnim(0f)
                         if (isResume) actions.onResume() else actions.onPlay()
                     }
                 )
@@ -457,7 +493,7 @@ fun GlassMenuSheet(
                         icon = Icons.AutoMirrored.Outlined.PlaylistAdd,
                         onClick = {
                             try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Throwable) {}
-                            dismissWithAnim()
+                            dismissWithAnim(0f)
                             actions.onAddToPlaylist.invoke()
                         }
                     )
@@ -469,7 +505,7 @@ fun GlassMenuSheet(
                     icon = Icons.Outlined.Share,
                     onClick = {
                         try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Throwable) {}
-                        dismissWithAnim()
+                        dismissWithAnim(0f)
                         actions.onShare()
                     }
                 )
@@ -481,7 +517,7 @@ fun GlassMenuSheet(
                     icon = Icons.Outlined.Info,
                     onClick = {
                         try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Throwable) {}
-                        dismissWithAnim()
+                        dismissWithAnim(0f)
                         actions.onOpenDetails()
                     }
                 )
@@ -494,7 +530,7 @@ fun GlassMenuSheet(
                     tint = LongPressDestructive,
                     onClick = {
                         try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Throwable) {}
-                        dismissWithAnim()
+                        dismissWithAnim(0f)
                         actions.onNotInterested()
                     }
                 )
