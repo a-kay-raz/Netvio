@@ -742,7 +742,7 @@ fun resolveQualityFullTitle(quality: VideoQualityOption?): Pair<Int, String> {
 
 /**
  * Resolves the active playback resolution label for HUD / player state indicators.
- * Strictly prioritizes actual decoded ExoPlayer dimensions before unverified server strings.
+ * Strictly prioritizes actual decoded engine dimensions before unverified server strings.
  */
 fun resolvePlaybackResolutionLabel(
     mediaFormatInfo: MediaFormatInfo?,

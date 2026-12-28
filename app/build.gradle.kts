@@ -158,13 +158,21 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 
-    // Media3 ExoPlayer
+    // MPV player (default engine): vendored libmpv AAR
+    // (dev.jdtech.mpv JNI), copied from StremBox.
+    implementation(files("libs/libmpv.aar"))
+
+    // Media3 ExoPlayer (second engine, Settings option)
+    // + NextLib FFmpeg decoders (vendored AAR, renamed
+    // native libs so they do not clash with MPV's).
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.exoplayer.dash)
     implementation(libs.media3.ui)
     implementation(libs.media3.datasource.okhttp)
-    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
+    implementation(libs.media3.datasource)
+    implementation(libs.media3.database)
+    implementation(files("libs/nextlib-media3ext-x.aar"))
 
     // Room Database
     val roomVersion = "2.6.1"

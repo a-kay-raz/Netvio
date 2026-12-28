@@ -197,12 +197,11 @@ fun PlayerSidePanel(
     onSelectQuality: (VideoQualityOption) -> Unit,
     aspectRatioMode: AspectRatioMode = AspectRatioMode.FIT,
     onSelectAspectRatio: (AspectRatioMode) -> Unit = {},
+    engineKind: com.netvio.ui.player.engine.EngineKind =
+        com.netvio.ui.player.engine.EngineKind.MPV,
     videoDecoderMode: VideoDecoderMode = VideoDecoderMode.AUTO,
     activeVideoDecoderName: String? = null,
     onSelectVideoDecoderMode: (VideoDecoderMode) -> Unit = {},
-    audioDecoderMode: AudioDecoderMode = AudioDecoderMode.AUTO,
-    activeAudioDecoderName: String? = null,
-    onSelectAudioDecoderMode: (AudioDecoderMode) -> Unit = {},
     onOpenSleepTimer: () -> Unit = {},
     isPipSupported: Boolean = false,
     onEnterPip: () -> Unit = {},
@@ -545,12 +544,10 @@ fun PlayerSidePanel(
                                 PlayerSettingsPanelContent(
                                     aspectRatioMode = aspectRatioMode,
                                     onSelectAspectRatio = onSelectAspectRatio,
+                                    engineKind = engineKind,
                                     videoDecoderMode = videoDecoderMode,
                                     activeVideoDecoderName = activeVideoDecoderName,
                                     onSelectVideoDecoderMode = onSelectVideoDecoderMode,
-                                    audioDecoderMode = audioDecoderMode,
-                                    activeAudioDecoderName = activeAudioDecoderName,
-                                    onSelectAudioDecoderMode = onSelectAudioDecoderMode,
                                     onOpenSleepTimer = onOpenSleepTimer,
                                     isPipSupported = isPipSupported,
                                     onEnterPip = onEnterPip,
@@ -1627,12 +1624,10 @@ private fun SleepTimerTabContent(
 private fun PlayerSettingsPanelContent(
     aspectRatioMode: AspectRatioMode,
     onSelectAspectRatio: (AspectRatioMode) -> Unit,
+    engineKind: com.netvio.ui.player.engine.EngineKind,
     videoDecoderMode: VideoDecoderMode,
     activeVideoDecoderName: String?,
     onSelectVideoDecoderMode: (VideoDecoderMode) -> Unit,
-    audioDecoderMode: AudioDecoderMode,
-    activeAudioDecoderName: String?,
-    onSelectAudioDecoderMode: (AudioDecoderMode) -> Unit,
     onOpenSleepTimer: () -> Unit,
     isPipSupported: Boolean,
     onEnterPip: () -> Unit,
@@ -1696,7 +1691,7 @@ private fun PlayerSettingsPanelContent(
             }
         }
 
-        // Video Decoder Mode (Auto / HW / SW)
+        // Video Decoder Mode (MPV: HW+ / HW / SW / Auto, Exo: SW / HW)
         item {
             Column(
                 modifier = Modifier
@@ -1712,6 +1707,7 @@ private fun PlayerSettingsPanelContent(
                 val decoderHint = when {
                     activeCodecLabel != null -> "Active: $activeCodecLabel"
                     videoDecoderMode == VideoDecoderMode.SOFTWARE -> "Software decoding (best compatibility for downloads)"
+                    videoDecoderMode == VideoDecoderMode.HARDWARE_PLUS -> "Hardware+ zero-copy decoding (lowest battery usage)"
                     videoDecoderMode == VideoDecoderMode.HARDWARE -> "Hardware acceleration (lower battery usage)"
                     else -> "Hardware preferred with automatic SW fallback"
                 }
@@ -1722,61 +1718,28 @@ private fun PlayerSettingsPanelContent(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(Dimens.spacing8))
-                val decoderOptions = remember {
-                    listOf(
-                        com.netvio.ui.components.EuthopiarSegmentOption(VideoDecoderMode.AUTO, "Auto", contentDescription = VideoDecoderMode.AUTO.label),
-                        com.netvio.ui.components.EuthopiarSegmentOption(VideoDecoderMode.HARDWARE, "HW", contentDescription = VideoDecoderMode.HARDWARE.label),
-                        com.netvio.ui.components.EuthopiarSegmentOption(VideoDecoderMode.SOFTWARE, "SW", contentDescription = VideoDecoderMode.SOFTWARE.label),
-                    )
+                // MPV: HW+ / HW / SW / Auto. Exo: SW / HW.
+                val decoderOptions = remember(engineKind) {
+                    if (engineKind ==
+                        com.netvio.ui.player.engine.EngineKind.EXO
+                    ) {
+                        listOf(
+                            com.netvio.ui.components.EuthopiarSegmentOption(VideoDecoderMode.SOFTWARE, "SW", contentDescription = VideoDecoderMode.SOFTWARE.label),
+                            com.netvio.ui.components.EuthopiarSegmentOption(VideoDecoderMode.HARDWARE, "HW", contentDescription = VideoDecoderMode.HARDWARE.label),
+                        )
+                    } else {
+                        listOf(
+                            com.netvio.ui.components.EuthopiarSegmentOption(VideoDecoderMode.HARDWARE_PLUS, "HW+", contentDescription = VideoDecoderMode.HARDWARE_PLUS.label),
+                            com.netvio.ui.components.EuthopiarSegmentOption(VideoDecoderMode.HARDWARE, "HW", contentDescription = VideoDecoderMode.HARDWARE.label),
+                            com.netvio.ui.components.EuthopiarSegmentOption(VideoDecoderMode.SOFTWARE, "SW", contentDescription = VideoDecoderMode.SOFTWARE.label),
+                            com.netvio.ui.components.EuthopiarSegmentOption(VideoDecoderMode.AUTO, "Auto", contentDescription = VideoDecoderMode.AUTO.label),
+                        )
+                    }
                 }
                 com.netvio.ui.components.EuthopiarSegmentedControl(
                     options = decoderOptions,
                     selectedValue = videoDecoderMode,
                     onSelect = onSelectVideoDecoderMode,
-                    shape = com.netvio.ui.components.EuthopiarSegmentShape.PILL,
-                    size = com.netvio.ui.components.EuthopiarSegmentSize.REGULAR,
-                    equalWidth = true,
-                    selectionRole = Role.RadioButton,
-                )
-            }
-        }
-
-        // Audio Decoder Mode (Auto / System / FFmpeg)
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing8)
-            ) {
-                Text(
-                    text = "Audio Decoder",
-                    style = PlayerTokens.RowTitle
-                )
-                Spacer(modifier = Modifier.height(Dimens.spacing4))
-                val audioHint = when {
-                    !activeAudioDecoderName.isNullOrBlank() -> "Active: $activeAudioDecoderName"
-                    audioDecoderMode == AudioDecoderMode.FFMPEG -> "FFmpeg software audio (AC3, EAC3, DTS, TrueHD)"
-                    audioDecoderMode == AudioDecoderMode.SYSTEM -> "System MediaCodec audio only"
-                    else -> "System preferred with automatic FFmpeg fallback"
-                }
-                Text(
-                    text = audioHint,
-                    style = PlayerTokens.RowMeta,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(Dimens.spacing8))
-                val audioOptions = remember {
-                    listOf(
-                        com.netvio.ui.components.EuthopiarSegmentOption(AudioDecoderMode.AUTO, "Auto", contentDescription = AudioDecoderMode.AUTO.label),
-                        com.netvio.ui.components.EuthopiarSegmentOption(AudioDecoderMode.SYSTEM, "System", contentDescription = AudioDecoderMode.SYSTEM.label),
-                        com.netvio.ui.components.EuthopiarSegmentOption(AudioDecoderMode.FFMPEG, "FFmpeg", contentDescription = AudioDecoderMode.FFMPEG.label),
-                    )
-                }
-                com.netvio.ui.components.EuthopiarSegmentedControl(
-                    options = audioOptions,
-                    selectedValue = audioDecoderMode,
-                    onSelect = onSelectAudioDecoderMode,
                     shape = com.netvio.ui.components.EuthopiarSegmentShape.PILL,
                     size = com.netvio.ui.components.EuthopiarSegmentSize.REGULAR,
                     equalWidth = true,

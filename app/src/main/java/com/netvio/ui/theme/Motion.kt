@@ -488,6 +488,8 @@ object EuthopiarNavTransitions {
         isLiquidGlass: Boolean = false,
         isRtl: Boolean = false
     ): EnterTransition {
+        // Returning from the player shows the previous tab instantly.
+        if (fromRoute?.startsWith("player") == true) return EnterTransition.None
         val fromTab = navbarTabIdForRoute(fromRoute)
         val toTab = navbarTabIdForRoute(toRoute)
         if (fromTab == null && toTab != null && isLateralChildRoute(fromRoute)) {

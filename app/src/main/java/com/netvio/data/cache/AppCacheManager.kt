@@ -9,8 +9,6 @@ import com.netvio.core.p2p.P2pSettingsRepository
 import com.netvio.core.p2p.P2pStreamingEngine
 import com.netvio.data.preferences.PreferencesRepository
 import com.netvio.download.DownloadEngine
-import com.netvio.ui.player.StreamingPlaybackCacheManager
-import com.netvio.ui.player.sequential.SequentialStreamManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -127,6 +125,8 @@ object AppCacheManager {
 
     private const val DIR_IMAGE_CACHE = "image_cache"
     private const val DIR_STREAM_CACHE = "stream_cache"
+    private const val DIR_EXO_STREAM_CACHE = "exo-stream-cache"
+    private const val DIR_MPV_STREAM_CACHE = "mpv-stream-cache"
     private const val DIR_SEQ_PREFIX = "seq_stream_"
     private const val DIR_P2P_ENGINE = "nuvio-engine"
     private const val DIR_P2P_META = "torrent_meta"
@@ -156,9 +156,6 @@ object AppCacheManager {
     ): SubsystemCacheCaps {
         val caps = SmartCachePolicy.computeSubsystemCaps(maxCacheLimitMb, p2pEnabled)
         saveCoilDiskCacheCapBytes(context, caps.imagesCapBytes)
-        try {
-            StreamingPlaybackCacheManager.configureMaxSizeBytes(caps.videoCapBytes)
-        } catch (_: Throwable) {}
         try {
             P2pSettingsRepository.ensureLoaded()
             P2pSettingsRepository.setCacheSize(caps.p2pCapSize)
@@ -199,7 +196,9 @@ object AppCacheManager {
 
         val imagesBytes = getDirSizeFast(File(cacheRoot, DIR_IMAGE_CACHE), visited, excludedCanonicalPaths)
 
-        var videoBytes = getDirSizeFast(File(cacheRoot, DIR_STREAM_CACHE), visited, excludedCanonicalPaths)
+        var videoBytes = getDirSizeFast(File(cacheRoot, DIR_STREAM_CACHE), visited, excludedCanonicalPaths) +
+            getDirSizeFast(File(cacheRoot, DIR_EXO_STREAM_CACHE), visited, excludedCanonicalPaths) +
+            getDirSizeFast(File(cacheRoot, DIR_MPV_STREAM_CACHE), visited, excludedCanonicalPaths)
         cacheRoot.listFiles()?.forEach { child ->
             if (child.isDirectory && child.name.startsWith(DIR_SEQ_PREFIX)) {
                 videoBytes += getDirSizeFast(child, visited, excludedCanonicalPaths)
@@ -247,14 +246,17 @@ object AppCacheManager {
                     } catch (_: Throwable) {}
                 }
                 CacheCategory.VIDEO_BUFFERS -> {
-                    try {
-                        StreamingPlaybackCacheManager.release()
-                    } catch (_: Throwable) {}
-                    try {
-                        SequentialStreamManager.cleanOrphanedCache(appCtx)
-                    } catch (_: Throwable) {}
                     if (cacheRoot != null) {
                         deleteDirSafely(File(cacheRoot, DIR_STREAM_CACHE), mutableSetOf(), excludes, isRoot = false)
+                        deleteDirSafely(File(cacheRoot, DIR_EXO_STREAM_CACHE), mutableSetOf(), excludes, isRoot = false)
+                        deleteDirSafely(File(cacheRoot, DIR_MPV_STREAM_CACHE), mutableSetOf(), excludes, isRoot = false)
+                        cacheRoot.listFiles()?.forEach { child ->
+                            if (child.isDirectory &&
+                                child.name.startsWith(DIR_SEQ_PREFIX)
+                            ) {
+                                deleteDirSafely(child, mutableSetOf(), excludes, isRoot = false)
+                            }
+                        }
                     }
                 }
                 CacheCategory.P2P_TORRENT -> {
@@ -294,15 +296,18 @@ object AppCacheManager {
             val excludes = resolveExcludedPaths(appCtx)
             val cacheRoot = appCtx.cacheDir
 
-            // 1. Video playback buffers (release SimpleCache first, then remove stream_cache & orphaned seq dirs)
-            try {
-                StreamingPlaybackCacheManager.release()
-            } catch (_: Throwable) {}
-            try {
-                SequentialStreamManager.cleanOrphanedCache(appCtx)
-            } catch (_: Throwable) {}
+            // 1. Video playback buffers (legacy + engine cache dirs)
             if (cacheRoot != null) {
                 deleteDirSafely(File(cacheRoot, DIR_STREAM_CACHE), mutableSetOf(), excludes, isRoot = false)
+                deleteDirSafely(File(cacheRoot, DIR_EXO_STREAM_CACHE), mutableSetOf(), excludes, isRoot = false)
+                deleteDirSafely(File(cacheRoot, DIR_MPV_STREAM_CACHE), mutableSetOf(), excludes, isRoot = false)
+                cacheRoot.listFiles()?.forEach { child ->
+                    if (child.isDirectory &&
+                        child.name.startsWith(DIR_SEQ_PREFIX)
+                    ) {
+                        deleteDirSafely(child, mutableSetOf(), excludes, isRoot = false)
+                    }
+                }
             }
 
             // 2. Managed HTTP metadata cache (official OkHttp evictAll — never delete folder out from under client!)
@@ -368,7 +373,7 @@ object AppCacheManager {
             // Fast-path skip on routine launches so we don't even hit DataStore or walk cache dirs
             if (!force && !isLowDisk && lastFastCheckMs > 0L && (nowMs - lastFastCheckMs) < AUTO_MAINTENANCE_INTERVAL_MS) {
                 val excludes = resolveExcludedPaths(appCtx)
-                val activeSeqDir = SequentialStreamManager.activeSessionDirName()
+                val activeSeqDir: String? = null
                 val hygiene = runSafeTempHygieneOnly(cacheRoot, excludes, nowMs, activeSeqDir)
                 return@withLock hygiene
             }
@@ -390,9 +395,11 @@ object AppCacheManager {
             val excludes = resolveExcludedPaths(appCtx)
             val (budgetBytes, lowStorage) = SmartCachePolicy.effectiveBudgetBytes(maxLimitMb, freeDiskBytes)
 
-            val activeSeqDir = SequentialStreamManager.activeSessionDirName()
+            val activeSeqDir: String? = null
             val isP2pActive = P2pStreamingEngine.isStreamActive()
-            val isStreamCacheOpen = StreamingPlaybackCacheManager.isCacheOpen()
+            // Engine caches are not tracked here; legacy
+            // stream_cache is always safe to prune.
+            val isStreamCacheOpen = false
 
             fastPrefs.edit().putLong(KEY_LAST_CHECK_MS, nowMs).apply()
 

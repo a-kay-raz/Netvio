@@ -852,7 +852,15 @@ fun AppNavHost(
                 ),
                 enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion, isRtl = isRtl) },
                 exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion, isRtl = isRtl) },
-                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion, isRtl = isRtl) },
+                // Returning from the player must show details instantly, with no
+                // slide/fade delay; every other pop into details keeps the lateral motion.
+                popEnterTransition = {
+                    if (initialState.destination.route?.startsWith("player") == true) {
+                        EnterTransition.None
+                    } else {
+                        EuthopiarNavTransitions.lateralPopEnter(reduceMotion, isRtl = isRtl)
+                    }
+                },
                 popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion, isRtl = isRtl) }
             ) { backStackEntry ->
                 val rawMediaId = backStackEntry.arguments?.getString("mediaId") ?: return@composable
@@ -970,7 +978,9 @@ fun AppNavHost(
                 enterTransition = { fadeIn(animationSpec = tween(200)) },
                 exitTransition = { fadeOut(animationSpec = tween(200)) },
                 popEnterTransition = { fadeIn(animationSpec = tween(200)) },
-                popExitTransition = { fadeOut(animationSpec = tween(200)) }
+                // Back from the player is instant: no fade-out delay before the
+                // previous screen (details/home) is fully visible.
+                popExitTransition = { ExitTransition.None }
             ) { backStackEntry ->
                 val rawMediaId = backStackEntry.arguments?.getString("mediaId") ?: return@composable
                 val mediaId = safeDecode(rawMediaId)

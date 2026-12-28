@@ -116,6 +116,8 @@ class ConfigurationBackupManager(private val context: Context) {
             "media_details_layout_style" to KeyType.STRING,
             "episode_layout_style" to KeyType.STRING,
             "audio_decoder_mode" to KeyType.STRING,
+            "playerEngine" to KeyType.STRING,
+            "decoderModeMpv" to KeyType.STRING,
             "preferred_audio_language" to KeyType.STRING,
             "preferred_subtitle_language" to KeyType.STRING,
 

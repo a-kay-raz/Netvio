@@ -1,17 +1,13 @@
 package com.netvio.ui.player
 
-import androidx.annotation.OptIn
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
-import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
-
 /**
- * Video decoder engine preference for the Netvio player.
- * - [AUTO]: Hardware acceleration preferred with automatic live fallback to software on codec failure.
- * - [HARDWARE]: Hardware-accelerated MediaCodec prioritized (lower battery and thermals).
- * - [SOFTWARE]: Software MediaCodec (`c2.android.*` / `OMX.google.*`) prioritized for maximum
- *   compatibility with downloaded MKV/MP4/10-bit/high-profile videos on picky hardware HALs.
+ * Video decoder preference for the Netvio player, shared by
+ * both engines. MPV offers HW+ / HW / SW / Auto; Exo offers
+ * HW / SW only (see the in-player decoder pill and panel).
+ * - [AUTO]: MPV mediacodec-copy; Exo hardware first.
+ * - [HARDWARE_PLUS]: MPV only, mediacodec_embed zero-copy.
+ * - [HARDWARE]: MPV mediacodec-copy; Exo hardware.
+ * - [SOFTWARE]: MPV hwdec off; Exo NextLib FFmpeg decoders.
  */
 enum class VideoDecoderMode(
     val prefValue: String,
@@ -19,6 +15,7 @@ enum class VideoDecoderMode(
     val label: String
 ) {
     AUTO("AUTO", "Auto", "Auto"),
+    HARDWARE_PLUS("HWPLUS", "HW+", "Hardware+ (HW+)"),
     HARDWARE("HARDWARE", "HW", "Hardware (HW)"),
     SOFTWARE("SOFTWARE", "SW", "Software (SW)");
 
@@ -26,6 +23,7 @@ enum class VideoDecoderMode(
         fun fromPreference(value: String?, hardwareAccelFallback: Boolean = true): VideoDecoderMode {
             return when (value?.trim()?.uppercase()) {
                 "SOFTWARE", "SW" -> SOFTWARE
+                "HWPLUS", "HW+", "HW_PLUS" -> HARDWARE_PLUS
                 "HARDWARE", "HW" -> HARDWARE
                 "AUTO" -> AUTO
                 else -> if (hardwareAccelFallback) AUTO else SOFTWARE
@@ -35,10 +33,10 @@ enum class VideoDecoderMode(
 }
 
 /**
- * Audio decoder engine preference decoupled from video acceleration.
- * - [AUTO]: System MediaCodec audio preferred with bundled FFmpeg extension fallback.
- * - [SYSTEM]: System audio decoders only (disables extension renderer fallback).
- * - [FFMPEG]: Bundled FFmpeg software audio decoder preferred (AC3, EAC3, DTS, TrueHD, Opus, FLAC).
+ * Legacy audio decoder preference. Both engines now decode
+ * audio internally (MPV libavcodec, Exo NextLib FFmpeg), so
+ * this is kept only for stored-preference/backup compat and
+ * has no settings row anymore.
  */
 enum class AudioDecoderMode(
     val prefValue: String,
@@ -202,7 +200,7 @@ object StreamDurationGuard {
 }
 
 /**
- * Pure codec classification and ordering policy used by [VideoDecoderMediaCodecSelector].
+ * Pure codec-name classification for decoder labels.
  */
 object VideoDecoderSelectorPolicy {
     fun isSoftwareCodecName(name: String): Boolean {
@@ -237,6 +235,7 @@ object VideoDecoderSelectorPolicy {
         val (sw, hw) = candidates.partition(isSoftware)
         return when (mode) {
             VideoDecoderMode.SOFTWARE -> sw + hw
+            VideoDecoderMode.HARDWARE_PLUS,
             VideoDecoderMode.HARDWARE, VideoDecoderMode.AUTO -> hw + sw
         }
     }
@@ -245,46 +244,5 @@ object VideoDecoderSelectorPolicy {
         val clean = decoderName?.trim()?.takeIf { it.isNotBlank() } ?: return null
         val tag = if (isSoftwareCodecName(clean)) "SW" else "HW"
         return "$tag · $clean"
-    }
-}
-
-/**
- * Video-aware [MediaCodecSelector] that prioritizes software or hardware video decoders
- * according to [VideoDecoderMode], leaving audio codec selection untouched.
- */
-@OptIn(UnstableApi::class)
-class VideoDecoderMediaCodecSelector(
-    private val mode: VideoDecoderMode,
-    private val delegate: MediaCodecSelector = MediaCodecSelector.DEFAULT
-) : MediaCodecSelector {
-
-    override fun getDecoderInfos(
-        mimeType: String,
-        requiresSecureDecoder: Boolean,
-        requiresTunnelingDecoder: Boolean
-    ): MutableList<MediaCodecInfo> {
-        if (!MimeTypes.isVideo(mimeType)) {
-            return ArrayList(delegate.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder))
-        }
-
-        val effectiveTunneling = if (mode == VideoDecoderMode.SOFTWARE && !requiresSecureDecoder) {
-            false
-        } else {
-            requiresTunnelingDecoder
-        }
-
-        val candidates = delegate.getDecoderInfos(mimeType, requiresSecureDecoder, effectiveTunneling)
-        val ordered = VideoDecoderSelectorPolicy.orderVideoCodecs(
-            candidates = candidates,
-            mode = mode,
-            isSoftware = { info ->
-                VideoDecoderSelectorPolicy.isSoftwareCodec(
-                    name = info.name,
-                    softwareOnlyFlag = info.softwareOnly,
-                    hardwareAcceleratedFlag = info.hardwareAccelerated
-                )
-            }
-        )
-        return ArrayList(ordered)
     }
 }

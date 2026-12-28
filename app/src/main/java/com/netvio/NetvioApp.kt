@@ -106,7 +106,18 @@ class NetvioApp : Application(), SingletonImageLoader.Factory {
         // Critical startup path: initialize plugins & restore active provider immediately
         appScope.launch {
             // Disk scan, so it runs off the main thread instead of in onCreate.
-            com.netvio.ui.player.sequential.SequentialStreamManager.cleanOrphanedCache(this@NetvioApp)
+            // Legacy sequential-stream cache dirs from the old
+            // player stack: sweep them once, engines use their
+            // own cache dirs now.
+            try {
+                cacheDir.listFiles()?.forEach { child ->
+                    if (child.isDirectory &&
+                        child.name.startsWith("seq_stream_")
+                    ) {
+                        child.deleteRecursively()
+                    }
+                }
+            } catch (_: Throwable) {}
             try {
                 com.netvio.core.js.JsPluginStorage.getInstance(this@NetvioApp).initialize()
                 com.netvio.core.addons.AddonRepository.getInstance(this@NetvioApp).initialize()

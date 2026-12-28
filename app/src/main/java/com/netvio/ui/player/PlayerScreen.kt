@@ -4,9 +4,8 @@ import android.content.pm.ActivityInfo
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.view.KeyEvent as AndroidKeyEvent
-import android.view.LayoutInflater
+import android.view.SurfaceView
 import android.view.WindowManager
-import android.widget.FrameLayout
 import com.netvio.MainActivity
 import com.netvio.data.preferences.PreferencesRepository
 import java.util.concurrent.atomic.AtomicReference
@@ -81,8 +80,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
+import com.netvio.ui.player.engine.EngineKind
 import com.netvio.core.model.MediaType
 import com.netvio.ui.theme.*
 import dev.chrisbanes.haze.hazeSource
@@ -123,30 +121,10 @@ fun PlayerScreen(
     var showRemainingTime by remember { mutableStateOf(true) }
     val playerFocusRequester = remember { FocusRequester() }
 
-    val exoPlayer = remember(uiState.playerInstanceVersion) { viewModel.getPlayer() }
-    var videoWidth by remember { mutableIntStateOf(0) }
-    var videoHeight by remember { mutableIntStateOf(0) }
-
-    DisposableEffect(exoPlayer) {
-        if (exoPlayer == null) return@DisposableEffect onDispose {}
-        val listener = object : androidx.media3.common.Player.Listener {
-            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
-                if (videoSize.width > 0 && videoSize.height > 0) {
-                    videoWidth = videoSize.width
-                    videoHeight = videoSize.height
-                }
-            }
-        }
-        exoPlayer.addListener(listener)
-        val curSize = exoPlayer.videoSize
-        if (curSize.width > 0 && curSize.height > 0) {
-            videoWidth = curSize.width
-            videoHeight = curSize.height
-        }
-        onDispose {
-            exoPlayer.removeListener(listener)
-        }
-    }
+    // Decoded video size from the live engine (MPV or Exo).
+    val engineVideoSize by viewModel.videoSize.collectAsState()
+    val videoWidth = engineVideoSize?.width ?: 0
+    val videoHeight = engineVideoSize?.height ?: 0
 
     val displayMetrics = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics
     val screenW = displayMetrics.widthPixels.toFloat()
@@ -254,6 +232,26 @@ fun PlayerScreen(
         onDispose {
             PipController.clearCallbacks()
         }
+    }
+
+    // Memory pressure: let the engine shed cache ceilings.
+    DisposableEffect(context, viewModel) {
+        val callbacks = object : android.content.ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) {
+                viewModel.onTrimMemory(level)
+            }
+
+            override fun onConfigurationChanged(
+                newConfig: android.content.res.Configuration
+            ) {
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() {
+            }
+        }
+        context.registerComponentCallbacks(callbacks)
+        onDispose { context.unregisterComponentCallbacks(callbacks) }
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -579,47 +577,57 @@ fun PlayerScreen(
             )
         }
 
-        // Layer 1: ExoPlayer Video Surface (TextureView so Compose Haze & AGSL Liquid Glass capture video frames)
-        if (exoPlayer != null) {
+        // Layer 1: Engine video surface. Both engines render
+        // into a SurfaceView; aspect sizing is done here
+        // (HW+ mediacodec_embed and Exo need view sizing,
+        // MPV gpu also gets setAspectMode from the VM).
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            val boxAspect = if (maxHeight.value > 0f) {
+                maxWidth.value / maxHeight.value
+            } else {
+                16f / 9f
+            }
+            val targetAspect = when (uiState.aspectRatioMode) {
+                AspectRatioMode.FIXED_16_9 -> 16f / 9f
+                AspectRatioMode.STRETCH -> boxAspect
+                else -> videoAspect
+            }
+            val surfaceWidth = if (targetAspect > boxAspect) {
+                maxWidth
+            } else {
+                maxHeight * targetAspect
+            }
+            val surfaceHeight = if (targetAspect > boxAspect) {
+                maxWidth / targetAspect
+            } else {
+                maxHeight
+            }
+            val surfaceView = remember {
+                SurfaceView(context).apply {
+                    setBackgroundColor(android.graphics.Color.BLACK)
+                }
+            }
+            DisposableEffect(surfaceView) {
+                onDispose { viewModel.detachSurface(surfaceView) }
+            }
             AndroidView(
-                factory = { ctx ->
-                    (LayoutInflater.from(ctx)
-                        .inflate(R.layout.euthopiar_player_view, FrameLayout(ctx), false) as PlayerView).apply {
-                        this.player = exoPlayer
-                        useController = false
-                        subtitleView?.visibility = android.view.View.GONE
-                        resizeMode = when (uiState.aspectRatioMode) {
-                            AspectRatioMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                            AspectRatioMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                            AspectRatioMode.FIXED_16_9 -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                            AspectRatioMode.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                        }
-                    }
-                },
+                factory = { surfaceView },
                 update = { view ->
-                    if (view.player !== exoPlayer) {
-                        view.player = exoPlayer
-                    }
-                    if (view.subtitleView?.visibility != android.view.View.GONE) {
-                        view.subtitleView?.visibility = android.view.View.GONE
-                    }
-                    val targetResizeMode = when (uiState.aspectRatioMode) {
-                        AspectRatioMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        AspectRatioMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        AspectRatioMode.FIXED_16_9 -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        AspectRatioMode.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                    }
-                    if (view.resizeMode != targetResizeMode) {
-                        view.resizeMode = targetResizeMode
-                    }
+                    // Re-attach after an engine recreate
+                    // (DRM force-Exo, Exo SW switch).
+                    viewModel.attachSurface(view)
                 },
                 modifier = Modifier
-                    .fillMaxSize()
+                    .width(surfaceWidth)
+                    .height(surfaceHeight)
                     .clipToBounds()
                     .graphicsLayer {
-                        val s = if (isInPip) 1.0f else videoSurfaceScale
-                        scaleX = s
-                        scaleY = s
+                        val scale = if (isInPip) 1.0f else videoSurfaceScale
+                        scaleX = scale
+                        scaleY = scale
                     }
             )
         }
@@ -949,6 +957,7 @@ fun PlayerScreen(
                 contentRating = uiState.contentRating,
                 showRemainingTime = showRemainingTime,
                 aspectRatioMode = uiState.aspectRatioMode,
+                engineKind = uiState.engineKind,
                 videoDecoderMode = uiState.videoDecoderMode,
                 activeVideoDecoderName = uiState.activeVideoDecoderName,
                 selectedServer = uiState.selectedServer,
@@ -1096,12 +1105,10 @@ fun PlayerScreen(
                 onSelectQuality = { q -> viewModel.selectQuality(q) },
                 aspectRatioMode = uiState.aspectRatioMode,
                 onSelectAspectRatio = { ar -> viewModel.setAspectRatio(ar) },
+                engineKind = uiState.engineKind,
                 videoDecoderMode = uiState.videoDecoderMode,
                 activeVideoDecoderName = uiState.activeVideoDecoderName,
                 onSelectVideoDecoderMode = { mode -> viewModel.setVideoDecoderMode(mode) },
-                audioDecoderMode = uiState.audioDecoderMode,
-                activeAudioDecoderName = uiState.activeAudioDecoderName,
-                onSelectAudioDecoderMode = { mode -> viewModel.setAudioDecoderMode(mode) },
                 onOpenSleepTimer = { viewModel.openSidePanel(PlayerSidePanelType.SLEEP_TIMER) },
                 isPipSupported = isPipSupported,
                 onEnterPip = {
@@ -1636,6 +1643,7 @@ private fun PlayerBottomControlsWithProgress(
     contentRating: String?,
     showRemainingTime: Boolean,
     aspectRatioMode: AspectRatioMode,
+    engineKind: EngineKind,
     videoDecoderMode: VideoDecoderMode,
     activeVideoDecoderName: String?,
     selectedServer: ServerSourceOption?,
@@ -1698,6 +1706,7 @@ private fun PlayerBottomControlsWithProgress(
         contentRating = contentRating,
         showRemainingTime = showRemainingTime,
         aspectRatioMode = aspectRatioMode,
+        engineKind = engineKind,
         videoDecoderMode = videoDecoderMode,
         activeVideoDecoderName = activeVideoDecoderName,
         selectedServer = selectedServer,

@@ -49,6 +49,7 @@ import com.netvio.ui.player.subtitles.SubtitlePreset
 import com.netvio.ui.theme.SubtitleColors
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -71,6 +72,7 @@ import com.netvio.ui.theme.ShapeM
 import com.netvio.ui.theme.ShapeS
 import com.netvio.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.launch
 
 /**
  * Redesigned "Playback" Settings Screen (formerly "Playback & Subtitles").
@@ -111,10 +113,20 @@ fun PlaybackSettingsPage(
     val hardwareAccel by viewModel.hardwareAcceleration.collectAsState()
     val smartFailover by viewModel.smartFailover.collectAsState()
     val audioPassthrough by viewModel.audioPassthrough.collectAsState()
-    val audioDecoderMode by viewModel.audioDecoderMode.collectAsState()
     val preferredAudioLanguage by viewModel.preferredAudioLanguage.collectAsState()
     val preferredSubtitleLanguage by viewModel.preferredSubtitleLanguage.collectAsState()
     val p2pStreamsEnabled by viewModel.p2pStreamsEnabled.collectAsState()
+
+    // Player engine pick lives in PreferencesRepository; MPV is
+    // the default, Exo (NextLib) is the opt-in second engine.
+    val context = LocalContext.current
+    val prefsRepo = remember(context) {
+        com.netvio.data.preferences.PreferencesRepository.getInstance(context)
+    }
+    val playerEngine by prefsRepo.playerEngine.collectAsState(
+        initial = com.netvio.data.preferences.PreferencesRepository.ENGINE_MPV
+    )
+    val settingsScope = rememberCoroutineScope()
 
     var showResetDialog by remember { mutableStateOf(false) }
     var captionReplayKey by remember { mutableIntStateOf(0) }
@@ -127,8 +139,6 @@ fun PlaybackSettingsPage(
             PopoverOption("480p", "480p SD", "Low bandwidth on mobile")
         )
     }
-
-    val audioDecoderOptions = remember { com.netvio.ui.player.AudioDecoderMode.entries }
 
     val preferredAudioOptions = remember {
         com.netvio.ui.player.PlaybackLanguageOptions.audioLanguages.map { (code, label) ->
@@ -217,6 +227,29 @@ fun PlaybackSettingsPage(
         // Section 1: Streaming & Quality
         OpenSettingsSectionHeader(title = "Streaming & Quality")
 
+        // 0. Player Engine Row: MPV default, Exo (NextLib) opt-in
+        OpenSettingsToggleRow(
+            title = "Exo player (NextLib)",
+            subtitle = if (playerEngine == com.netvio.data.preferences.PreferencesRepository.ENGINE_EXO) {
+                "Player \u00B7 Exo"
+            } else {
+                "Player \u00B7 MPV (default)"
+            },
+            checked = playerEngine == com.netvio.data.preferences.PreferencesRepository.ENGINE_EXO,
+            onCheckedChange = { useExo ->
+                settingsScope.launch {
+                    prefsRepo.setPlayerEngine(
+                        if (useExo) {
+                            com.netvio.data.preferences.PreferencesRepository.ENGINE_EXO
+                        } else {
+                            com.netvio.data.preferences.PreferencesRepository.ENGINE_MPV
+                        }
+                    )
+                }
+            },
+            hazeState = hazeState
+        )
+
         // 1. Default Stream Quality Row
         OpenSettingsRow(
             title = "Default stream quality",
@@ -291,7 +324,12 @@ fun PlaybackSettingsPage(
             )
         }
 
-        // 3. Hardware Video Acceleration Row
+        // 3. Hardware Video Acceleration Row (Exo only: it
+        // feeds the Exo SW/HW mapping; MPV uses its own
+        // in-player HW+ / HW / SW / Auto decoder pick)
+        if (playerEngine ==
+            com.netvio.data.preferences.PreferencesRepository.ENGINE_EXO
+        ) {
         OpenSettingsToggleRow(
             title = "Hardware video acceleration",
             titleBadge = {
@@ -305,6 +343,7 @@ fun PlaybackSettingsPage(
             onCheckedChange = { viewModel.setHardwareAcceleration(it) },
             hazeState = hazeState
         )
+        }
 
         // 4. Smart Stream Failover Row
         OpenSettingsToggleRow(
@@ -323,50 +362,6 @@ fun PlaybackSettingsPage(
             onCheckedChange = { viewModel.setAudioPassthrough(it) },
             hazeState = hazeState
         )
-
-        // 5b. Audio Decoder Engine Row (Auto / System / FFmpeg)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .drawBehind {
-                    drawLine(
-                        color = SettingsTokens.HairlineDivider,
-                        start = Offset(0f, size.height),
-                        end = Offset(size.width, size.height),
-                        strokeWidth = SettingsTokens.HairlineWidth.toPx()
-                    )
-                }
-                .padding(vertical = 15.dp)
-        ) {
-            Text(
-                text = "Audio decoder",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 15.sp,
-                    lineHeight = 19.sp,
-                    color = SettingsTokens.TextWhite96
-                )
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "FFmpeg decodes AC3, EAC3, DTS, TrueHD & multi-channel tracks",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 12.sp,
-                    color = SettingsTokens.TextWhite54
-                )
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            MonochromeSegmentedPillRow(
-                options = audioDecoderOptions,
-                selected = audioDecoderMode,
-                onSelected = { viewModel.setAudioDecoderMode(it) },
-                hazeState = hazeState,
-                labelProvider = { it.label }
-            )
-        }
 
         // 5c. Default Audio Language Row
         OpenSettingsRow(

@@ -6,8 +6,20 @@
 -keep class com.quickjs.** { *; }
 -keep class app.cash.quickjs.** { *; }
 
-# Keep Media3 FFmpeg audio extension renderer constructor & class name for reflection and ordering checks
--keep class androidx.media3.decoder.ffmpeg.** { *; }
+# MPV (libmpv AAR): JNI names look Java names up verbatim.
+-keep class dev.jdtech.mpv.** { *; }
+-dontwarn dev.jdtech.mpv.**
+
+# NextLib (Exo FFmpeg decoders): JNI names look Java names
+# up verbatim, same as MPV above.
+-keep class io.github.anilbeesetti.** { *; }
+-dontwarn io.github.anilbeesetti.**
+
+# AndroidX kept whole (same as StremBox): plugin/runtime
+# class lookup by name must keep resolving under R8.
+-keep class androidx.** { *; }
+-keep interface androidx.** { *; }
+-dontwarn androidx.**
 
 # Kotlinx Serialization (@Serializable models across app & core)
 -keepattributes RuntimeVisibleAnnotations, AnnotationDefault
@@ -27,13 +39,13 @@
 -keepclassmembers class <2>$<3> {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep @kotlinx.serialization.Serializable class com.euthopiar.** { *; }
--keep class com.euthopiar.**$Companion { *; }
--keep class com.euthopiar.**$$serializer { *; }
+-keep @kotlinx.serialization.Serializable class com.netvio.** { *; }
+-keep class com.netvio.**$Companion { *; }
+-keep class com.netvio.**$$serializer { *; }
 
 # Keep Room Entities & DAOs
--keep @androidx.room.Entity class com.euthopiar.** { *; }
--keep @androidx.room.Dao interface com.euthopiar.** { *; }
+-keep @androidx.room.Entity class com.netvio.** { *; }
+-keep @androidx.room.Dao interface com.netvio.** { *; }
 
 # Keep Google Credentials / Play Services Identity flows cleanly under R8 minification
 -keep class androidx.credentials.** { *; }
@@ -43,10 +55,10 @@
 -keep class com.google.android.gms.tasks.** { *; }
 
 # Keep official open-core vault bridge loaded via reflection
--keep class com.euthopiar.official.** { *; }
+-keep class com.netvio.official.** { *; }
 
 # Keep crash reporting & feedback telemetry DTOs intact under R8 minification
--keep class com.euthopiar.core.telemetry.** { *; }
+-keep class com.netvio.core.telemetry.** { *; }
 
 # Suppress benign OkHttp / Conscrypt /BouncyCastle / JSR-305 warnings
 -dontwarn org.conscrypt.**
