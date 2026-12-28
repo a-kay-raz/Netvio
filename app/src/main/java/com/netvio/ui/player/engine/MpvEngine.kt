@@ -1566,8 +1566,9 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     // (AudioDspMath gains at 110/360/1450/3500/6200/
     // 20000 Hz: bass cut, presence lift), Night DRC is
     // a stronger compressor (-28 dB threshold, ratio 6,
-    // fast 5 ms attack, makeup x2.5 / +8 dB so quiet
-    // dialogue stays audible). Both on = EQ first, then compression,
+    // fast 5 ms attack, makeup x3.6 / +11 dB so Night
+    // alone is never quieter than the both-off +5 dB
+    // default at dialogue levels). Both on = EQ first, then compression,
     // same order as the old DynamicsProcessing chain.
     // Both off = default +5 dB volume lift only, never
     // stacked with dialogue makeup. Passthrough = no DSP.
@@ -1605,7 +1606,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         }
         if (dspNightMode) {
             parts += "acompressor=threshold=0.04:ratio=6" +
-                ":attack=5:release=400:makeup=2.5:knee=4"
+                ":attack=5:release=400:makeup=3.6:knee=4"
         }
         if (parts.isNotEmpty()) {
             // Ceiling -1.5 dBFS, same as Exo limiter.

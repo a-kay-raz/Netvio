@@ -80,24 +80,35 @@ class AudioDspAndMotionTest {
         // Band 0 (20-220Hz): maxPreEq = 0 (since band 0 gain is -12 dB, coerced to 0)
         // L_max_comp = -30 + (0 - (-30))/8 = -26.25 dBFS
         // H_avail = -1.5 - (-26.25) = +24.75 dB
-        // Base post gain = 2.0 dB, beta = 0.35
+        // Base post gain = 5.5 dB, beta = 0.35
         val postGains0Boost = AudioDspMath.calculateMbcPostGains(0.0f, highGains)
-        assertEquals(2.0f, postGains0Boost[0], EPSILON)
+        assertEquals(5.5f, postGains0Boost[0], EPSILON)
 
         // Band 1 (220-4500Hz): PreEQ bands 1,2,3 -> max is 10.0 dB
         // L_max_comp = -34 + (0 + 10.0 - (-34))/5 = -34 + 44/5 = -25.2 dBFS
         // H_avail = -1.5 - (-25.2) = +23.7 dB
-        // Base post gain = 9.5 dB, beta = 1.00
-        assertEquals(9.5f, postGains0Boost[1], EPSILON)
+        // Base post gain = 13.5 dB, beta = 0.75
+        assertEquals(13.5f, postGains0Boost[1], EPSILON)
+
+        // Night alone (dialogue off): full base makeup,
+        // speech band well above the both-off +5 dB
+        // default lift so Night never sounds quieter.
+        val nightAlone = AudioDspMath.calculateMbcPostGains(
+            0.0f,
+            AudioDspMath.getPreEqGains(DialogueBoostLevel.OFF),
+        )
+        assertEquals(5.5f, nightAlone[0], EPSILON)
+        assertEquals(13.5f, nightAlone[1], EPSILON)
+        assertEquals(6.5f, nightAlone[2], EPSILON)
 
         // Test with 16 dB Volume Boost:
-        // Band 1 demand: 9.5 + 1.0 * 16.0 = 25.5 dB, but H_avail is 23.7 dB -> clamped to 23.7 dB!
+        // Band 1 demand: 13.5 + 0.75 * 16.0 = 25.5 dB, but H_avail is 23.7 dB -> clamped to 23.7 dB!
         val postGains16Boost = AudioDspMath.calculateMbcPostGains(16.0f, highGains)
         assertTrue("MBC Band 1 must be clamped to H_avail to prevent limiter clipping", postGains16Boost[1] <= 23.701f)
         assertEquals(23.7f, postGains16Boost[1], 0.01f)
 
-        // Band 0 demand: 2.0 + 0.35 * 16.0 = 7.6 dB, H_avail is 24.75 dB -> 7.6 dB fits within headroom
-        assertEquals(7.6f, postGains16Boost[0], 0.01f)
+        // Band 0 demand: 5.5 + 0.35 * 16.0 = 11.1 dB, H_avail is 24.75 dB -> 11.1 dB fits within headroom
+        assertEquals(11.1f, postGains16Boost[0], 0.01f)
     }
 
     @Test

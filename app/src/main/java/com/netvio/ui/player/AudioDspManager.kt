@@ -16,7 +16,10 @@ import kotlin.math.roundToInt
 object AudioDspMath {
 
     const val T_LIM = -1.5f       // Safety limiter threshold (dBFS)
-    val BETA = floatArrayOf(0.35f, 1.00f, 0.50f) // MBC band boost weighting
+    // MBC band boost weighting; speech beta below 1 so
+    // the raised Night base gain plus dialogue makeup
+    // stays inside the limiter headroom cap.
+    val BETA = floatArrayOf(0.35f, 0.75f, 0.50f)
 
     // 6-band HAL Upper Cutoff Frequencies for PreEQ (Hz)
     val PRE_EQ_CUTOFFS_HZ = floatArrayOf(110.0f, 360.0f, 1450.0f, 3500.0f, 6200.0f, 20000.0f)
@@ -65,7 +68,11 @@ object AudioDspMath {
     val MBC_GATE_THRESHOLDS_DBFS = floatArrayOf(-90.0f, -90.0f, -90.0f)
     val MBC_EXPANDER_RATIOS = floatArrayOf(1.0f, 1.0f, 1.0f)
     val MBC_PRE_GAINS_DB = floatArrayOf(0.0f, 0.0f, 0.0f)
-    val MBC_BASE_POST_GAINS_DB = floatArrayOf(2.0f, 9.5f, 3.0f)
+    // Night-alone makeup per band. Compression gain
+    // reduction at normal dialogue levels must not
+    // leave Night quieter than the both-off +5 dB
+    // default lift; peaks stay compressed/limited.
+    val MBC_BASE_POST_GAINS_DB = floatArrayOf(5.5f, 13.5f, 6.5f)
 
     // Limiter Parameters
     const val LIMITER_ATTACK_MS = 0.5f
@@ -373,7 +380,7 @@ class AudioDspManager(private val context: Context) {
 
             loudnessEnhancer?.let { le ->
                 val targetGain = if (activeNightMode && legacySettings.loudnessEnhancerMb == 0) {
-                    600 // Night mode speech boost fallback
+                    900 // Night mode speech boost fallback (+9 dB)
                 } else {
                     legacySettings.loudnessEnhancerMb
                 }
