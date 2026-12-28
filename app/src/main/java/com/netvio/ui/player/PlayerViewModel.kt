@@ -175,6 +175,10 @@ data class PlayerUiState(
     val seasonNumber: Int? = null,
     val episodeNumber: Int? = null,
     val isPlaying: Boolean = false,
+    // User play intent: true while loading toward playback,
+    // false only when the user paused. Lets the UI tell
+    // startup loading apart from paused-while-loading.
+    val playWhenReady: Boolean = true,
     val isOfflinePlayback: Boolean = false,
     val currentPositionMs: Long = 0L,
     val durationMs: Long = 0L,
@@ -485,6 +489,10 @@ class PlayerViewModel(
     // decoder switches (a paused player must not restart
     // playing just because a new source loaded).
     private var playWhenReadyIntent: Boolean = true
+        set(value) {
+            field = value
+            _uiState.update { it.copy(playWhenReady = value) }
+        }
     private var hasPromptedSkipOutro: Boolean = false
     // Explicit subtitle Off in this title: the default
     // subtitle language must not re-select on source switch.

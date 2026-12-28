@@ -943,7 +943,7 @@ fun PlayerScreen(
             // Paused while the loading logo shows: center play stays
             // visible and clickable (logo shifts up, below). Playing +
             // buffering keeps the logo-only rule.
-            val pausedWithLoadingLogo = showLoadingLogo && !uiState.isPlaying
+            val pausedWithLoadingLogo = showLoadingLogo && !uiState.isPlaying && !uiState.playWhenReady
             PlayerCenterCluster(
                 visible = !uiState.isScreenLocked && !isEpisodeOverlayActive &&
                     (pausedWithLoadingLogo || (showHud && !showLoadingLogo)),
@@ -982,7 +982,7 @@ fun PlayerScreen(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .graphicsLayer {
-                            translationY = if (!uiState.isPlaying) {
+                            translationY = if (!uiState.isPlaying && !uiState.playWhenReady) {
                                 with(density) { (-96).dp.toPx() }
                             } else {
                                 0f

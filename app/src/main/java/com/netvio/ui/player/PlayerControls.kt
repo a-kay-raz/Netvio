@@ -58,10 +58,12 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.Forward10
+import androidx.compose.material.icons.outlined.Forward15
 import androidx.compose.material.icons.outlined.Forward30
 import androidx.compose.material.icons.outlined.Forward5
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Replay10
+import androidx.compose.material.icons.outlined.Replay15
 import androidx.compose.material.icons.outlined.Replay30
 import androidx.compose.material.icons.outlined.Replay5
 import androidx.compose.material.icons.outlined.SkipNext
@@ -789,6 +791,7 @@ private fun SeekIntervalButton(
 
     val icon = when (intervalSeconds) {
         5 -> if (isForward) Icons.Outlined.Forward5 else Icons.Outlined.Replay5
+        15 -> if (isForward) Icons.Outlined.Forward15 else Icons.Outlined.Replay15
         30 -> if (isForward) Icons.Outlined.Forward30 else Icons.Outlined.Replay30
         else -> if (isForward) Icons.Outlined.Forward10 else Icons.Outlined.Replay10
     }
@@ -1747,7 +1750,7 @@ fun PlayerBottomControls(
                     ) {
                         Box(
                             modifier = Modifier
-                                .height(30.dp)
+                                .heightIn(min = 30.dp)
                                 .videoOverlayGlass(
                                     shape = PlayerTokens.RadiusPill,
                                     pressState = if (isAspectExpanded) null else aspectPressState,
@@ -1767,7 +1770,7 @@ fun PlayerBottomControls(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(Dimens.spacing24)
+                                            .size(36.dp)
                                             .playerPressable(
                                                 liquidSwellScale = NetvioMotionTokens.LiquidButtonSwellScaleCircle,
                                                 role = Role.Button,
@@ -1795,7 +1798,7 @@ fun PlayerBottomControls(
                                         val isSelected = aspectRatioMode == mode
                                         Box(
                                             modifier = Modifier
-                                                .height(Dimens.spacing24)
+                                                .height(36.dp)
                                                 .playerPressable(
                                                     isWhiteElement = isSelected,
                                                     role = Role.Button,
@@ -1883,7 +1886,7 @@ fun PlayerBottomControls(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .height(30.dp)
+                                    .heightIn(min = 30.dp)
                                     .videoOverlayGlass(
                                         shape = PlayerTokens.RadiusPill,
                                         pressState = if (isDecoderExpanded) null else decoderPressState,
@@ -1924,7 +1927,7 @@ fun PlayerBottomControls(
                                             val isSelected = videoDecoderMode == mode
                                             Box(
                                                 modifier = Modifier
-                                                    .height(Dimens.spacing24)
+                                                    .height(36.dp)
                                                     .playerPressable(
                                                         isWhiteElement = isSelected,
                                                         role = Role.Button,
