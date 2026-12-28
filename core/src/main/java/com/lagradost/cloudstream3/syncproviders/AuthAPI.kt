@@ -125,7 +125,11 @@ abstract class AuthAPI {
 
     @Deprecated("Use AuthRepo instead")
     fun loginInfo(): LoginInfo? {
-        val repo = toRepo()
+        val repo = when (this) {
+            is SubtitleAPI -> SubtitleRepo(this)
+            is SyncAPI -> SyncRepo(this)
+            else -> throw NotImplementedError()
+        }
         val user = repo.authUser() ?: return null
         val index = repo.accounts.indexOfFirst { it.user.id == user.id }
         return LoginInfo(user.profilePicture, user.name, index)
@@ -133,7 +137,7 @@ abstract class AuthAPI {
 
     @Deprecated("Use SyncRepo instead")
     suspend fun getPersonalLibrary(): SyncAPI.LibraryMetadata? =
-        (toRepo() as? SyncRepo)?.library()?.getOrThrow()
+        (this as? SyncAPI)?.let { SyncRepo(it) }?.library()?.getOrThrow()
 
     class LoginInfo(
         val profilePicture: String? = null,

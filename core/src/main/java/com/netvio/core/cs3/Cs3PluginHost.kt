@@ -434,6 +434,9 @@ internal object Cs3PluginHost {
         }
     }
 
+    // DEPRECATION: plugin Resources binding below needs the deprecated
+    // Resources constructor (see comment at the call site).
+    @Suppress("DEPRECATION")
     private fun loadPluginLocked(id: String, name: String, url: String?): Loaded {
         val context = ctx()
         val file = pluginFile(id)
@@ -473,6 +476,9 @@ internal object Cs3PluginHost {
                 AssetManager::class.java
                     .getMethod("addAssetPath", String::class.java)
                     .invoke(assets, file.absolutePath)
+                // Deprecated constructor is the only way to bind a
+                // plugin-private AssetManager; createConfigurationContext
+                // would share the app AssetManager and leak plugin assets.
                 instance.resources = Resources(
                     assets,
                     context.resources.displayMetrics,

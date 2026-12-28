@@ -582,11 +582,6 @@ object P2pStreamingEngine {
                 throw java.io.IOException("Direct download failed with HTTP $code")
             }
 
-            if (resp.body == null) {
-                resp.close()
-                throw java.io.IOException("Direct download received empty body")
-            }
-
             // Zero-duplication single-write pipeline:
             // Libtorrent writes verified pieces directly to cacheDir/payload/<canonicalHash>/...
             // OkHttp drains the loopback socket to drive demands and compute real-time download speed.
