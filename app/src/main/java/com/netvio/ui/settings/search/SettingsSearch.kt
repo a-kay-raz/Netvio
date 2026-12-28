@@ -45,6 +45,15 @@ fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
         icon = Icons.Outlined.PlayCircleOutline
     ),
     SettingsSearchEntry(
+        id = "video_decoder",
+        title = "Video decoder",
+        description = "MPV decoder Auto, HW, HW+ or SW; Exo hardware acceleration",
+        category = SettingsCategory.General,
+        page = SettingsPage.Playback,
+        keywords = listOf("decoder", "hardware", "acceleration", "hw", "sw", "gpu"),
+        icon = Icons.Outlined.PlayCircleOutline
+    ),
+    SettingsSearchEntry(
         id = "stream_quality",
         title = "Default Stream Quality",
         description = "Set preferred resolution (Auto, 1080p, 720p, 480p)",

@@ -133,6 +133,11 @@ fun PlaybackSettingsPage(
     val playerEngine by prefsRepo.playerEngine.collectAsState(
         initial = com.netvio.data.preferences.PreferencesRepository.ENGINE_MPV
     )
+    // MPV decoder pick: same decoderModeMpv pref the in-player
+    // decoder pill reads/writes, so both stay in sync.
+    val decoderModeMpv by prefsRepo.decoderModeMpv.collectAsState(
+        initial = com.netvio.data.preferences.PreferencesRepository.DECODER_AUTO
+    )
     val settingsScope = rememberCoroutineScope()
 
     var showResetDialog by remember { mutableStateOf(false) }
@@ -324,12 +329,73 @@ fun PlaybackSettingsPage(
             )
         }
 
-        // 3. Hardware Video Acceleration Row (Exo only: it
-        // feeds the Exo SW/HW mapping; MPV uses its own
-        // in-player HW+ / HW / SW / Auto decoder pick)
+        // 3. Decoder row, per engine: MPV gets the same
+        // Auto / HW / HW+ / SW selection as the in-player
+        // decoder pill (same decoderModeMpv pref); Exo gets
+        // the Hardware video acceleration on/off toggle.
         if (playerEngine ==
-            com.netvio.data.preferences.PreferencesRepository.ENGINE_EXO
+            com.netvio.data.preferences.PreferencesRepository.ENGINE_MPV
         ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    drawLine(
+                        color = SettingsTokens.HairlineDivider,
+                        start = Offset(0f, size.height),
+                        end = Offset(size.width, size.height),
+                        strokeWidth = SettingsTokens.HairlineWidth.toPx()
+                    )
+                }
+                .padding(vertical = 15.dp)
+        ) {
+            Text(
+                text = "Video decoder",
+                style = TextStyle(
+                    fontFamily = AppFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    lineHeight = 19.sp,
+                    color = SettingsTokens.TextWhite96
+                )
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Auto lets MPV choose; HW/HW+ use the GPU, SW uses the CPU",
+                style = TextStyle(
+                    fontFamily = AppFontFamily,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = SettingsTokens.TextWhite54
+                )
+            )
+
+            MonochromeSegmentedPillRow(
+                options = listOf(
+                    com.netvio.data.preferences.PreferencesRepository.DECODER_AUTO,
+                    com.netvio.data.preferences.PreferencesRepository.DECODER_HW,
+                    com.netvio.data.preferences.PreferencesRepository.DECODER_HW_PLUS,
+                    com.netvio.data.preferences.PreferencesRepository.DECODER_SW
+                ),
+                selected = decoderModeMpv,
+                onSelected = { mode ->
+                    settingsScope.launch {
+                        prefsRepo.setDecoderModeMpv(mode)
+                    }
+                },
+                hazeState = hazeState,
+                labelProvider = { mode ->
+                    when (mode) {
+                        com.netvio.data.preferences.PreferencesRepository.DECODER_HW -> "HW"
+                        com.netvio.data.preferences.PreferencesRepository.DECODER_HW_PLUS -> "HW+"
+                        com.netvio.data.preferences.PreferencesRepository.DECODER_SW -> "SW"
+                        else -> "Auto"
+                    }
+                }
+            )
+        }
+        } else {
         OpenSettingsToggleRow(
             title = "Hardware video acceleration",
             titleBadge = {
