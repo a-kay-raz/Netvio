@@ -1589,12 +1589,13 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         }
         if (gains != null) {
             // Makeup gain: dialogue louder overall, not
-            // just EQ shape (Low +3 / Med +6 / High +9 dB,
-            // matching Exo input gain).
+            // just EQ shape (Low +6 / Med +9 / High +12 dB,
+            // matching Exo input gain; every level above
+            // the both-off +5 dB default lift).
             val makeupDb = when (dspBoostLevel) {
-                1 -> 3
-                2 -> 6
-                else -> 9
+                1 -> 6
+                2 -> 9
+                else -> 12
             }
             parts += "volume=${makeupDb}dB"
         }

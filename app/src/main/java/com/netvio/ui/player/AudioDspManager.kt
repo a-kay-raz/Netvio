@@ -33,11 +33,14 @@ object AudioDspMath {
 
     // Makeup gain per dialogue level (dB): overall loudness
     // lift on top of the EQ shape, limiter-capped at T_LIM.
+    // Every level stays clearly above the both-off default
+    // lift (+5 dB) even after the EQ bass/treble cuts, so
+    // turning dialogue boost on never sounds quieter.
     fun getMakeupGainDb(level: DialogueBoostLevel): Float = when (level) {
         DialogueBoostLevel.OFF -> 0.0f
-        DialogueBoostLevel.LOW -> 3.0f
-        DialogueBoostLevel.MEDIUM -> 6.0f
-        DialogueBoostLevel.HIGH -> 9.0f
+        DialogueBoostLevel.LOW -> 6.0f
+        DialogueBoostLevel.MEDIUM -> 9.0f
+        DialogueBoostLevel.HIGH -> 12.0f
     }
 
     // Volume lift for the current DSP state: default

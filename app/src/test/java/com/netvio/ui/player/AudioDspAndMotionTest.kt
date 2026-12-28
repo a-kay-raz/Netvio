@@ -39,9 +39,9 @@ class AudioDspAndMotionTest {
     @Test
     fun testDialogueMakeupGain() {
         assertEquals(0.0f, AudioDspMath.getMakeupGainDb(DialogueBoostLevel.OFF), EPSILON)
-        assertEquals(3.0f, AudioDspMath.getMakeupGainDb(DialogueBoostLevel.LOW), EPSILON)
-        assertEquals(6.0f, AudioDspMath.getMakeupGainDb(DialogueBoostLevel.MEDIUM), EPSILON)
-        assertEquals(9.0f, AudioDspMath.getMakeupGainDb(DialogueBoostLevel.HIGH), EPSILON)
+        assertEquals(6.0f, AudioDspMath.getMakeupGainDb(DialogueBoostLevel.LOW), EPSILON)
+        assertEquals(9.0f, AudioDspMath.getMakeupGainDb(DialogueBoostLevel.MEDIUM), EPSILON)
+        assertEquals(12.0f, AudioDspMath.getMakeupGainDb(DialogueBoostLevel.HIGH), EPSILON)
     }
 
     @Test
@@ -59,14 +59,15 @@ class AudioDspAndMotionTest {
             AudioDspMath.getVolumeBoostDb(DialogueBoostLevel.OFF, true),
             EPSILON,
         )
-        // Dialogue on: dialogue makeup only, no stacking.
+        // Dialogue on: dialogue makeup only, no stacking,
+        // and always above the both-off default lift.
         assertEquals(
-            3.0f,
+            6.0f,
             AudioDspMath.getVolumeBoostDb(DialogueBoostLevel.LOW, false),
             EPSILON,
         )
         assertEquals(
-            9.0f,
+            12.0f,
             AudioDspMath.getVolumeBoostDb(DialogueBoostLevel.HIGH, true),
             EPSILON,
         )

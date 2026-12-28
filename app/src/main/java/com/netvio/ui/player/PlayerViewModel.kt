@@ -70,9 +70,9 @@ enum class AspectRatioMode(val label: String) {
 
 enum class DialogueBoostLevel(val label: String, val gainMb: Int) {
     OFF("Off", 0),
-    LOW("Low (+3 dB)", 300),
-    MEDIUM("Medium (+6 dB)", 600),
-    HIGH("High (+9 dB)", 900)
+    LOW("Low (+6 dB)", 600),
+    MEDIUM("Medium (+9 dB)", 900),
+    HIGH("High (+12 dB)", 1200)
 }
 
 enum class SleepTimerOption(val minutes: Int, val label: String) {
