@@ -144,6 +144,9 @@ dependencies {
     // MainActivity is an AppCompatActivity so CS3 plugin
     // settings dialog fragments have a FragmentManager host.
     implementation("androidx.appcompat:appcompat:1.7.0")
+    // Theme.Netvio parent is Theme.Material3: plugin settings
+    // dialogs build Material widgets needing Material attrs.
+    implementation("com.google.android.material:material:1.12.0")
 
     // Jetpack Compose
     implementation(platform(libs.androidx.compose.bom))

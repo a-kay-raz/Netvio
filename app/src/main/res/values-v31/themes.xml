@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Parent must stay AppCompat on every API level: MainActivity is an
-         AppCompatActivity and crashes instantly with a non-AppCompat theme. -->
-    <style name="Theme.Netvio" parent="Theme.AppCompat.NoActionBar">
+    <!-- Parent must stay a Material3 (AppCompat-descendant) theme on every
+         API level: MainActivity is an AppCompatActivity, and CS3 plugin
+         settings dialogs build Material widgets that crash under a plain
+         AppCompat theme (missing Material theme attributes). -->
+    <style name="Theme.Netvio" parent="Theme.Material3.Dark.NoActionBar">
         <!-- Cold start background: Pure OLED Black (#000000) matching AMOLED default -->
         <item name="android:windowBackground">@color/velvet_black</item>
         <item name="android:colorBackground">@color/velvet_black</item>

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Netvio" parent="Theme.AppCompat.NoActionBar">
+    <!-- Material3 parent: CS3 plugin settings dialogs build Material
+         widgets that crash under a plain AppCompat theme. -->
+    <style name="Theme.Netvio" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:windowBackground">@color/velvet_black</item>
         <item name="android:colorBackground">@color/velvet_black</item>
         <item name="android:statusBarColor">@color/velvet_black</item>
