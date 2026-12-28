@@ -23,8 +23,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -45,8 +48,10 @@ import com.netvio.ui.theme.NetvioRadii
 import com.netvio.ui.theme.HairlineWidth
 import com.netvio.ui.theme.HudExitEasing
 import com.netvio.ui.theme.LocalAmoledMode
+import com.netvio.ui.theme.LocalGlassPerformanceMode
 import com.netvio.ui.theme.LocalGlassStyle
 import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.LocalUiBlurEnabled
 import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.OverlayScrim
 import com.netvio.ui.theme.PlayerBottomScrim
@@ -81,11 +86,29 @@ object PlayerTokens {
     /** Near-black label color for text/icons on solid white elements */
     val LabelDark = NetvioColors.TextDark
 
-    /** Video-Overlay Glass: 36% black fill, 0.5dp white 16% hairline, NO blur */
+    /** Video-Overlay Glass: nav-bar glaze hue, denser than nav (less bleed), hairline */
     val VideoOverlayGlassBase = Color.Black.copy(alpha = 0.36f)
     // Combined single composite color for fast rendering without multi-pass over video
     val VideoOverlayGlassFill = Color(0x6A121216)
     val VideoOverlayGlassBorder = NetvioColors.HairlineBorder
+
+    // Nav-bar glass reference (FloatingNavbar LiquidGlassBackdropLayer,
+    // FLOATING_CHROME): glaze alpha 0.24 dark / 0.30 AMOLED, overlay lift
+    // 0.24, rim highlight 0.56, inner rim color bleed 0.22, sheen top
+    // 0.035, optical blur 11dp (Frosted style: 36dp blur, THIN fill
+    // 0.28/0.36, overlay 0.20). Player keeps the same layered look with
+    // slightly less bleed: denser glaze, weaker lift/rim/sheen.
+    const val NavGlassBleedScale: Float = 0.64f
+    const val PlayerGlassOverlayLiftAlpha: Float = 0.15f
+    const val PlayerGlassRimHighlightAlpha: Float = 0.36f
+    const val PlayerGlassInnerRimBleed: Float = 0.14f
+    const val PlayerGlassSheenTopAlpha: Float = 0.022f
+    val PlayerGlassGlazeDark = Color(0xFF14161D).copy(alpha = 0.50f)
+    val PlayerGlassGlazeAmoled = Color(0xFF0A0C12).copy(alpha = 0.56f)
+    val PlayerPanelGlazeDark = Color(0xFF121620).copy(alpha = 0.76f)
+    val PlayerPanelGlazeAmoled = Color(0xFF0A0E16).copy(alpha = 0.80f)
+    const val PlayerPanelOverlayLiftAlpha: Float = 0.08f
+    const val PlayerPanelRimHighlightAlpha: Float = 0.30f
 
     /** Standard Glass (sheets, panels, pills over non-video surfaces) */
     val StandardGlassFill = Color.White.copy(alpha = 0.07f)
@@ -374,10 +397,101 @@ object PlayerTokens {
 fun Context.isLowEndDevice(): Boolean = isLowEndHardware()
 
 /**
- * Video-Overlay Glass Modifier:
- * Dark tint + hairline only. No haze/blur pass over the video surface:
- * the SurfaceView hole-punch is never captured by haze, so the blur only
- * sampled the startup backdrop while still costing a full blur pass.
+ * Nav-bar style layered glass for player surfaces, drawn without any
+ * backdrop capture: glaze fill, cool overlay lift, top sheen and a
+ * specular rim stroke (nav values scaled by [PlayerTokens.NavGlassBleedScale]
+ * for slightly less bleed). True backdrop blur is impossible over the
+ * SurfaceView hole-punch (haze/AGSL never see the video frame, and
+ * wrapping the surface broke it twice), so this is a tint + edge
+ * approximation of the nav material. Nothing here touches the surface.
+ */
+private fun Modifier.playerNavGlass(
+    shape: Shape,
+    glaze: Color,
+    overlayLiftAlpha: Float,
+    rimHighlightAlpha: Float,
+    pressProgress: Float,
+    border: Boolean
+): Modifier = composed {
+    val uiBlurEnabled = LocalUiBlurEnabled.current
+    val glassPerfMode = LocalGlassPerformanceMode.current
+    val reduceMotion = LocalReduceMotion.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lowEnd = remember(context) { context.isLowEndDevice() }
+    val rich = uiBlurEnabled && !glassPerfMode && !lowEnd
+    val press = if (reduceMotion) 0f else pressProgress.coerceIn(0f, 1f)
+    // Perf / blur-off / low-end: denser plain tint, hairline only.
+    val fill = if (rich) {
+        glaze.copy(alpha = (glaze.alpha + press * 0.08f).coerceAtMost(0.92f))
+    } else {
+        glaze.copy(alpha = (glaze.alpha + 0.30f).coerceAtMost(0.94f))
+    }
+    this
+        .clip(shape)
+        .drawBehind {
+            drawRect(fill)
+            if (rich) {
+                // Cool overlay lift (nav crystalHazeTints Overlay layer, weaker).
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFFC4CEE2).copy(alpha = overlayLiftAlpha + press * 0.06f),
+                            Color.Transparent
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width * 0.85f, size.height)
+                    )
+                )
+                // Top sheen (nav SheenTopAlpha 0.035, scaled down).
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = PlayerTokens.PlayerGlassSheenTopAlpha),
+                            Color.Transparent
+                        ),
+                        startY = 0f,
+                        endY = size.height * 0.55f
+                    )
+                )
+                if (border) {
+                    // Specular rim: bright top-left fading to a soft bottom
+                    // edge, plus inner bleed line just inside it.
+                    val outline = shape.createOutline(size, layoutDirection, this)
+                    val path = Path().apply { addOutline(outline) }
+                    val rimBrush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = rimHighlightAlpha + press * 0.14f),
+                            Color.White.copy(alpha = rimHighlightAlpha * 0.35f),
+                            Color.White.copy(alpha = rimHighlightAlpha * 0.55f)
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width, size.height)
+                    )
+                    drawPath(path, rimBrush, style = Stroke(width = 0.9.dp.toPx()))
+                    drawPath(
+                        path,
+                        Color(0xFFC4CEE2).copy(alpha = PlayerTokens.PlayerGlassInnerRimBleed),
+                        style = Stroke(width = 1.9.dp.toPx())
+                    )
+                }
+            }
+        }
+        .then(
+            if (border && !rich) {
+                Modifier.border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, shape)
+            } else {
+                Modifier
+            }
+        )
+}
+
+/**
+ * Video-Overlay Glass Modifier (all player buttons, pills, dock, center
+ * cluster, top bar, UpNext/skip/failover pills): nav-bar layered glass
+ * with slightly less bleed. No haze/blur pass over the video surface:
+ * the SurfaceView hole-punch is never captured, so blur only sampled
+ * the startup backdrop while costing a full pass (and wrapping the
+ * surface in haze/layers caused the black-screen bugs).
  */
 fun Modifier.videoOverlayGlass(
     shape: Shape = PlayerTokens.RadiusCircle,
@@ -385,40 +499,34 @@ fun Modifier.videoOverlayGlass(
     pressProgress: Float = 0f
 ): Modifier = composed {
     val isAmoled = LocalAmoledMode.current
-    val baseFill = if (isAmoled) {
-        PlayerTokens.VideoOverlayGlassFill
-    } else {
-        NetvioGlassTokens.chromeFill(isAmoled = false)
-    }
-    // Press feedback lightens the tint (no blur/edge shader pass).
-    val fillColor = baseFill.copy(
-        alpha = (baseFill.alpha + pressProgress.coerceIn(0f, 1f) * 0.10f)
-            .coerceAtMost(0.92f)
+    playerNavGlass(
+        shape = shape,
+        glaze = if (isAmoled) PlayerTokens.PlayerGlassGlazeAmoled else PlayerTokens.PlayerGlassGlazeDark,
+        overlayLiftAlpha = PlayerTokens.PlayerGlassOverlayLiftAlpha,
+        rimHighlightAlpha = PlayerTokens.PlayerGlassRimHighlightAlpha,
+        pressProgress = pressProgress,
+        border = true
     )
-    this
-        .clip(shape)
-        .background(fillColor, shape)
-        .border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, shape)
 }
 
 /**
- * Sheet / Panel Glass Modifier:
- * Near-opaque dark tint + hairline (no blur pass over video; see
- * [videoOverlayGlass]). Readable over bright frames without haze cost.
+ * Sheet / Panel Glass Modifier (side panels, sheets, episode/cast
+ * panels): same nav material, denser glaze for reading surfaces
+ * (nav sheet glaze 0.58/0.64 -> player 0.76/0.80, less bleed).
  */
 fun Modifier.sheetGlass(
     shape: Shape = PlayerTokens.RadiusSheet,
     border: Boolean = true
 ): Modifier = composed {
     val isAmoled = LocalAmoledMode.current
-    val bgColor = if (isAmoled) Color(0xF2050507) else Color(0xF0141418)
-    this
-        .clip(shape)
-        .background(bgColor, shape)
-        .then(
-            if (border) Modifier.border(HairlineWidth, PlayerTokens.SheetGlassBorder, shape)
-            else Modifier
-        )
+    playerNavGlass(
+        shape = shape,
+        glaze = if (isAmoled) PlayerTokens.PlayerPanelGlazeAmoled else PlayerTokens.PlayerPanelGlazeDark,
+        overlayLiftAlpha = PlayerTokens.PlayerPanelOverlayLiftAlpha,
+        rimHighlightAlpha = PlayerTokens.PlayerPanelRimHighlightAlpha,
+        pressProgress = 0f,
+        border = border
+    )
 }
 
 /**
