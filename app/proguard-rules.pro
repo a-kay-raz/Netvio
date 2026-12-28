@@ -133,3 +133,5 @@
 -dontwarn com.uwetrottmann.**
 -dontwarn org.conscrypt.**
 -dontwarn androidx.**
+
+-dontwarn coil3.**
