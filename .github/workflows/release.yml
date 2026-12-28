@@ -11,11 +11,16 @@ on:
         type: string
 
 jobs:
+  # One runner per ABI, in parallel. Each job builds only its ABI via
+  # -PnetvioAbi (see splits in app/build.gradle.kts) and uploads the APK
+  # as an artifact for the release job.
   build-release:
-    name: Build & Publish Release APK
+    name: Build Release APK (${{ matrix.abi }})
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a]
 
     steps:
       - name: Checkout Repository
@@ -30,23 +35,24 @@ jobs:
           java-version: '17'
 
       # Gradle dependencies + wrapper + build cache (org.gradle.caching=true,
-      # local build cache lives under ~/.gradle/caches). GitHub auto-evicts
-      # caches unused for 7 days and applies a 10 GB per-repo LRU limit, so
-      # no manual removal step is needed.
+      # local build cache lives under ~/.gradle/caches). Cache is per ABI so
+      # the parallel jobs never overwrite each other's cache. GitHub
+      # auto-evicts caches unused for 7 days and applies a 10 GB per-repo
+      # LRU limit, so no manual removal step is needed.
       - name: Cache Gradle dependencies, wrapper and build cache
         uses: actions/cache@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-v2-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml', 'gradle.properties') }}
+          key: ${{ runner.os }}-gradle-v2-${{ matrix.abi }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml', 'gradle.properties') }}
           restore-keys: |
-            ${{ runner.os }}-gradle-v2-
+            ${{ runner.os }}-gradle-v2-${{ matrix.abi }}-
 
       - name: Grant Execute Permission for Gradlew
         run: chmod +x gradlew
 
-      - name: Build Release APKs (arm64-v8a + armeabi-v7a)
+      - name: Build Release APK (${{ matrix.abi }})
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -57,10 +63,35 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > app/release-keystore.p12
             export KEYSTORE_FILE=release-keystore.p12
           fi
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease --no-daemon -PnetvioAbi=${{ matrix.abi }}
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ matrix.abi }}
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  # Publishes only when a tag was given; without a tag the build jobs above
+  # still run (artifacts only) and this job is skipped.
+  publish-release:
+    name: Publish GitHub Release
+    if: ${{ inputs.tag != '' }}
+    needs: build-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download APK artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: apk-*
+          path: release-apks
+          merge-multiple: true
 
       - name: Create GitHub Release
-        if: ${{ inputs.tag != '' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag }}
@@ -69,4 +100,4 @@ jobs:
           prerelease: ${{ contains(inputs.tag, '-') }}
           generate_release_notes: true
           files: |
-            app/build/outputs/apk/release/*.apk
+            release-apks/*.apk

@@ -26,11 +26,17 @@ android {
     }
 
     // Separate APK per ABI (arm64-v8a + armeabi-v7a), no universal APK.
+    // CI matrix jobs pass -PnetvioAbi=<abi> to build one ABI per runner;
+    // without the property both ABIs build as before.
+    val netvioAbi = (project.findProperty("netvioAbi") as String?)?.takeIf { it.isNotBlank() }
+    require(netvioAbi == null || netvioAbi in listOf("arm64-v8a", "armeabi-v7a")) {
+        "netvioAbi must be arm64-v8a or armeabi-v7a, was: $netvioAbi"
+    }
     splits {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "armeabi-v7a")
+            if (netvioAbi != null) include(netvioAbi) else include("arm64-v8a", "armeabi-v7a")
             isUniversalApk = false
         }
     }
