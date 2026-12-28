@@ -117,10 +117,24 @@ dependencies {
     // those classes or plugin settings screens fail resolution.
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
+    // Plugin settings toggle handlers reference host classes
+    // the dialog itself never inflates (PreferenceManager,
+    // WebView helpers, Custom Tabs, CardView/ConstraintLayout
+    // in plugin layouts). Missing any one crashes the app on
+    // toggle tap with NoClassDefFoundError, so carry the same
+    // AndroidX surface the CloudStream host app carries.
+    implementation("androidx.preference:preference:1.2.1")
+    implementation("androidx.cardview:cardview:1.0.0")
+    implementation("androidx.constraintlayout:constraintlayout:2.2.1")
+    implementation("androidx.webkit:webkit:1.12.1")
+    implementation("androidx.browser:browser:1.8.0")
     implementation(platform(libs.androidx.compose.bom))
     implementation("androidx.compose.runtime:runtime")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    // Compose Material (M2): plugin Compose settings dialogs
+    // build M2 Switch/Button, not only Material3.
+    implementation("androidx.compose.material:material")
 }

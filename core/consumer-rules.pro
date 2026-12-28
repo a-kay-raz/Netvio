@@ -62,3 +62,17 @@
 -dontwarn com.uwetrottmann.**
 -dontwarn org.conscrypt.**
 -dontwarn androidx.**
+# Plugin settings toggle path host classes: keep whole.
+-keep class androidx.preference.** { *; }
+-keep class androidx.cardview.** { *; }
+-keep class androidx.constraintlayout.** { *; }
+-keep class androidx.webkit.** { *; }
+-keep class androidx.browser.** { *; }
+-keep class androidx.datastore.** { *; }
+-keep class androidx.compose.material.* { *; }
+-keep class androidx.compose.material.ripple.** { *; }
+-keep interface androidx.preference.** { *; }
+-keep interface androidx.webkit.** { *; }
+-keep interface androidx.browser.** { *; }
+-keep interface androidx.datastore.** { *; }
+-keep interface androidx.compose.material.* { *; }

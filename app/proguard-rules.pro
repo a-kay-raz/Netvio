@@ -42,6 +42,24 @@
 -keep class androidx.transition.** { *; }
 -keep class androidx.cursoradapter.** { *; }
 -keep class androidx.loader.** { *; }
+# Plugin-visible AndroidX the settings dialog toggle path
+# touches (preference write, webview, custom tabs, layouts,
+# datastore): obfuscating/stripping these crashes on toggle.
+-keep class androidx.preference.** { *; }
+-keep class androidx.cardview.** { *; }
+-keep class androidx.constraintlayout.** { *; }
+-keep class androidx.webkit.** { *; }
+-keep class androidx.browser.** { *; }
+-keep class androidx.datastore.** { *; }
+-keep class androidx.percentlayout.** { *; }
+-keep class androidx.print.** { *; }
+-keep class androidx.compose.material.* { *; }
+-keep class androidx.compose.material.ripple.** { *; }
+-keep interface androidx.preference.** { *; }
+-keep interface androidx.webkit.** { *; }
+-keep interface androidx.browser.** { *; }
+-keep interface androidx.datastore.** { *; }
+-keep interface androidx.compose.material.* { *; }
 -keep interface androidx.core.** { *; }
 -keep interface androidx.lifecycle.** { *; }
 -keep interface androidx.fragment.** { *; }
