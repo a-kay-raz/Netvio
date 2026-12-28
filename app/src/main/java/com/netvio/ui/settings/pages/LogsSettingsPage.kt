@@ -138,10 +138,16 @@ fun LogsSettingsPage(
                     type = "text/plain"
                     putExtra(Intent.EXTRA_SUBJECT, "Netvio ${tab.title} $stamp")
                     putExtra(Intent.EXTRA_STREAM, uri)
-                    putExtra(Intent.EXTRA_TEXT, fileName)
+                    // No EXTRA_TEXT: with type text/plain receivers prefer the
+                    // text extra and ignore the stream, sharing the file name
+                    // instead of the file.
+                    clipData = ClipData.newUri(context.contentResolver, fileName, uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                context.startActivity(Intent.createChooser(intent, "Share ${tab.title}"))
+                val chooser = Intent.createChooser(intent, "Share ${tab.title}").apply {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(chooser)
             }
             LogActionButton("Clear") {
                 if (tab == LogTab.Player) NetvioLog.clearPlayer() else NetvioLog.clearApp()
