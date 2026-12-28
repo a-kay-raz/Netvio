@@ -102,20 +102,109 @@ object NetvioLog {
         Regex("""(?i)\b(token|api[_-]?key|apikey|password|secret|authorization|cookie)\s*[:=]\s*[^\s,;]+""")
     private val BEARER = Regex("""(?i)Bearer\s+[A-Za-z0-9._\-]+""")
 
-    private val playerTagHints = listOf(
-        "mpv", "exo", "player", "p2p", "torrent", "audiodsp", "playback",
-        "media3", "nextlib", "cast", "dlna", "subtitle", "netvioplayer"
+    /**
+     * Classification rule: player logs tab = ALL player logs, app logs tab =
+     * ALL app logs, unclassified = app. Order matters:
+     *
+     * 1. Crash lines always go to app, even when the stack names player
+     *    classes (AndroidRuntime / FATAL EXCEPTION).
+     * 2. Exact tags from this codebase (grepped, every Log tag) win over
+     *    keyword hints, so e.g. Supabase "playback batch" sync lines and
+     *    MediaDetails "cast load" (cast members) stay in app, while every
+     *    PlayerViewModel / engine / subtitle / P2P line stays in player.
+     * 3. Unknown tags (library/framework/plugin logs in our process) fall
+     *    back to player tag/message keyword hints.
+     * 4. Anything else is app. Nothing is dropped.
+     */
+    private val playerTags = setOf(
+        // This codebase
+        "netvioplayer", "playerviewmodel", "netviompv", "netvioexo",
+        "audiodspmanager", "externalplaybackhelper", "externalsubtitleengine",
+        "subtitleparser", "asssubtitleparser", "p2pstreamingengine",
+        "netviop2pdiag",
+        // Stream-source / trailer data source feeding a player surface
+        "refreshablesource", "ytchunkedds"
     )
+
+    private val appTags = setOf(
+        // This codebase (MainActivity is mixed, handled below)
+        "configbackupmanager", "appdatabase", "atomicjsonstore",
+        "mediasyncmanager", "supabasesyncmanager", "supabaserestclient",
+        "downloaddiag", "downloadengine", "downloadrepository",
+        "downloadservice", "mediadetailsviewmodel", "homeviewmodel",
+        "searchviewmodel", "cs3addonsviewmodel", "cs3manager",
+        "storagesettings", "cloudflarekiller", "addonmetaparser",
+        "euth_cf_spike", "tmdbbridge", "imagecroputils",
+        "inappyoutubeextractor",
+        // Direct NetvioLog / crash handler
+        "netvio", "crash"
+    )
+
+    // Unknown-tag fallback: library/framework player tags (media3,
+    // libmpv/ffmpeg, NextLib, MediaCodec, cast, surface, audio).
+    private val playerTagHints = listOf(
+        "mpv", "player", "playback", "media3", "nextlib", "ffmpeg",
+        "mediacodec", "acodec", "ccodec", "decoder", "surface", "subtitle",
+        "torrent", "p2p", "audiodsp", "chromecast", "mediarouter",
+        "dlna", "audiotrack", "watchdog", "failover"
+    )
+
+    // "cast"/"exo" as plain substrings would also match Podcast/Broadcast
+    // and unrelated exo* names, so they get shape checks instead.
+    private fun isPlayerTagHint(t: String): Boolean {
+        if (playerTagHints.any { t.contains(it) }) return true
+        if (t.startsWith("exo") || t.contains("exoplayer")) return true
+        if (t.contains("podcast") || t.contains("broadcast") ||
+            t.contains("forecast")
+        ) return false
+        return t.startsWith("cast") || t.endsWith("cast") ||
+            t.contains("castsession") || t.contains("castdevice") ||
+            t.contains("castsocket")
+    }
+
     private val playerMessageHints = listOf(
-        "mpv_log", "startup watchdog", "surface not valid", "black screen",
-        "buffering", "seek", "first frame", "playback error", "decoder"
+        "mpv", "libmpv", "exoplayer", "media3", "nextlib", "ffmpeg",
+        "mediacodec", "decoder", "hwdec", "buffering", "rebuffer",
+        "seek", "seeking", "subtitle", "opensubtitles", "torrent",
+        "magnet:", "failover", "watchdog", "audio dsp", "audiodsp",
+        "playback", "picture-in-picture", "picture in picture",
+        "chromecast", "cast session", "cast device", "google cast",
+        "dlna", "first frame", "black screen", "no frame",
+        "dropped frames", "surface not valid", "surfaceview",
+        "surfacecreated", "surfacedestroyed", "surfacechanged",
+        "video surface", "surface is null", "surface abandoned"
+    )
+
+    // Short keywords need word boundaries: "pip" must not match
+    // "pipeline", "p2p"/"dsp"/"exo" must not match inside other words.
+    private val playerMessagePatterns = listOf(
+        Regex("""\bpip\b"""),
+        Regex("""\bp2p\b"""),
+        Regex("""\bdsp\b"""),
+        Regex("""\bexo\b"""),
+        Regex("""\bcasting\b""")
     )
 
     private fun isPlayerLine(tag: String, message: String): Boolean {
         val t = tag.lowercase()
-        if (playerTagHints.any { t.contains(it) }) return true
         val m = message.lowercase()
-        return playerMessageHints.any { m.contains(it) }
+        // 1. Crash stack stays in app, player frames included.
+        if (t == "androidruntime" || t == "crash" ||
+            m.startsWith("fatal exception")
+        ) return false
+        // 2. Exact codebase tags.
+        if (t in playerTags) return true
+        if (t == "mainactivity") {
+            // Mixed tag: PiP is player, OAuth/deep links are app.
+            return playerMessagePatterns[0].containsMatchIn(m) ||
+                m.contains("picture-in-picture") ||
+                m.contains("picture in picture")
+        }
+        if (t in appTags) return false
+        // 3. Unknown tags: keyword hints.
+        if (isPlayerTagHint(t)) return true
+        if (playerMessageHints.any { m.contains(it) }) return true
+        return playerMessagePatterns.any { it.containsMatchIn(m) }
     }
 
     /**
@@ -129,7 +218,10 @@ object NetvioLog {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             app("E", "Crash", "${thread.name}: ${error.javaClass.simpleName}: ${error.message}")
-            error.stackTrace.take(12).forEach { app("E", "Crash", "  at $it") }
+            // Full stack incl. causes, in app logs (capped, not truncated
+            // to the top frames where the root cause is usually missing).
+            error.stackTraceToString().lineSequence().take(60)
+                .forEach { app("E", "Crash", it) }
             previous?.uncaughtException(thread, error)
         }
 
@@ -154,8 +246,8 @@ object NetvioLog {
                 val match = logcatLine.find(raw) ?: return@forEachLine
                 val (level, tag, message) = match.destructured
                 val cleanTag = tag.trim()
-                // Skip chatty framework noise that is not ours to debug.
-                if (cleanTag.startsWith("chatty") || cleanTag == "Process") return@forEachLine
+                // Nothing dropped: unclassified (incl. chatty/Process
+                // framework lines) lands in app logs via isPlayerLine.
                 if (isPlayerLine(cleanTag, message)) {
                     player(level, cleanTag, message)
                 } else {
