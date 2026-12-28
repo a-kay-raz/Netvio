@@ -37,6 +37,9 @@ import com.netvio.ui.player.engine.PlayerEngine
 import com.netvio.ui.player.engine.TrackKind
 import com.netvio.ui.player.subtitles.AssSubtitleParser
 import com.netvio.data.preferences.PreferencesRepository
+import com.netvio.ui.details.downloads.BestMatchConfig
+import com.netvio.ui.details.downloads.BestMatchSourceType
+import com.netvio.ui.details.downloads.DownloadTokens
 import com.netvio.ui.player.subtitles.SubtitleCue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -549,8 +552,14 @@ class PlayerViewModel(
         return active
     }
 
-    /** User's preferred quality height, used to rank sources by "best for the user". */
-    @Volatile private var sortPrefHeight: Int = 1080
+    /**
+     * Stream & Quality configuration (Settings > Playback > Streaming &
+     * Quality) — the same rules that order the Choose Stream link box.
+     * Details Play auto-pick, prime fast-start, auto-upgrade and the
+     * sources order all follow this ranking; there is no separate
+     * audio/seek scoring for auto-play anymore.
+     */
+    @Volatile private var streamConfig: BestMatchConfig = BestMatchConfig()
 
     init {
         // Engine is created lazily on surface attach / first
@@ -585,8 +594,8 @@ class PlayerViewModel(
         observeUserPreferences()
         registerNetworkCallback()
         viewModelScope.launch {
-            preferencesRepository.defaultQuality.collect { q ->
-                sortPrefHeight = qualityPreferenceHeight(q)
+            preferencesRepository.bestMatchConfig.collect { config ->
+                streamConfig = config
             }
         }
         viewModelScope.launch {
@@ -2775,19 +2784,10 @@ class PlayerViewModel(
                                 val matched = key?.let { k ->
                                     servers.firstOrNull { matchesPreselectedStreamKey(it.streamSource, k) }
                                 }
-                                val target = matched ?: run {
-                                    val watchdogHasDebrid = resolveUserHasDebrid()
-                                    val watchdogPref = preferencesRepository.defaultQuality.firstOrNull() ?: "Auto"
-                                    val watchdogHeight = when {
-                                        watchdogPref.contains("4K", ignoreCase = true) || watchdogPref.contains("2160", ignoreCase = true) -> 2160
-                                        watchdogPref.contains("720", ignoreCase = true) -> 720
-                                        else -> 1080
-                                    }
-                                    servers.filter { it.id !in failedServerIds && it.healthCategory != ServerHealthCategory.UNWATCHABLE }
-                                        .maxByOrNull { scoreServerForInitialAutoPlay(it, watchdogHasDebrid, watchdogHeight) }
-                                        ?: servers.firstOrNull { it.id !in failedServerIds }
-                                        ?: servers.firstOrNull()
-                                }
+                                val target = matched
+                                    ?: pickBestAutoPlayCandidate(servers)
+                                    ?: servers.firstOrNull { it.id !in failedServerIds }
+                                    ?: servers.firstOrNull()
                                 if (target != null) {
                                     if (matched != null) userExplicitServerSelection = true
                                     this@PlayerViewModel.preselectedStreamKey = null
@@ -2826,8 +2826,7 @@ class PlayerViewModel(
                     }
                     streamResult = StreamResult(collectedStreams, collectedSubtitles)
                     val sortedPreloaded = deduplicateAndSortServers(preloadedOptions, hasDebrid = hasDebrid)
-                    val prefHeight = qualityPreferenceHeight(preferencesRepository.defaultQuality.firstOrNull() ?: "Auto")
-                    val bestPreloaded = pickBestAutoPlayCandidate(sortedPreloaded, hasDebrid, prefHeight)
+                    val bestPreloaded = pickBestAutoPlayCandidate(sortedPreloaded)
                     if (bestPreloaded != null) {
                         hasStartedPlayback = true
                         playbackStartTimestampMs = System.currentTimeMillis()
@@ -2913,10 +2912,7 @@ class PlayerViewModel(
                                 // must win over the 0ms prime candidate and the 450ms window.
                                 val needsStart = preselectedStreamKey == null && !userExplicitServerSelection && (!hasStartedPlayback || (_uiState.value.smartFailoverEnabled && (_uiState.value.errorMessage != null || _uiState.value.userError != null || (curSelected != null && curSelected.id in failedServerIds))))
                                 if (needsStart && !option.isCloudStream) {
-                                    val prefQualityStr = preferencesRepository.defaultQuality.firstOrNull() ?: "Auto"
-                                    val prefHeight = qualityPreferenceHeight(prefQualityStr)
-
-                                    if (isPrimeCandidate(option, hasDebrid, prefHeight)) {
+                                    if (isPrimeCandidate(option, hasDebrid)) {
                                         // Immediate 0ms start for prime candidate
                                         fastStartJob?.cancel()
                                         fastStartJob = null
@@ -2934,7 +2930,7 @@ class PlayerViewModel(
                                             fastStartJob = viewModelScope.launch {
                                                 delay(readinessWindowMs)
                                                 if (isActive && !hasStartedPlayback) {
-                                                    val bestServer = pickBestAutoPlayCandidate(_uiState.value.availableServers, hasDebrid, prefHeight)
+                                                    val bestServer = pickBestAutoPlayCandidate(_uiState.value.availableServers)
                                                     if (bestServer != null) {
                                                         hasStartedPlayback = true
                                                         playbackStartTimestampMs = System.currentTimeMillis()
@@ -2948,7 +2944,7 @@ class PlayerViewModel(
                                         }
                                     } else {
                                         // Recovery from failed server
-                                        val bestServer = pickBestAutoPlayCandidate(_uiState.value.availableServers, hasDebrid, prefHeight)
+                                        val bestServer = pickBestAutoPlayCandidate(_uiState.value.availableServers)
                                         if (bestServer != null) {
                                             playbackStartTimestampMs = System.currentTimeMillis()
                                             withContext(Dispatchers.Main) {
@@ -2960,28 +2956,21 @@ class PlayerViewModel(
                                 } else if (hasStartedPlayback && !userExplicitServerSelection && !autoUpgradedOnce && curSelected != null && !option.isCloudStream) {
                                     val withinUpgradeWindow = !videoFrameRendered || (System.currentTimeMillis() - playbackStartTimestampMs <= 8_000L)
                                     if (withinUpgradeWindow && option.id !in failedServerIds && option.healthCategory != ServerHealthCategory.UNWATCHABLE) {
-                                        val prefHeight = sortPrefHeight
-                                        val curHeight = parseResolutionHeight(curSelected.resolutionLabel.ifBlank { curSelected.streamSource.quality })
-                                        val newHeight = parseResolutionHeight(option.resolutionLabel.ifBlank { option.streamSource.quality })
-                                        val curMatchesPref = if (prefHeight >= 2160) curHeight >= 2160 else curHeight == prefHeight
-                                        val newMatchesPref = if (prefHeight >= 2160) newHeight >= 2160 else newHeight == prefHeight
-                                        val curAudioTier = SmartStreamSelection.resolveAudioMatchTier(curSelected.audioLanguages, curSelected.isMultiAudio, userPreferredAudioLanguage)
-                                        val newAudioTier = SmartStreamSelection.resolveAudioMatchTier(option.audioLanguages, option.isMultiAudio, userPreferredAudioLanguage)
-                                        val audioImproved = userPreferredAudioLanguage?.takeIf { it.isNotBlank() && it != "auto" } != null &&
-                                            curAudioTier in setOf(AudioMatchTier.UNKNOWN, AudioMatchTier.MISMATCH) &&
-                                            newAudioTier in setOf(AudioMatchTier.EXACT, AudioMatchTier.MULTI_EXPLICIT)
-                                        val curScore = scoreServerForInitialAutoPlay(curSelected, hasDebrid, prefHeight)
-                                        val newScore = scoreServerForInitialAutoPlay(option, hasDebrid, prefHeight)
-                                        // Upgrade if current stream did NOT match user's preferred quality/audio (or had weaker match confidence)
-                                        // and the newly arrived stream matches preferred quality/audio with a significantly better score (+45).
-                                        val shouldUpgrade = (audioImproved && newScore >= curScore + 45.0 && option.streamSource.matchScore >= 0.70) ||
-                                                (!curMatchesPref && newMatchesPref && newScore >= curScore + 45.0 && option.streamSource.matchScore >= 0.75) ||
-                                                (curSelected.streamSource.matchScore < 0.80 && option.streamSource.matchScore >= 0.80 && newScore >= curScore + 60.0)
+                                        // Same Stream & Quality rules as the link box: upgrade
+                                        // only when the newly arrived stream ranks ahead of the
+                                        // playing one under the user's configuration.
+                                        val rankedIds = rankServerOptions(
+                                            _uiState.value.availableServers.filter { !it.isCloudStream && it.id !in failedServerIds }
+                                        ).map { it.id }
+                                        val curRank = rankedIds.indexOf(curSelected.id)
+                                        val newRank = rankedIds.indexOf(option.id)
+                                        val shouldUpgrade = newRank >= 0 && curRank > newRank &&
+                                                option.streamSource.matchScore >= 0.70
                                         if (shouldUpgrade) {
                                             autoUpgradedOnce = true
                                             fastStartJob?.cancel()
                                             fastStartJob = null
-                                            android.util.Log.i("PlayerViewModel", "Auto-upgrading initial stream from ${curSelected.label} (score=$curScore) to better match ${option.label} (score=$newScore)")
+                                            android.util.Log.i("PlayerViewModel", "Auto-upgrading initial stream from ${curSelected.label} to config-ranked ${option.label}")
                                             withContext(Dispatchers.Main) {
                                                 val resumePos = (pendingDeferredSeekMs ?: engine?.positionMs?.value?.takeIf { it > 0L } ?: resumePosition ?: 0L).coerceAtLeast(0L)
                                                 _uiState.update { it.copy(isLoading = false, userError = null, errorMessage = null, selectedServer = option) }
@@ -3062,8 +3051,7 @@ class PlayerViewModel(
                     }
                     streamResult = StreamResult(collectedStreams, collectedSubtitles)
                     val sortedPreloaded = deduplicateAndSortServers(preloadedOptions, hasDebrid = hasDebrid)
-                    val prefHeight = qualityPreferenceHeight(preferencesRepository.defaultQuality.firstOrNull() ?: "Auto")
-                    val bestPreloaded = pickBestAutoPlayCandidate(sortedPreloaded, hasDebrid, prefHeight)
+                    val bestPreloaded = pickBestAutoPlayCandidate(sortedPreloaded)
                     if (bestPreloaded != null) {
                         hasStartedPlayback = true
                         playbackStartTimestampMs = System.currentTimeMillis()
@@ -3198,7 +3186,7 @@ class PlayerViewModel(
                         _uiState.value.availableServers.firstOrNull { matchesPreselectedStreamKey(it.streamSource, key) }
                     }
                     val bestServer = preselectedServer
-                        ?: pickBestAutoPlayCandidate(_uiState.value.availableServers, hasDebrid, prefHeight)
+                        ?: pickBestAutoPlayCandidate(_uiState.value.availableServers)
                     if (bestServer != null) {
                         if (preselectedServer != null) userExplicitServerSelection = true
                         this@PlayerViewModel.preselectedStreamKey = null
@@ -4764,161 +4752,68 @@ class PlayerViewModel(
         }
     }
 
+    /**
+     * Ranks player server options with the exact Choose Stream link-box
+     * rules ([DownloadTokens.rankPlaybackStreams] + [streamConfig]):
+     * quality tier, size cap, source type, then pick order. The first
+     * result is the stream Details Play auto-plays.
+     */
+    internal fun rankServerOptions(
+        options: List<ServerSourceOption>
+    ): List<ServerSourceOption> {
+        if (options.size <= 1) return options
+        val items = options.map { option ->
+            com.netvio.core.streams.StreamItem(
+                name = option.label,
+                title = option.description,
+                url = option.streamSource.url,
+                infoHash = option.streamSource.infoHash,
+                quality = option.resolutionLabel.ifBlank { option.streamSource.quality },
+                size = option.size ?: option.streamSource.size,
+                addonName = option.addonNames.firstOrNull() ?: option.serverName,
+                addonId = option.streamSource.addonId ?: "",
+                streamType = if (option.isTorrent) "torrent" else option.streamSource.streamType,
+                seeders = option.seeders ?: option.streamSource.seeders,
+                isCached = option.isCached || option.streamSource.isCached
+            )
+        }
+        val ranked = DownloadTokens.rankPlaybackStreams(items, streamConfig)
+        val position = java.util.IdentityHashMap<com.netvio.core.streams.StreamItem, Int>()
+        ranked.forEachIndexed { index, item -> position[item] = index }
+        return options
+            .mapIndexed { index, option -> option to (position[items[index]] ?: Int.MAX_VALUE) }
+            .sortedBy { it.second }
+            .map { it.first }
+    }
+
     private fun pickBestAutoPlayCandidate(
-        servers: List<ServerSourceOption>,
-        hasDebrid: Boolean,
-        prefHeight: Int
+        servers: List<ServerSourceOption>
     ): ServerSourceOption? {
+        // Safety guards stay: cloud download streams are manual-pick only,
+        // failed and unwatchable sources never auto-play. Within the
+        // eligible pool the Stream & Quality configuration decides —
+        // no audio/seek scoring on top of it.
         val eligible = servers.filter { !it.isCloudStream && it.id !in failedServerIds }
         if (eligible.isEmpty()) return null
         val healthy = eligible.filter { it.healthCategory != ServerHealthCategory.UNWATCHABLE }
         val pool = healthy.ifEmpty { eligible }
-        return pool.maxByOrNull { scoreServerForInitialAutoPlay(it, hasDebrid, prefHeight) }
-    }
-
-    fun scoreServerForInitialAutoPlay(
-        option: ServerSourceOption,
-        hasDebrid: Boolean,
-        preferredQualityHeight: Int = 1080,
-        preferredAudioLanguage: String? = userPreferredAudioLanguage
-    ): Double {
-        if (option.isCloudStream) return -5000.0
-        var score = 0.0
-        val src = option.streamSource
-        val url = src.url.lowercase()
-        val isTorrent = option.isTorrent || src.infoHash != null || url.startsWith("magnet:") || url.startsWith("torrent:") || url.startsWith("torrent://") || com.netvio.core.p2p.extractP2pStreamRequest(src.url, src.infoHash) != null
-
-        // 1. Health & Transport Reliability Tier
-        if (option.healthCategory == ServerHealthCategory.UNWATCHABLE || option.id in failedServerIds) {
-            score -= 1000.0
-        } else {
-            if (!isTorrent || hasDebrid) {
-                when (option.healthCategory) {
-                    ServerHealthCategory.EXCELLENT -> score += 320.0
-                    ServerHealthCategory.AVERAGE -> score += 300.0
-                    ServerHealthCategory.POOR -> score += 150.0
-                    null -> score += 250.0
-                    ServerHealthCategory.UNWATCHABLE -> score -= 1000.0
-                }
-            } else {
-                val seeders = option.seeders ?: src.seeders ?: 0
-                when {
-                    seeders >= 50 -> score += 150.0
-                    seeders >= 25 -> score += 100.0
-                    seeders >= 10 -> score += 50.0
-                    seeders >= 3 -> score += 20.0
-                    else -> score -= 50.0
-                }
-            }
-        }
-
-        // 2. Match Confidence Tier
-        val matchScore = src.matchScore
-        if (matchScore >= 0.80) {
-            score += 200.0
-        } else if (matchScore >= 0.65) {
-            score += 100.0
-        } else if (matchScore > 0.0) {
-            score += (matchScore * 100.0)
-        }
-        if (src.isOfficialProvider) {
-            score += 60.0
-        }
-
-        // 3. Resolution & Codec Compatibility Tier
-        val height = parseResolutionHeight(option.resolutionLabel.ifBlank { src.quality })
-        val combinedText = "${option.serverName} ${option.label}".lowercase()
-        val isRemux = combinedText.contains("remux")
-        val isDvOnly = (combinedText.contains("dovi") || combinedText.contains("dv") || combinedText.contains("dolby vision")) &&
-                !combinedText.contains("hdr10") && !combinedText.contains("hdr")
-        val sizeGb = parseSizeToGb(option.label) ?: parseSizeToGb(option.serverName) ?: 0.0
-        val isHeavyRemux = isRemux && (sizeGb > 20.0 || sizeGb == 0.0)
-
-        when {
-            preferredQualityHeight >= 2160 -> when {
-                height >= 2160 -> score += 220.0
-                height == 1440 -> score += 160.0
-                height == 1080 -> score += 120.0
-                height == 0 -> score += 90.0
-                height == 720 -> score += 80.0
-                else -> score += 40.0
-            }
-            preferredQualityHeight == 1440 -> when {
-                height == 1440 -> score += 220.0
-                height == 1080 -> score += 150.0
-                height >= 2160 -> score += 130.0
-                height == 0 -> score += 100.0
-                height == 720 -> score += 90.0
-                else -> score += 50.0
-            }
-            preferredQualityHeight == 720 -> when {
-                height == 720 -> score += 220.0
-                height == 1080 -> score += 130.0
-                height == 480 -> score += 110.0
-                height == 0 -> score += 100.0
-                height >= 1440 -> score += 70.0
-                else -> score += 50.0
-            }
-            preferredQualityHeight == 480 -> when {
-                height == 480 -> score += 220.0
-                height == 720 -> score += 140.0
-                height == 360 -> score += 110.0
-                height == 0 -> score += 90.0
-                height == 1080 -> score += 90.0
-                else -> score += 40.0
-            }
-            else -> when { // 1080p default / Auto
-                height == 1080 -> score += 200.0
-                height == 720 -> score += 130.0
-                height == 0 -> score += 115.0
-                height >= 2160 -> score += 110.0
-                height == 480 -> score += 80.0
-                else -> score += 50.0
-            }
-        }
-
-        if (isHeavyRemux) {
-            score -= 40.0
-        }
-        if (isDvOnly) {
-            score -= 30.0
-        }
-
-        // Option C: rank verified PROBE_REQUIRED hosts (Tier 2) slightly below ALLOW_DIRECT/HLS/DASH/Debrid
-        // and hold unverified PROBE_REQUIRED hosts below verified ones during initial auto-play scoring.
-        if (SmartStreamSelection.classifyHostSeekTier(src.url) == HostSeekTier.PROBE_REQUIRED) {
-            val probedSeek = lookupProbedSeekability(src.url)
-            score -= if (probedSeek == SeekabilityStatus.SEEKABLE) 40.0 else 120.0
-        }
-
-        // 4. Audio Language Preference Tier (exact > multi+preferred > multi generic > unknown > mismatch)
-        score += SmartStreamSelection.audioPreferenceScore(
-            audioLanguages = option.audioLanguages,
-            isMultiAudio = option.isMultiAudio,
-            preferredAudioCode = preferredAudioLanguage
-        )
-
-        return score
+        return rankServerOptions(pool).firstOrNull()
     }
 
     fun isPrimeCandidate(
         option: ServerSourceOption,
-        hasDebrid: Boolean,
-        prefHeight: Int = 1080,
-        preferredAudioLanguage: String? = userPreferredAudioLanguage
+        hasDebrid: Boolean
     ): Boolean {
         if (option.isCloudStream) return false
         val src = option.streamSource
         if (!src.isOfficialProvider && src.matchScore < 0.80) return false
         if (src.matchScore < 0.75) return false
-        val prefAudio = preferredAudioLanguage?.trim()?.lowercase()
-        if (!prefAudio.isNullOrBlank() && prefAudio != "auto" && prefAudio != "off") {
-            val tier = SmartStreamSelection.resolveAudioMatchTier(
-                audioLanguages = option.audioLanguages,
-                isMultiAudio = option.isMultiAudio,
-                preferredAudioCode = prefAudio
-            )
-            if (tier != AudioMatchTier.EXACT && tier != AudioMatchTier.MULTI_EXPLICIT) return false
+        // Instant start only for a stream the Stream & Quality rules rank
+        // first among what has arrived so far, in the preferred quality
+        // tier. Audio-language scoring no longer gates auto-play.
+        val arrived = _uiState.value.availableServers.filter { !it.isCloudStream }
+        if (arrived.isNotEmpty() && rankServerOptions(arrived).firstOrNull()?.id != option.id) {
+            return false
         }
         val url = src.url.lowercase()
         val isTorrent = src.infoHash != null || url.startsWith("magnet:") || url.startsWith("torrent:") || url.startsWith("torrent://") || com.netvio.core.p2p.extractP2pStreamRequest(src.url, src.infoHash) != null
@@ -4927,13 +4822,27 @@ class PlayerViewModel(
             val isPrimary = _uiState.value.availableServers.firstOrNull()?.id == option.id
             if (seeders < 3 && !isPrimary) return false
         }
+        val configHeight = streamConfig.qualityHeight
         val h = parseResolutionHeight(option.resolutionLabel.ifBlank { src.quality })
         val matchesPreferred = when {
             h <= 0 -> false
-            prefHeight >= 2160 -> h >= 2160
-            else -> h == prefHeight
+            configHeight >= 2160 -> h >= 2160
+            else -> h == configHeight
         }
         if (!matchesPreferred) return false
+        // Preferred source class only: with direct-first a peer torrent
+        // waits for the readiness window; torrent-first flips that.
+        val isPeerTorrent = isTorrent && !option.isCached && !src.isCached
+        when (streamConfig.sourceType) {
+            BestMatchSourceType.DIRECT_FIRST -> if (isPeerTorrent) return false
+            BestMatchSourceType.TORRENT_FIRST -> if (!isPeerTorrent) return false
+            BestMatchSourceType.ANY -> Unit
+        }
+        val capGb = streamConfig.maxSize.maxSizeGb
+        if (capGb != null) {
+            val sizeGb = parseSizeToGb(option.size ?: src.size ?: "")
+            if (sizeGb != null && sizeGb > capGb) return false
+        }
         val combinedText = "${option.serverName} ${option.label}".lowercase()
         if (combinedText.contains("remux")) {
             val sizeGb = parseSizeToGb(option.label) ?: parseSizeToGb(option.serverName) ?: 0.0
@@ -7870,64 +7779,14 @@ class PlayerViewModel(
             }
         }
 
-        // Tier 2: Preserve Distinct Release Variants
-        // Keep cloud download streams strictly at the bottom so non-cloud seekable streams always rank first.
-        val userScores: Map<String, Double> = tier1Deduped.associate { opt ->
-            val cachedBonus = if (hasDebrid && (opt.isCached || opt.streamSource.isCached)) 150.0 else 0.0
-            opt.id to (scoreServerForInitialAutoPlay(opt, hasDebrid, sortPrefHeight) + cachedBonus)
-        }
-        return tier1Deduped.sortedWith(
-            compareBy<ServerSourceOption> { opt ->
-                if (opt.isCloudStream) 1 else 0
-            }.thenBy { opt ->
-                val m = opt.streamSource.matchScore
-                when {
-                    m >= 0.80 -> 0
-                    m >= 0.65 -> 1
-                    else -> 2
-                }
-            }.thenByDescending { opt ->
-                val prefAudio = userPreferredAudioLanguage
-                if (!prefAudio.isNullOrBlank() && prefAudio != "auto") {
-                    when (SmartStreamSelection.resolveAudioMatchTier(opt.audioLanguages, opt.isMultiAudio, prefAudio)) {
-                        AudioMatchTier.EXACT -> 4
-                        AudioMatchTier.MULTI_EXPLICIT -> 3
-                        AudioMatchTier.MULTI_GENERIC -> 2
-                        AudioMatchTier.UNKNOWN -> 1
-                        AudioMatchTier.MISMATCH -> 0
-                    }
-                } else 0
-            }.thenBy { opt ->
-                val res = opt.resolutionLabel.lowercase()
-                when {
-                    res.contains("4k") || res.contains("2160") -> 0
-                    res.contains("1440") || res.contains("2k") -> 1
-                    res.contains("1080") || res.contains("fhd") -> 2
-                    res.contains("720") || res.contains("hd") -> 3
-                    res.contains("auto") -> 4
-                    res.contains("480") || res.contains("sd") -> 5
-                    else -> 6
-                }
-            }.thenBy { opt ->
-                val combined = "${opt.serverName} ${opt.label}".lowercase()
-                when {
-                    combined.contains("remux") -> 0
-                    combined.contains("dovi") || combined.contains("dolby vision") || combined.contains("dv") -> 1
-                    combined.contains("hdr") -> 2
-                    combined.contains("web-dl") || combined.contains("webrip") -> 3
-                    combined.contains("bluray") || combined.contains("bdrip") -> 4
-                    else -> 5
-                }
-            }.thenByDescending { opt ->
-                userScores[opt.id] ?: 0.0
-            }.thenByDescending { opt ->
-                opt.streamSource.matchScore
-            }.thenByDescending { opt ->
-                opt.seeders ?: opt.streamSource.seeders ?: 0
-            }.thenBy { opt ->
-                opt.serverName.lowercase()
-            }
-        ).distinctBy { it.id }
+        // Tier 2: Preserve Distinct Release Variants.
+        // Order follows the same Stream & Quality rules as the Choose
+        // Stream link box, so the first source here is the one Details
+        // Play auto-plays and failover tries next. Cloud download
+        // streams stay strictly at the bottom (manual pick only).
+        val (cloud, playable) = tier1Deduped.partition { it.isCloudStream }
+        return (rankServerOptions(playable) + rankServerOptions(cloud))
+            .distinctBy { it.id }
     }
 
     /**

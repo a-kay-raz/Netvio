@@ -301,9 +301,12 @@ class StreamingPlaybackRegressionTest {
         val keptTorrent = deduped.first { it.streamSource.infoHash == "0123456789abcdef0123456789abcdef01234567" }
         assertEquals(100, keptTorrent.streamSource.seeders)
 
-        // Verify sorting hierarchy: 4K REMUX -> 4K WEB-DL -> 1080p streams
-        assertEquals("remux_4k", deduped[0].id)
-        assertEquals("webdl_4k", deduped[1].id)
+        // Link-box rules (default config): 1080p direct first, then the
+        // 1080p peer torrent, then the 4K variants.
+        assertEquals("d2", deduped[0].id)
+        assertEquals("t2", deduped[1].id)
+        assertEquals("remux_4k", deduped[2].id)
+        assertEquals("webdl_4k", deduped[3].id)
     }
 
     @Test
@@ -339,7 +342,7 @@ class StreamingPlaybackRegressionTest {
     }
 
     @Test
-    fun testScoreServerForInitialAutoPlayPrioritizes1080pHttpOverHeavy4kRemuxAndUnseededP2p() {
+    fun testAutoPlayRankingFollowsStreamQualityConfig() {
         val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
         val vm = PlayerViewModel(app)
 
@@ -347,7 +350,8 @@ class StreamingPlaybackRegressionTest {
             id = "direct_1080p",
             serverName = "FastCDN 1080p",
             resolutionLabel = "1080p",
-            label = "FastCDN 1080p WEB-DL (2.5 GB)",
+            label = "FastCDN 1080p WEB-DL",
+            size = "2.5 GB",
             healthCategory = ServerHealthCategory.EXCELLENT,
             streamSource = com.netvio.core.model.StreamSource(
                 url = "https://cdn.example.com/movie.mp4",
@@ -360,7 +364,9 @@ class StreamingPlaybackRegressionTest {
             id = "remux_4k",
             serverName = "Torrent 4K REMUX",
             resolutionLabel = "4K 2160p",
-            label = "Torrent 4K REMUX Dolby Vision (65 GB)",
+            label = "Torrent 4K REMUX Dolby Vision",
+            size = "65 GB",
+            isTorrent = true,
             healthCategory = ServerHealthCategory.AVERAGE,
             streamSource = com.netvio.core.model.StreamSource(
                 url = "magnet:?xt=urn:btih:remux4khash",
@@ -370,32 +376,11 @@ class StreamingPlaybackRegressionTest {
             )
         )
 
-        val unseededTorrent = ServerSourceOption(
-            id = "unseeded",
-            serverName = "Slow Swarm",
-            resolutionLabel = "1080p",
-            label = "Slow Swarm 1080p (2 seeds)",
-            healthCategory = ServerHealthCategory.UNWATCHABLE,
-            streamSource = com.netvio.core.model.StreamSource(
-                url = "magnet:?xt=urn:btih:unseededhash",
-                quality = "1080p",
-                seeders = 2,
-                matchScore = 0.70
-            )
-        )
-
-        val score1080p = vm.scoreServerForInitialAutoPlay(direct1080p, hasDebrid = false, preferredQualityHeight = 1080)
-        val score4k = vm.scoreServerForInitialAutoPlay(heavy4kRemux, hasDebrid = false, preferredQualityHeight = 1080)
-        val scoreDead = vm.scoreServerForInitialAutoPlay(unseededTorrent, hasDebrid = false, preferredQualityHeight = 1080)
-
-        // 1080p direct CDN stream must score higher than heavy 4K REMUX for initial auto-selection
-        assertTrue("Direct 1080p ($score1080p) should score higher than heavy 4K REMUX ($score4k)", score1080p > score4k)
-        assertTrue("Unwatchable/unseeded torrent should receive large penalty, got $scoreDead", scoreDead < 0.0)
-
-        // When 4K is preferred by user, 4K resolution score increases
-        val score4kPreferred = vm.scoreServerForInitialAutoPlay(heavy4kRemux, hasDebrid = true, preferredQualityHeight = 2160)
-        val score1080pWhen4kPreferred = vm.scoreServerForInitialAutoPlay(direct1080p, hasDebrid = true, preferredQualityHeight = 2160)
-        assertTrue("4K should score higher when preferredQualityHeight is 2160", score4kPreferred > score1080pWhen4kPreferred)
+        // Default config (1080p, 4 GB cap, direct first, smallest):
+        // the 1080p direct stream is what Details Play auto-plays.
+        val ranked = vm.rankServerOptions(listOf(heavy4kRemux, direct1080p))
+        assertEquals("direct_1080p", ranked[0].id)
+        assertEquals("remux_4k", ranked[1].id)
     }
 
     @Test
@@ -436,17 +421,17 @@ class StreamingPlaybackRegressionTest {
 
         assertTrue(
             "High-match 1080p HTTP stream should be prime candidate when audio preference is auto",
-            vm.isPrimeCandidate(primeOpt, hasDebrid = false, prefHeight = 1080, preferredAudioLanguage = "auto")
+            vm.isPrimeCandidate(primeOpt, hasDebrid = false)
         )
-        assertFalse(
-            "Unlabeled 1080p HTTP stream should wait for readiness window when explicit language 'en' is preferred",
-            vm.isPrimeCandidate(primeOpt, hasDebrid = false, prefHeight = 1080, preferredAudioLanguage = "en")
+        assertTrue(
+            "Audio-language preference no longer gates auto-play; config ranking decides",
+            vm.isPrimeCandidate(primeOpt, hasDebrid = false)
         )
         assertTrue(
             "English-labeled 1080p HTTP stream should be prime candidate when 'en' is preferred",
-            vm.isPrimeCandidate(primeOptEn, hasDebrid = false, prefHeight = 1080, preferredAudioLanguage = "en")
+            vm.isPrimeCandidate(primeOptEn, hasDebrid = false)
         )
-        assertFalse("Raw P2P without debrid should not be prime candidate for 0ms start", vm.isPrimeCandidate(rawP2pOpt, hasDebrid = false, prefHeight = 1080))
+        assertFalse("Raw P2P without debrid should not be prime candidate for 0ms start", vm.isPrimeCandidate(rawP2pOpt, hasDebrid = false))
     }
 
     @Test
