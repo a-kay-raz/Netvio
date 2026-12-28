@@ -1,4 +1,4 @@
-package com.netvio.ui.player.engine
+package com.netvio.ui.player
 
 import android.content.Context
 import android.net.Uri
@@ -37,8 +37,6 @@ import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
-import com.netvio.ui.player.AudioDspManager
-import com.netvio.ui.player.DialogueBoostLevel
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -71,7 +69,144 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
-// The player engine: ExoPlayer (Media3) + NextLib
+// Player types for the direct Exo controller.
+//
+// Seeking scope: the UI owns seek increments, the seekbar
+// and scrub behaviour, and simply calls seekTo(targetMs).
+// There is no central seek handler and no exact/keyframe
+// flag on this interface. The engine applies its own
+// seek-during-playback fix rules internally (exact vs
+// keyframe, far-seek coalescing).
+
+enum class TrackKind { AUDIO, SUBTITLE, VIDEO }
+
+enum class PlayerPlaybackState { IDLE, LOADING, READY, ENDED, ERROR }
+
+// Mirrors the core StreamSource subtitle shape
+// (url/language/name/mimeType/headers) without depending
+// on the core model from the player.
+data class ExternalSubtitle(
+    val url: String,
+    val language: String,
+    val label: String,
+    val mimeType: String? = null,
+    val headers: Map<String, String> = emptyMap(),
+)
+
+// Mirrors core com.netvio.core.model.DrmConfig field for
+// field (scheme/licenseUrl/headers/clearKeys). This is a
+// separate engine-layer type; map the core type into it
+// when building an PlayerLoadRequest.
+data class DrmConfig(
+    val scheme: String = "clearkey",
+    val licenseUrl: String? = null,
+    val headers: Map<String, String> = emptyMap(),
+    val clearKeys: Map<String, String> = emptyMap(),
+)
+
+data class PlayerLoadRequest(
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    val startMs: Long = 0L,
+    val externalSubtitles: List<ExternalSubtitle> = emptyList(),
+    val isLive: Boolean = false,
+    val drm: DrmConfig? = null,
+    // Optional explicit User-Agent; when null, a User-Agent
+    // entry in headers wins, else PlayerDefaults.DEFAULT_UA.
+    val userAgent: String? = null,
+    val playWhenReady: Boolean = true,
+)
+
+// id is player-scoped and only meaningful for
+// selectTrack() on the player that emitted it:
+// "audio:<group>:<index>" etc. selectTrack("video:auto")
+// means auto quality.
+data class PlayerTrack(
+    val id: String,
+    val label: String,
+    val language: String? = null,
+    val kind: TrackKind,
+    val selected: Boolean = false,
+    val bitrate: Int? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+)
+
+// One currently-displayed caption cue, for a caption
+// studio / overlay feed. startMs/endMs are media times;
+// -1 when the player does not know them.
+data class PlayerCue(
+    val text: String,
+    val startMs: Long,
+    val endMs: Long,
+)
+
+data class PlayerVideoSize(
+    val width: Int,
+    val height: Int,
+    val rotationDegrees: Int = 0,
+) {
+    val aspectRatio: Float
+        get() = if (width > 0 && height > 0) {
+            if (rotationDegrees % 180 != 0) {
+                height.toFloat() / width.toFloat()
+            } else {
+                width.toFloat() / height.toFloat()
+            }
+        } else {
+            0f
+        }
+}
+
+sealed interface PlayerEvent {
+    data object Ready : PlayerEvent
+    data object FirstFrame : PlayerEvent
+    data object Ended : PlayerEvent
+    data class Error(val message: String, val httpCode: Int = 0) : PlayerEvent
+}
+
+// Decoder mode strings, same values the settings layer
+// persists. sw = FFmpeg extension renderers (applied when
+// the player is created; see ExoPlayerController), others = hardware
+// first with FFmpeg fallback.
+object DecoderModes {
+    const val AUTO = "auto"
+    const val HW = "hw"
+    const val SW = "sw"
+
+    fun normalize(mode: String?): String = when (mode?.trim()?.lowercase()) {
+        HW -> HW
+        "hwplus", "hw+", "hw_plus" -> HW
+        SW -> SW
+        else -> AUTO
+    }
+}
+
+// Aspect mode strings. The surface box / view transform
+// is the UI's job; the player only keeps the baseline fit.
+object AspectModes {
+    const val ORIGINAL = "original"
+    const val FILL = "fill"
+    const val STRETCH = "stretch"
+    const val RATIO_16_9 = "16:9"
+    const val RATIO_4_3 = "4:3"
+
+    fun normalize(mode: String?): String = when (mode?.trim()?.lowercase()) {
+        FILL, "1" -> FILL
+        STRETCH, "2" -> STRETCH
+        RATIO_16_9, "3" -> RATIO_16_9
+        RATIO_4_3, "4" -> RATIO_4_3
+        else -> ORIGINAL
+    }
+}
+
+object PlayerDefaults {
+    const val DEFAULT_UA =
+        "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+}
+
+// The player: ExoPlayer (Media3) + NextLib
 // FFmpeg decoders. The vendored NextLib AAR is the
 // renamed build (libxvcodec.so, libxedia3ext.so, ...)
 // with ELF DT_NEEDED/SONAME and the loadLibrary constant
@@ -84,34 +219,33 @@ import kotlinx.coroutines.flow.StateFlow
 // (300ms, last target only) so rapid far seeks do not
 // fire a range request each. No UI seek rule is imposed.
 @OptIn(UnstableApi::class)
-class ExoEngine(private val ctx: Context) : PlayerEngine {
+class ExoPlayerController(private val ctx: Context) {
 
-    override val kind: EngineKind = EngineKind.EXO
 
     private val _positionMs = MutableStateFlow(0L)
-    override val positionMs: StateFlow<Long> = _positionMs
+    val positionMs: StateFlow<Long> = _positionMs
     private val _durationMs = MutableStateFlow(0L)
-    override val durationMs: StateFlow<Long> = _durationMs
+    val durationMs: StateFlow<Long> = _durationMs
     private val _bufferedMs = MutableStateFlow(0L)
-    override val bufferedMs: StateFlow<Long> = _bufferedMs
+    val bufferedMs: StateFlow<Long> = _bufferedMs
     private val _isPlaying = MutableStateFlow(false)
-    override val isPlaying: StateFlow<Boolean> = _isPlaying
+    val isPlaying: StateFlow<Boolean> = _isPlaying
     private val _isBuffering = MutableStateFlow(false)
-    override val isBuffering: StateFlow<Boolean> = _isBuffering
-    private val _playbackState = MutableStateFlow(EnginePlaybackState.IDLE)
-    override val playbackState: StateFlow<EnginePlaybackState> = _playbackState
+    val isBuffering: StateFlow<Boolean> = _isBuffering
+    private val _playbackState = MutableStateFlow(PlayerPlaybackState.IDLE)
+    val playbackState: StateFlow<PlayerPlaybackState> = _playbackState
     private val _error = MutableStateFlow<String?>(null)
-    override val error: StateFlow<String?> = _error
-    private val _tracks = MutableStateFlow<List<EngineTrack>>(emptyList())
-    override val tracks: StateFlow<List<EngineTrack>> = _tracks
-    private val _cues = MutableStateFlow<List<EngineCue>>(emptyList())
-    override val cues: StateFlow<List<EngineCue>> = _cues
-    private val _videoSize = MutableStateFlow<EngineVideoSize?>(null)
-    override val videoSize: StateFlow<EngineVideoSize?> = _videoSize
+    val error: StateFlow<String?> = _error
+    private val _tracks = MutableStateFlow<List<PlayerTrack>>(emptyList())
+    val tracks: StateFlow<List<PlayerTrack>> = _tracks
+    private val _cues = MutableStateFlow<List<PlayerCue>>(emptyList())
+    val cues: StateFlow<List<PlayerCue>> = _cues
+    private val _videoSize = MutableStateFlow<PlayerVideoSize?>(null)
+    val videoSize: StateFlow<PlayerVideoSize?> = _videoSize
     private val _activeDecoderName = MutableStateFlow<String?>(null)
-    override val activeDecoderName: StateFlow<String?> = _activeDecoderName
-    private val _events = MutableSharedFlow<EngineEvent>(extraBufferCapacity = 16)
-    override val events: SharedFlow<EngineEvent> = _events
+    val activeDecoderName: StateFlow<String?> = _activeDecoderName
+    private val _events = MutableSharedFlow<PlayerEvent>(extraBufferCapacity = 16)
+    val events: SharedFlow<PlayerEvent> = _events
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -172,7 +306,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     @Volatile private var subtitleDelayMs = 0L
     private var pendingCueRunnable: Runnable? = null
 
-    // EngineTrack id -> (group, track index) for the
+    // PlayerTrack id -> (group, track index) for the
     // current Tracks snapshot.
     private var trackRefs: Map<String, Pair<Tracks.Group, Int>> = emptyMap()
 
@@ -386,7 +520,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
             delegate.seek(position, timeUs)
         }
 
-        override fun release() = delegate.release()
+        fun release() = delegate.release()
 
         // Scan forward to the next Matroska cluster header
         // (ID 1F43B675 + size varint + a plausible first
@@ -487,13 +621,13 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         }
     }
 
-    override fun attachSurface(view: View) {
+    fun attachSurface(view: View) {
         val sv = view as? SurfaceView ?: return
         surfaceView = sv
         player?.setVideoSurfaceView(sv)
     }
 
-    override fun detachSurface() {
+    fun detachSurface() {
         surfaceView?.let { player?.clearVideoSurfaceView(it) }
         surfaceView = null
     }
@@ -612,13 +746,13 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
                     // buffering: no spinner while the user
                     // holds playback paused.
                     _isBuffering.value = player?.playWhenReady == true
-                    if (_playbackState.value != EnginePlaybackState.ENDED) {
-                        _playbackState.value = EnginePlaybackState.LOADING
+                    if (_playbackState.value != PlayerPlaybackState.ENDED) {
+                        _playbackState.value = PlayerPlaybackState.LOADING
                     }
                 }
                 Player.STATE_READY -> {
                     _isBuffering.value = false
-                    _playbackState.value = EnginePlaybackState.READY
+                    _playbackState.value = PlayerPlaybackState.READY
                     poll()
                     if (!readyEmitted) {
                         readyEmitted = true
@@ -626,15 +760,15 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
                             "Exo ready seekable=$isSeekable " +
                                 "estimate=$estimateSeekActive"
                         )
-                        _events.tryEmit(EngineEvent.Ready)
+                        _events.tryEmit(PlayerEvent.Ready)
                     }
                 }
                 Player.STATE_ENDED -> {
                     poll()
                     _isBuffering.value = false
                     _isPlaying.value = false
-                    _playbackState.value = EnginePlaybackState.ENDED
-                    _events.tryEmit(EngineEvent.Ended)
+                    _playbackState.value = PlayerPlaybackState.ENDED
+                    _events.tryEmit(PlayerEvent.Ended)
                 }
                 Player.STATE_IDLE -> {
                     _isBuffering.value = false
@@ -656,22 +790,22 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
             _error.value = message
             _isBuffering.value = false
             _isPlaying.value = false
-            _playbackState.value = EnginePlaybackState.ERROR
+            _playbackState.value = PlayerPlaybackState.ERROR
             com.netvio.core.logs.NetvioLog.playerError("Exo error http=$httpCode $message")
-            _events.tryEmit(EngineEvent.Error(message, httpCode))
+            _events.tryEmit(PlayerEvent.Error(message, httpCode))
         }
 
         override fun onRenderedFirstFrame() {
             if (!firstFrameEmitted) {
                 com.netvio.core.logs.NetvioLog.playerEvent("Exo first frame")
                 firstFrameEmitted = true
-                _events.tryEmit(EngineEvent.FirstFrame)
+                _events.tryEmit(PlayerEvent.FirstFrame)
             }
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             if (videoSize.width > 0 && videoSize.height > 0) {
-                _videoSize.value = EngineVideoSize(
+                _videoSize.value = PlayerVideoSize(
                     videoSize.width,
                     videoSize.height,
                     videoSize.unappliedRotationDegrees,
@@ -690,7 +824,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
                 if (text.isEmpty()) {
                     null
                 } else {
-                    EngineCue(text = text, startMs = startMs, endMs = -1L)
+                    PlayerCue(text = text, startMs = startMs, endMs = -1L)
                 }
             }
             publishCues(cues)
@@ -809,7 +943,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     // here, so the start position is set on the media item
     // itself -- the first range request already asks for
     // the right byte range, no play-from-0-then-seek flash.
-    override fun load(request: EngineLoadRequest) {
+    fun load(request: PlayerLoadRequest) {
         com.netvio.core.logs.NetvioLog.playerEvent(
             "Exo load host=${com.netvio.core.logs.NetvioLog.hostOf(request.url)} startMs=${request.startMs} live=${request.isLive}"
         )
@@ -845,7 +979,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         }
         _bufferedMs.value = 0L
         _isBuffering.value = request.playWhenReady
-        _playbackState.value = EnginePlaybackState.LOADING
+        _playbackState.value = PlayerPlaybackState.LOADING
         val exo = ensurePlayer(decoderMode == DecoderModes.SW)
         val headers = request.headers.filterKeys {
             !it.equals("User-Agent", true) && !it.equals("Range", true) &&
@@ -854,7 +988,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         val userAgent = request.userAgent
             ?: request.headers.entries
                 .firstOrNull { it.key.equals("User-Agent", true) }?.value
-            ?: EngineDefaults.DEFAULT_UA
+            ?: PlayerDefaults.DEFAULT_UA
         // A dead seek range request must fail into the retry
         // policy in 20s of no data, not hang on a longer
         // read timeout. Range requests themselves are Exo's
@@ -1173,7 +1307,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         thread.start()
     }
 
-    override fun onTrimMemory(level: Int) {
+    fun onTrimMemory(level: Int) {
         if (level < android.content.ComponentCallbacks2
                 .TRIM_MEMORY_RUNNING_CRITICAL
         ) return
@@ -1214,7 +1348,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     //   and remembered, never lost.
     private var pendingFarSeek: Runnable? = null
 
-    override fun seekTo(ms: Long) {
+    fun seekTo(ms: Long) {
         com.netvio.core.logs.NetvioLog.playerEvent("Exo seek to $ms")
         val exo = player
         if (exo == null || !prepared) {
@@ -1309,29 +1443,29 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         poll()
     }
 
-    override fun play() {
+    fun play() {
         com.netvio.core.logs.NetvioLog.playerEvent("Exo play pos=${_positionMs.value}")
         player?.playWhenReady = true
     }
 
-    override fun pause() {
+    fun pause() {
         com.netvio.core.logs.NetvioLog.playerEvent("Exo pause pos=${_positionMs.value}")
         player?.playWhenReady = false
         _isPlaying.value = false
         _isBuffering.value = false
     }
 
-    override fun setSpeed(speed: Float) {
+    fun setSpeed(speed: Float) {
         this.speed = speed.coerceIn(0.25f, 3.0f)
         applyPrefs()
     }
 
-    override fun setVolume(volume: Float) {
+    fun setVolume(volume: Float) {
         volume01 = volume.coerceIn(0f, 1f)
         applyPrefs()
     }
 
-    override fun setMuted(muted: Boolean) {
+    fun setMuted(muted: Boolean) {
         this.muted = muted
         applyPrefs()
     }
@@ -1356,7 +1490,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         val subs = mutableListOf<ExoTrackChoice>()
         val video = mutableListOf<ExoTrackChoice>()
         val refs = mutableMapOf<String, Pair<Tracks.Group, Int>>()
-        val engineTracks = mutableListOf<EngineTrack>()
+        val engineTracks = mutableListOf<PlayerTrack>()
         for (groupIndex in tracks.groups.indices) {
             val group = tracks.groups[groupIndex]
             for (i in 0 until group.length) {
@@ -1383,7 +1517,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
                         )
                         refs[id] = group to i
                         engineTracks.add(
-                            EngineTrack(
+                            PlayerTrack(
                                 id = id,
                                 label = label,
                                 language = lang.ifBlank { null },
@@ -1398,7 +1532,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
                         subs.add(ExoTrackChoice(id, label, selected, lang, title))
                         refs[id] = group to i
                         engineTracks.add(
-                            EngineTrack(
+                            PlayerTrack(
                                 id = id,
                                 label = label,
                                 language = lang.ifBlank { null },
@@ -1417,7 +1551,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
                             )
                             refs[id] = group to i
                             engineTracks.add(
-                                EngineTrack(
+                                PlayerTrack(
                                     id = id,
                                     label = "${format.height}p",
                                     kind = TrackKind.VIDEO,
@@ -1526,7 +1660,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         exo.trackSelectionParameters = builder.build()
     }
 
-    override fun selectTrack(trackId: String) {
+    fun selectTrack(trackId: String) {
         if (trackId == "audio:auto") {
             selectAudioTrack(null)
             return
@@ -1554,7 +1688,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         }
     }
 
-    override fun disableSubtitles() {
+    fun disableSubtitles() {
         subChoiceLabel = null
         pendingCueRunnable?.let { handler.removeCallbacks(it) }
         pendingCueRunnable = null
@@ -1564,7 +1698,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
 
     // Audio Auto reset: clear the manual pick + override
     // and re-run the default choice (Hindi auto-pick).
-    override fun selectAudioTrack(trackId: String?) {
+    fun selectAudioTrack(trackId: String?) {
         if (trackId != null) {
             selectTrack(trackId)
             return
@@ -1574,14 +1708,14 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         player?.currentTracks?.let { refreshTracks(it) }
     }
 
-    override fun setSubtitleDelayMs(delayMs: Long) {
+    fun setSubtitleDelayMs(delayMs: Long) {
         subtitleDelayMs = delayMs.coerceIn(-30_000L, 30_000L)
     }
 
     // Cue feed offset: positive delay holds each cue group
     // back before publishing (a newer group replaces the
     // held one); zero/negative publishes at once.
-    private fun publishCues(cues: List<EngineCue>) {
+    private fun publishCues(cues: List<PlayerCue>) {
         pendingCueRunnable?.let { handler.removeCallbacks(it) }
         pendingCueRunnable = null
         val delay = subtitleDelayMs
@@ -1674,14 +1808,14 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     // player exists is session-scoped: it applies to the
     // next engine instance, not by rebuilding renderers
     // mid-playback. Set it before the first load.
-    override fun setDecoderMode(mode: String) {
+    fun setDecoderMode(mode: String) {
         decoderMode = DecoderModes.normalize(mode)
     }
 
     // Buffer size is read at player creation only
     // (LoadControl is construction-time): a change
     // mid-session applies to the next engine instance.
-    override fun setBufferSizeMb(sizeMb: Int) {
+    fun setBufferSizeMb(sizeMb: Int) {
         bufferSizeMb = sizeMb.coerceIn(16, 100)
     }
 
@@ -1689,7 +1823,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     // AudioSink capabilities are fixed when renderers
     // are built): a change mid-session applies to the
     // next engine instance.
-    override fun setAudioPassthrough(enabled: Boolean) {
+    fun setAudioPassthrough(enabled: Boolean) {
         audioPassthrough = enabled
     }
 
@@ -1699,7 +1833,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     // player's audio session, same parameters the old
     // Netvio player used. Both off applies the default
     // volume lift; passthrough applies no DSP.
-    override fun setAudioDsp(
+    fun setAudioDsp(
         dialogueBoostLevel: Int,
         nightModeDrc: Boolean,
     ) {
@@ -1735,7 +1869,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     // Exo does not letterbox a raw SurfaceView, so aspect
     // modes are applied by the UI sizing/scaling the
     // surface box; the engine only records the mode.
-    override fun setAspectMode(mode: String) {
+    fun setAspectMode(mode: String) {
         aspectMode = AspectModes.normalize(mode)
     }
 
@@ -1751,7 +1885,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         pendingSeekMs = -1L
     }
 
-    override fun release() {
+    fun release() {
         if (released) return
         released = true
         // Player exit: stop prefetch, release the player,
@@ -1795,7 +1929,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         diskCacheDir = null
         _isPlaying.value = false
         _isBuffering.value = false
-        _playbackState.value = EnginePlaybackState.IDLE
+        _playbackState.value = PlayerPlaybackState.IDLE
     }
 
     private companion object {

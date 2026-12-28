@@ -23,18 +23,6 @@ import com.netvio.core.util.CharsetNormalizer
 import com.netvio.ui.util.UserError
 import com.netvio.ui.util.toUserError
 import com.netvio.data.local.PlaybackHistoryEntity
-import com.netvio.ui.player.engine.AspectModes
-import com.netvio.ui.player.engine.DecoderModes
-import com.netvio.ui.player.engine.EngineEvent
-import com.netvio.ui.player.engine.EngineFactory
-import com.netvio.ui.player.engine.EngineKind
-import com.netvio.ui.player.engine.EngineLoadRequest
-import com.netvio.ui.player.engine.EnginePlaybackState
-import com.netvio.ui.player.engine.EngineTrack
-import com.netvio.ui.player.engine.EngineVideoSize
-import com.netvio.ui.player.engine.ExternalSubtitle
-import com.netvio.ui.player.engine.PlayerEngine
-import com.netvio.ui.player.engine.TrackKind
 import com.netvio.ui.player.subtitles.AssSubtitleParser
 import com.netvio.data.preferences.PreferencesRepository
 import com.netvio.ui.details.downloads.BestMatchConfig
@@ -205,7 +193,6 @@ data class PlayerUiState(
     val activeVideoDecoderName: String? = null,
     val activeAudioDecoderName: String? = null,
     val playerInstanceVersion: Int = 0,
-    val engineKind: EngineKind = EngineKind.EXO,
     val controlsVisible: Boolean = true,
     val hasPrevEpisode: Boolean = false,
     val hasNextEpisode: Boolean = false,
@@ -304,13 +291,13 @@ class PlayerViewModel(
     private val _uiState = MutableStateFlow(PlayerUiState())
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
-    // The one live engine (Exo). Created lazily by
-    // ensureEngine().
-    private var engine: PlayerEngine? = null
-    private var engineJobs: List<Job> = emptyList()
+    // The one live controller (Exo). Created lazily by
+    // ensureController().
+    private var controller: ExoPlayerController? = null
+    private var controllerJobs: List<Job> = emptyList()
     private var attachedSurface: SurfaceView? = null
-    private val _videoSize = MutableStateFlow<EngineVideoSize?>(null)
-    val videoSize: StateFlow<EngineVideoSize?> = _videoSize.asStateFlow()
+    private val _videoSize = MutableStateFlow<PlayerVideoSize?>(null)
+    val videoSize: StateFlow<PlayerVideoSize?> = _videoSize.asStateFlow()
     private var activePlaybackSource: StreamSource? = null
     private var activePlaybackSubtitles: List<SubtitleTrack> = emptyList()
     private var activePlaybackIsOffline: Boolean = false
@@ -398,7 +385,7 @@ class PlayerViewModel(
         .build()
 
     @Volatile
-    private var lastEngineTracks: List<EngineTrack> = emptyList()
+    private var lastPlayerTracks: List<PlayerTrack> = emptyList()
     private val failedServerIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val failedAudioTrackIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val probedHlsAudioUrls = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -409,8 +396,8 @@ class PlayerViewModel(
     private var pendingSeekAtMs: Long = 0L
     private var seekDebounceJob: Job? = null
     // True between a source/episode switch decision and
-    // the new source actually reaching the engine
-    // (playStreamSourceInternal). Until then the engine
+    // the new source actually reaching the controller
+    // (playStreamSourceInternal). Until then the controller
     // still reports the OLD source's position/duration:
     // the ticker must not publish that stale duration,
     // fake-land the resume guard on the old position, or
@@ -418,7 +405,7 @@ class PlayerViewModel(
     private var awaitingSourceLoad: Boolean = false
 
     // Seek hold: from the moment a seek/start position is
-    // requested until the engine position actually lands
+    // requested until the controller position actually lands
     // there, the UI shows the target. Engine position
     // readings in between are the stale pre-seek position;
     // publishing them made the seekbar jump back to the
@@ -439,7 +426,7 @@ class PlayerViewModel(
 
     private fun seekHoldLanded(
         posMs: Long,
-        state: EnginePlaybackState,
+        state: PlayerPlaybackState,
         buffering: Boolean
     ): Boolean {
         val target = pendingSeekTargetMs ?: return true
@@ -451,11 +438,11 @@ class PlayerViewModel(
         // Engines publish the held target as their position
         // until the seek lands, so pos == target on the
         // first tick proves nothing: require a settled
-        // engine (READY, not buffering) plus a minimum age
+        // controller (READY, not buffering) plus a minimum age
         // before near/passed counts as landed, or the hold
         // clears instantly and the resume guard marks a
         // fake LANDED on the held value.
-        val settled = state == EnginePlaybackState.READY &&
+        val settled = state == PlayerPlaybackState.READY &&
             !buffering && ageMs >= 350L
         if (!settled) return false
         val nearTarget = when {
@@ -468,13 +455,13 @@ class PlayerViewModel(
             (target < pendingSeekFromMs && posMs < target)
         if (passed) return true
         // Keyframe landing can sit a few seconds off the
-        // target; once the engine is READY and not
+        // target; once the controller is READY and not
         // buffering and the position moved toward the
         // target, the seek has landed where it will land.
         val movedToward = (target > pendingSeekFromMs &&
             posMs > pendingSeekFromMs) ||
             (target < pendingSeekFromMs && posMs < pendingSeekFromMs)
-        return state == EnginePlaybackState.READY && !buffering &&
+        return state == PlayerPlaybackState.READY && !buffering &&
             ageMs >= 1_000L && movedToward
     }
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -520,7 +507,7 @@ class PlayerViewModel(
     private var autoUpgradedOnce: Boolean = false
     private var userPreferredAudioLanguage: String? = null
     // Volume composition: audio-focus duck and the
-    // sleep-timer fade share the engine's one volume
+    // sleep-timer fade share the controller's one volume
     // slot, so each owns a factor and the applied
     // volume is their product (neither overwrites the
     // other back to full).
@@ -604,10 +591,10 @@ class PlayerViewModel(
 
     init {
         // Engine is created lazily on surface attach / first
-        // load, so the idle engine never exists.
+        // load, so the idle controller never exists.
         // Seed persisted speed / dialogue boost / Night DRC
         // / manual audio language before the first load so
-        // the first engine instance already carries them.
+        // the first controller instance already carries them.
         try {
             kotlinx.coroutines.runBlocking {
                 val speed = preferencesRepository.playerPlaybackSpeed.first()
@@ -732,7 +719,7 @@ class PlayerViewModel(
                 val resolved = AspectRatioMode.entries.firstOrNull { it.name == savedMode }
                     ?: AspectRatioMode.FIT
                 _uiState.update { it.copy(aspectRatioMode = resolved) }
-                engine?.setAspectMode(aspectModeString(resolved))
+                controller?.setAspectMode(aspectModeString(resolved))
             }
         }
         viewModelScope.launch {
@@ -842,13 +829,12 @@ class PlayerViewModel(
         }
     }
 
-    // ---- Engine layer wiring -------------------------------------------
-    // One live PlayerEngine: Exo for every source, DRM
+    // ---- Player wiring -------------------------------------------
+    // One live Exo controller for every source, DRM
     // included.
 
-    private fun prefEngineKind(): EngineKind = EngineKind.EXO
 
-    private fun decoderModeFor(kind: EngineKind): VideoDecoderMode = try {
+    private fun decoderMode(): VideoDecoderMode = try {
         kotlinx.coroutines.runBlocking {
             // Existing Netvio decoder pref mapping:
             // SOFTWARE (or HW acceleration off with no
@@ -867,10 +853,7 @@ class PlayerViewModel(
         VideoDecoderMode.HARDWARE
     }
 
-    private fun engineDecoderString(
-        kind: EngineKind,
-        mode: VideoDecoderMode
-    ): String =
+    private fun decoderString(mode: VideoDecoderMode): String =
         if (mode == VideoDecoderMode.SOFTWARE) {
             DecoderModes.SW
         } else {
@@ -884,7 +867,6 @@ class PlayerViewModel(
         AspectRatioMode.STRETCH -> AspectModes.STRETCH
     }
 
-    fun getEngine(): PlayerEngine? = engine
 
     fun onTrimMemory(level: Int) {
         com.netvio.core.logs.NetvioLog.playerEvent(
@@ -900,7 +882,7 @@ class PlayerViewModel(
                     .memoryCache?.clear()
             }
         }
-        engine?.onTrimMemory(level)
+        controller?.onTrimMemory(level)
     }
 
     // Light memory snapshot for the player log: own PSS
@@ -923,10 +905,10 @@ class PlayerViewModel(
     private val audioFocusController by lazy {
         AudioFocusController(
             context = getApplication(),
-            isPlaying = { engine?.isPlaying?.value == true },
-            onPause = { engine?.pause() },
+            isPlaying = { controller?.isPlaying?.value == true },
+            onPause = { controller?.pause() },
             onResume = {
-                if (playWhenReadyIntent) engine?.play()
+                if (playWhenReadyIntent) controller?.play()
             },
             onDuckVolume = { factor ->
                 duckVolumeFactor = factor
@@ -944,7 +926,7 @@ class PlayerViewModel(
     private var backgroundPlaybackActive = false
 
     private fun applyComposedVolume() {
-        engine?.setVolume(
+        controller?.setVolume(
             (duckVolumeFactor * sleepFadeVolumeFactor)
                 .coerceIn(0.0f, 1.0f)
         )
@@ -967,16 +949,16 @@ class PlayerViewModel(
             pause()
         }
         BackgroundPlaybackController.isPlaying = {
-            engine?.isPlaying?.value == true
+            controller?.isPlaying?.value == true
         }
         BackgroundPlaybackController.currentTitle = {
             _uiState.value.mediaTitle.ifBlank { "Netvio" }
         }
         BackgroundPlaybackController.positionMs = {
-            engine?.positionMs?.value ?: 0L
+            controller?.positionMs?.value ?: 0L
         }
         BackgroundPlaybackController.durationMs = {
-            engine?.durationMs?.value ?: 0L
+            controller?.durationMs?.value ?: 0L
         }
     }
 
@@ -988,7 +970,7 @@ class PlayerViewModel(
 
     fun onAppStartedWhileVisible() {
         backgroundPlaybackActive = false
-        if (engine?.isPlaying?.value == true) {
+        if (controller?.isPlaying?.value == true) {
             BackgroundPlaybackController.start(getApplication())
         } else {
             BackgroundPlaybackController.refreshNotification(getApplication())
@@ -1003,7 +985,7 @@ class PlayerViewModel(
                     context: Context?,
                     intent: android.content.Intent?
                 ) {
-                    engine?.pause()
+                    controller?.pause()
                 }
             }
             noisyReceiver = receiver
@@ -1028,10 +1010,10 @@ class PlayerViewModel(
     fun attachSurface(view: SurfaceView) {
         val previousView = attachedSurface
         attachedSurface = view
-        val live = ensureEngine()
-        // Re-attach when the engine OR the SurfaceView
+        val live = ensureController()
+        // Re-attach when the controller OR the SurfaceView
         // instance changed: after activity recreate the
-        // remembered view is a new instance and the engine
+        // remembered view is a new instance and the controller
         // must not stay bound to the dead one.
         if (surfaceAttachedTo !== live || previousView !== view) {
             live.attachSurface(view)
@@ -1041,46 +1023,42 @@ class PlayerViewModel(
 
     fun detachSurface(view: SurfaceView) {
         if (attachedSurface === view) {
-            engine?.detachSurface()
+            controller?.detachSurface()
             attachedSurface = null
             surfaceAttachedTo = null
         }
     }
 
-    private var surfaceAttachedTo: PlayerEngine? = null
+    private var surfaceAttachedTo: ExoPlayerController? = null
 
-    private fun releaseEngine(old: PlayerEngine) {
-        engineJobs.forEach { it.cancel() }
-        engineJobs = emptyList()
+    private fun releaseController(old: ExoPlayerController) {
+        controllerJobs.forEach { it.cancel() }
+        controllerJobs = emptyList()
         if (surfaceAttachedTo === old) {
             runCatching { old.detachSurface() }
             surfaceAttachedTo = null
         }
         runCatching { old.release() }
-        if (engine === old) engine = null
-        lastEngineTracks = emptyList()
+        if (controller === old) controller = null
+        lastPlayerTracks = emptyList()
         _videoSize.value = null
     }
 
-    private fun ensureEngine(forceKind: EngineKind? = null): PlayerEngine {
-        val wanted = forceKind ?: engine?.kind ?: prefEngineKind()
-        engine?.let { live ->
-            if (live.kind == wanted) return live
-            releaseEngine(live)
-        }
-        val created = EngineFactory.create(wanted, getApplication<Application>())
-        engine = created
-        val mode = decoderModeFor(wanted)
+    private fun ensureController(): ExoPlayerController {
+        controller?.let { return it }
+        val created = ExoPlayerController(getApplication<Application>())
+        controller = created
+        val mode = decoderMode()
         // Decoder mode before any load: Exo SW is
         // session-scoped and must be set first.
-        created.setDecoderMode(engineDecoderString(wanted, mode))
+        created.setDecoderMode(decoderString(mode))
         created.setAspectMode(aspectModeString(_uiState.value.aspectRatioMode))
         created.setSpeed(_uiState.value.playbackSpeed.coerceIn(0.25f, 3.0f))
         // Settings wiring, before any load: buffer size
         // and audio passthrough are construction-time,
         // dialogue boost / Night DRC
         // carry the current in-player toggle state onto
-        // the new engine instance.
+        // the new controller instance.
         try {
             kotlinx.coroutines.runBlocking {
                 created.setBufferSizeMb(
@@ -1096,22 +1074,21 @@ class PlayerViewModel(
             _uiState.value.dialogueBoostLevel.ordinal,
             _uiState.value.isNightModeDrcEnabled
         )
-        applySubtitleDelayToEngine(created)
+        applySubtitleDelayToController(created)
         _uiState.update {
             it.copy(
-                engineKind = wanted,
                 videoDecoderMode = mode,
                 activeVideoDecoderName = null,
                 activeAudioDecoderName = null,
                 playerInstanceVersion = it.playerInstanceVersion + 1
             )
         }
-        collectEngine(created)
+        collectController(created)
         attachedSurface?.let { surface ->
             created.attachSurface(surface)
             surfaceAttachedTo = created
         }
-        // A fresh engine starts at full volume; carry a
+        // A fresh controller starts at full volume; carry a
         // live duck/fade across the switch.
         if (duckVolumeFactor != 1.0f ||
             sleepFadeVolumeFactor != 1.0f
@@ -1122,18 +1099,18 @@ class PlayerViewModel(
         return created
     }
 
-    private fun collectEngine(live: PlayerEngine) {
-        engineJobs.forEach { it.cancel() }
+    private fun collectController(live: ExoPlayerController) {
+        controllerJobs.forEach { it.cancel() }
         var wasPlaying = false
-        engineJobs = listOf(
+        controllerJobs = listOf(
             viewModelScope.launch {
                 live.isPlaying.collect { playing ->
-                    if (engine !== live) return@collect
+                    if (controller !== live) return@collect
                     _uiState.update { it.copy(isPlaying = playing) }
                     if (!playing && !playWhenReadyIntent &&
                         upNextJob != null &&
                         live.playbackState.value !=
-                        EnginePlaybackState.ENDED
+                        PlayerPlaybackState.ENDED
                     ) {
                         // Pause cancels the Up Next countdown;
                         // it re-arms from the ticker on resume
@@ -1180,7 +1157,7 @@ class PlayerViewModel(
             },
             viewModelScope.launch {
                 live.activeDecoderName.collect { name ->
-                    if (engine !== live) return@collect
+                    if (controller !== live) return@collect
                     _uiState.update {
                         it.copy(activeVideoDecoderName = name)
                     }
@@ -1188,7 +1165,7 @@ class PlayerViewModel(
             },
             viewModelScope.launch {
                 live.isBuffering.collect { buffering ->
-                    if (engine !== live) return@collect
+                    if (controller !== live) return@collect
                     if (buffering && awaitingReadySettle) {
                         readySettleElapsedMs = 0L
                         resumeGuard.onSeekCommitted()
@@ -1203,30 +1180,30 @@ class PlayerViewModel(
             },
             viewModelScope.launch {
                 live.playbackState.collect { state ->
-                    if (engine !== live) return@collect
+                    if (controller !== live) return@collect
                     when (state) {
-                        EnginePlaybackState.READY -> onEngineReady(live)
-                        EnginePlaybackState.LOADING ->
+                        PlayerPlaybackState.READY -> onControllerReady(live)
+                        PlayerPlaybackState.LOADING ->
                             _uiState.update {
                                 it.copy(
                                     isBuffering = playWhenReadyIntent
                                 )
                             }
-                        EnginePlaybackState.IDLE ->
+                        PlayerPlaybackState.IDLE ->
                             _uiState.update { it.copy(isBuffering = false) }
-                        EnginePlaybackState.ENDED -> {
+                        PlayerPlaybackState.ENDED -> {
                             stopBackgroundAudioService()
                             _uiState.update {
                                 it.copy(isBuffering = false, isPlaying = false)
                             }
                         }
-                        EnginePlaybackState.ERROR -> Unit
+                        PlayerPlaybackState.ERROR -> Unit
                     }
                 }
             },
             viewModelScope.launch {
                 live.durationMs.collect { duration ->
-                    if (engine !== live) return@collect
+                    if (controller !== live) return@collect
                     if (duration > 0L && !isCurrentLiveStream &&
                         !_uiState.value.isLiveStream
                     ) {
@@ -1242,8 +1219,8 @@ class PlayerViewModel(
             },
             viewModelScope.launch {
                 live.tracks.collect { tracks ->
-                    if (engine !== live) return@collect
-                    lastEngineTracks = tracks
+                    if (controller !== live) return@collect
+                    lastPlayerTracks = tracks
                     if (tracks.isNotEmpty()) {
                         extractEngineTracks(tracks)
                     }
@@ -1251,10 +1228,10 @@ class PlayerViewModel(
             },
             viewModelScope.launch {
                 live.cues.collect { cues ->
-                    if (engine !== live) return@collect
+                    if (controller !== live) return@collect
                     // External sidecar cues parsed by the
                     // caption studio win (offset support);
-                    // engine cues feed embedded tracks.
+                    // controller cues feed embedded tracks.
                     if (activeSubtitleCues.isNotEmpty()) return@collect
                     if (_uiState.value.selectedSubtitle.id == "off") {
                         if (_currentSubtitleText.value != null) {
@@ -1297,14 +1274,14 @@ class PlayerViewModel(
                 // immediate.
                 var pendingSizeJob: Job? = null
                 live.videoSize.collect { size ->
-                    if (engine !== live) return@collect
+                    if (controller !== live) return@collect
                     pendingSizeJob?.cancel()
                     if (size == null) {
                         _videoSize.value = null
                     } else {
                         pendingSizeJob = viewModelScope.launch {
                             delay(60L)
-                            if (engine === live) {
+                            if (controller === live) {
                                 _videoSize.value = size
                                 updateMediaFormatInfo()
                             }
@@ -1314,18 +1291,18 @@ class PlayerViewModel(
             },
             viewModelScope.launch {
                 live.events.collect { event ->
-                    if (engine !== live) return@collect
+                    if (controller !== live) return@collect
                     when (event) {
-                        EngineEvent.Ready -> Unit
-                        EngineEvent.FirstFrame -> {
+                        PlayerEvent.Ready -> Unit
+                        PlayerEvent.FirstFrame -> {
                             videoFrameRendered = true
                             _uiState.update {
                                 it.copy(userError = null, errorMessage = null)
                             }
                             updateMediaFormatInfo()
                         }
-                        EngineEvent.Ended -> onEngineEnded()
-                        is EngineEvent.Error ->
+                        PlayerEvent.Ended -> onEngineEnded()
+                        is PlayerEvent.Error ->
                             onEngineError(event.message, event.httpCode)
                     }
                 }
@@ -1333,7 +1310,7 @@ class PlayerViewModel(
         )
     }
 
-    private fun onEngineReady(live: PlayerEngine) {
+    private fun onControllerReady(live: ExoPlayerController) {
         starvationConsecutiveSeconds = 0
         val duration = live.durationMs.value.takeIf { it > 0L }
             ?: _uiState.value.durationMs
@@ -1483,8 +1460,8 @@ class PlayerViewModel(
 
     private fun onEngineEnded() {
         com.netvio.core.logs.NetvioLog.playerEvent(
-            "Engine ended pos=${engine?.positionMs?.value} " +
-                "dur=${engine?.durationMs?.value}"
+            "Engine ended pos=${controller?.positionMs?.value} " +
+                "dur=${controller?.durationMs?.value}"
         )
         stopBackgroundAudioService()
         _uiState.update { it.copy(isBuffering = false, isPlaying = false) }
@@ -1493,7 +1470,7 @@ class PlayerViewModel(
         val isLiveOrOfflineEnded = isOfflineEnded ||
             currentType == MediaType.LIVE_TV || isCurrentLiveStream ||
             _uiState.value.isLiveStream
-        val endedDuration = engine?.durationMs?.value
+        val endedDuration = controller?.durationMs?.value
             ?.takeIf { it > 0L } ?: _uiState.value.durationMs
         val endedClipClass = if (_uiState.value.mediaType in listOf(
                 MediaType.MOVIE, MediaType.TV_SERIES, MediaType.ANIME
@@ -1598,7 +1575,7 @@ class PlayerViewModel(
         // duration while LANDED is a dead source, not a
         // finished title -- fail over (smart ON only)
         // instead of marking complete / auto-advancing.
-        val endedPosMs = engine?.positionMs?.value
+        val endedPosMs = controller?.positionMs?.value
             ?.takeIf { it > 0L } ?: _uiState.value.currentPositionMs
         val expectedEndMs = maxOf(
             endedDuration, resumeGuard.expectedDurationMs
@@ -1807,7 +1784,7 @@ class PlayerViewModel(
         // track failed, switch to a compatible audio track;
         // else one SW (FFmpeg on Exo) decoder retry; else the
         // upstream muted-playback warning + next server (the
-        // engine contract has no disable-audio call).
+        // controller contract has no disable-audio call).
         val looksExplicitlyVideo = lower.contains("mediacodecvideorenderer") ||
             lower.contains("video/")
         val looksAudioCause = lower.contains("mediacodecaudiorenderer") ||
@@ -1834,7 +1811,7 @@ class PlayerViewModel(
                         "${fallbackAudio.displayName}..."
                 )
                 selectAudioTrack(fallbackAudio, isUserExplicit = false)
-                if (playWhenReadyIntent) engine?.play()
+                if (playWhenReadyIntent) controller?.play()
                 return
             }
             if (!attemptedFfmpegAudioFallbackForCurrentSource &&
@@ -1863,10 +1840,10 @@ class PlayerViewModel(
         if (lower.contains("subtitle") || lower.contains("subrip") ||
             lower.contains("webvtt") || lower.contains("textrenderer")
         ) {
-            engine?.disableSubtitles()
+            controller?.disableSubtitles()
             _uiState.update { it.copy(selectedSubtitle = SubtitleOption("off", "Off")) }
             showToast("Subtitle parsing error. Disabling subtitle track.")
-            if (playWhenReadyIntent) engine?.play()
+            if (playWhenReadyIntent) controller?.play()
             return
         }
 
@@ -1948,7 +1925,7 @@ class PlayerViewModel(
         // progressive source that explicitly refuses seeking
         // (405/501, mid-stream out-of-range, non-transient seek
         // parser failure) is marked non-seekable cloud once and
-        // reloaded at the seek target on the same engine
+        // reloaded at the seek target on the same controller
         // (direct-seek or fail once more into normal
         // failover). Transient drops / past-EOF 416
         // never poison a healthy server.
@@ -2156,19 +2133,18 @@ class PlayerViewModel(
         persistPreference: Boolean,
         resumePositionMs: Long? = null
     ) {
-        val kind = engine?.kind ?: prefEngineKind()
-        // Preserve paused state across the decoder switch
+                // Preserve paused state across the decoder switch
         // (explicit switch only; auto SW fallback after an
         // error keeps the previous intent).
         if (persistPreference) {
-            playWhenReadyIntent = engine?.isPlaying?.value == true ||
+            playWhenReadyIntent = controller?.isPlaying?.value == true ||
                 _uiState.value.isPlaying ||
                 ((_uiState.value.isLoading ||
                     _uiState.value.isBuffering) && !loadingPauseIntent)
         }
         if (persistPreference) {
             // Persist synchronously: an Exo SW switch
-            // recreates the engine and reads the pref back.
+            // recreates the controller and reads the pref back.
             try {
                 kotlinx.coroutines.runBlocking {
                     preferencesRepository.setPlayerDecoderMode(
@@ -2186,7 +2162,7 @@ class PlayerViewModel(
             )
         }
         // Exo SW/HW is session-scoped: recreate the
-        // engine, set the mode before load, reload
+        // controller, set the mode before load, reload
         // the same source at the resume position.
         val savedSource = activePlaybackSource
             ?: _uiState.value.selectedServer?.streamSource
@@ -2199,11 +2175,11 @@ class PlayerViewModel(
         // switch: guard verifies the landing (and
         // the end-clamp can pull a near-end position
         // back) instead of treating an instant ENDED
-        // on the recreated engine as a finished title.
+        // on the recreated controller as a finished title.
         resumeGuard.prepareSourceSwitch(savedPos)
-        engine?.let { releaseEngine(it) }
-        val created = ensureEngine(forceKind = EngineKind.EXO)
-        created.setDecoderMode(engineDecoderString(kind, mode))
+        controller?.let { releaseController(it) }
+        val created = ensureController()
+        created.setDecoderMode(decoderString(mode))
         _uiState.update { it.copy(videoDecoderMode = mode) }
         if (savedSource != null) {
             _uiState.update {
@@ -2270,12 +2246,12 @@ class PlayerViewModel(
     }
 
     // Embedded subtitles take the offset through the
-    // engine; external sidecars are offset in the cue
+    // controller; external sidecars are offset in the cue
     // lookup here. Never both (double offset). UI offset
-    // positive = subtitles earlier, engine delay positive
+    // positive = subtitles earlier, controller delay positive
     // = later, hence the sign flip.
-    private fun applySubtitleDelayToEngine(
-        live: PlayerEngine? = engine
+    private fun applySubtitleDelayToController(
+        live: ExoPlayerController? = controller
     ) {
         val selected = _uiState.value.selectedSubtitle
         val embedded = selected.id != "off" &&
@@ -2289,7 +2265,7 @@ class PlayerViewModel(
     private fun resolveResumePositionForSwitch(): Long {
         return resumeGuard.resolveResumePositionForSwitch(
             pendingSeekTargetMs = pendingDeferredSeekMs ?: pendingSeekTargetMs,
-            playerPositionMs = engine?.positionMs?.value,
+            playerPositionMs = controller?.positionMs?.value,
             liveProgressMs = _playbackProgress.value.currentPositionMs
         )
     }
@@ -2464,7 +2440,7 @@ class PlayerViewModel(
         // may carry into this one: a stale seek hold or a
         // pending debounced seek would publish/seek the old
         // position on the new episode, and the ticker must
-        // not read the old engine position/duration until
+        // not read the old controller position/duration until
         // the new source actually loads.
         clearSeekHold()
         pendingDeferredSeekMs = null
@@ -2584,11 +2560,11 @@ class PlayerViewModel(
         episodeProgressJob?.cancel()
         subtitleJob?.cancel()
         currentLoadedDetail = null
-        lastEngineTracks = emptyList()
+        lastPlayerTracks = emptyList()
         foundExternalSubtitles.clear()
         suppressPauseSave = true
-        engine?.pause()
-        engine?.setSpeed(nextSessionSpeed)
+        controller?.pause()
+        controller?.setSpeed(nextSessionSpeed)
         pre2xSpeed = nextSessionSpeed
         activeSubtitleCues = emptyList()
         _currentSubtitleCue.value = null
@@ -2708,7 +2684,7 @@ class PlayerViewModel(
                                 ) {
                                     return@withContext
                                 }
-                                val liveDuration = engine?.durationMs?.value?.takeIf { it > 0L } ?: _uiState.value.durationMs
+                                val liveDuration = controller?.durationMs?.value?.takeIf { it > 0L } ?: _uiState.value.durationMs
                                 val isLiveOrOffline = activePlaybackIsOffline || _uiState.value.isOfflinePlayback ||
                                     currentType == MediaType.LIVE_TV || isCurrentLiveStream || _uiState.value.isLiveStream
                                 val reclassified = resumeGuard.updateExpectedDurationAndReclassify(
@@ -2814,7 +2790,7 @@ class PlayerViewModel(
                                         return@withContext
                                     }
                                     val liveDuration =
-                                        engine?.durationMs?.value
+                                        controller?.durationMs?.value
                                             ?.takeIf { it > 0L }
                                             ?: _uiState.value.durationMs
                                     val isLiveOrOffline =
@@ -3028,7 +3004,7 @@ class PlayerViewModel(
                                     try { retriever.release() } catch (_: Throwable) {}
                                 }
                                 // Containers the retriever cannot measure (some MKV/TS)
-                                // keep localDurationMs at 0 here; the player engine
+                                // keep localDurationMs at 0 here; the player controller
                                 // reports the real duration once the file loads and
                                 // the duration collector updates the UI state.
                             }
@@ -3258,7 +3234,7 @@ class PlayerViewModel(
                                         // hasStartedPlayback after setting
                                         // it made every first start a
                                         // "recovery" carrying the previous
-                                        // title/episode engine position
+                                        // title/episode controller position
                                         // instead of the cold resume.
                                         val wasStarted = hasStartedPlayback
                                         hasStartedPlayback = true
@@ -3896,7 +3872,7 @@ class PlayerViewModel(
                                 container = if (currentSource.container != com.netvio.core.model.StreamContainer.AUTO) currentSource.container else resolved.container
                             )
                         } else {
-                            // If Debrid resolution fails, attempt fallback to native P2P engine only if P2P is allowed
+                            // If Debrid resolution fails, attempt fallback to native P2P controller only if P2P is allowed
                             val p2pRequest = if (allowP2p) {
                                 extractP2pStreamRequest(
                                     rawUrl = currentSource.url,
@@ -4250,12 +4226,12 @@ class PlayerViewModel(
         seekToPosition: Long? = null,
         isOffline: Boolean = false
     ) {
-        val live = ensureEngine(forceKind = EngineKind.EXO)
+        val live = ensureController()
         activePlaybackSource = source
         activePlaybackSubtitles = subtitles
         activePlaybackIsOffline = isOffline
-        // The new source reaches the engine below; from
-        // here engine position/duration are this source's.
+        // The new source reaches the controller below; from
+        // here controller position/duration are this source's.
         awaitingSourceLoad = false
         // A pending debounced seek from the previous source
         // must not re-fire on this load: its target was
@@ -4267,7 +4243,7 @@ class PlayerViewModel(
         loadingPauseIntent = false
         startupStallStartMs = null
         videoFrameRendered = false
-        lastEngineTracks = emptyList()
+        lastPlayerTracks = emptyList()
         loadStartedAtMs = System.currentTimeMillis()
         blackScreenFirstPosMs = -1L
         sustainedPlayMs = 0L
@@ -4451,7 +4427,7 @@ class PlayerViewModel(
         live.setAspectMode(aspectModeString(_uiState.value.aspectRatioMode))
         live.setSpeed(_uiState.value.playbackSpeed.coerceIn(0.25f, 3.0f))
         live.load(
-            EngineLoadRequest(
+            PlayerLoadRequest(
                 url = playUrl,
                 headers = requestHeaders,
                 startMs = startMs,
@@ -4466,7 +4442,7 @@ class PlayerViewModel(
                 },
                 isLive = isLive,
                 drm = source.drm?.let { drm ->
-                    com.netvio.ui.player.engine.DrmConfig(
+                    DrmConfig(
                         scheme = drm.scheme,
                         licenseUrl = drm.licenseUrl,
                         headers = drm.headers,
@@ -4479,14 +4455,14 @@ class PlayerViewModel(
                 playWhenReady = playWhenReadyIntent
             )
         )
-        applySubtitleDelayToEngine(live)
+        applySubtitleDelayToController(live)
         // A carried-over subtitle pick re-selects on the new
         // load once tracks arrive (see extractEngineTracks);
-        // until then the engine keeps subtitles OFF.
+        // until then the controller keeps subtitles OFF.
     }
 
-    private fun extractEngineTracks(tracks: List<EngineTrack>) {
-        // Audio panel: Auto + engine audio tracks.
+    private fun extractEngineTracks(tracks: List<PlayerTrack>) {
+        // Audio panel: Auto + controller audio tracks.
         val detectedAudio = mutableListOf<AudioTrackOption>()
         detectedAudio.add(AudioTrackOption("auto", "Auto (Default)", isAuto = true))
         tracks.filter { it.kind == TrackKind.AUDIO }.forEach { track ->
@@ -4524,18 +4500,18 @@ class PlayerViewModel(
         }
 
         // Subtitle panel: Off + external sidecars (already
-        // listed at load) + embedded engine tracks. External
-        // subs also appear as engine tracks; attach their
-        // engine id to the sidecar option instead of
+        // listed at load) + embedded controller tracks. External
+        // subs also appear as controller tracks; attach their
+        // controller id to the sidecar option instead of
         // listing them twice.
-        val engineSubs = tracks.filter { it.kind == TrackKind.SUBTITLE }
-        if (engineSubs.isNotEmpty()) {
+        val playerSubs = tracks.filter { it.kind == TrackKind.SUBTITLE }
+        if (playerSubs.isNotEmpty()) {
             _uiState.update { state ->
                 val external = state.availableSubtitles.filter { it.url != null }
                 val merged = mutableListOf(SubtitleOption("off", "Off"))
                 val claimedEngineIds = mutableSetOf<String>()
                 external.forEach { opt ->
-                    val match = engineSubs.firstOrNull { track ->
+                    val match = playerSubs.firstOrNull { track ->
                         track.id !in claimedEngineIds && (
                             track.label.equals(opt.label, ignoreCase = true) ||
                                 (!opt.language.isNullOrBlank() &&
@@ -4554,7 +4530,7 @@ class PlayerViewModel(
                         }
                     )
                 }
-                engineSubs.filter { it.id !in claimedEngineIds }
+                playerSubs.filter { it.id !in claimedEngineIds }
                     .forEach { track ->
                         merged.add(
                             SubtitleOption(
@@ -4601,17 +4577,17 @@ class PlayerViewModel(
             }
 
             // Carried-over user pick: re-select it on this
-            // load if the engine has subtitles off.
+            // load if the controller has subtitles off.
             val picked = _uiState.value.selectedSubtitle
             val sourceUrl = activePlaybackSource?.url
             if (picked.id != "off" && sourceUrl != null &&
                 subtitleReselectForUrl != sourceUrl &&
-                engineSubs.none { it.selected }
+                playerSubs.none { it.selected }
             ) {
                 val target = _uiState.value.availableSubtitles
                     .firstOrNull { it.id == picked.id }
                     ?.engineTrackId
-                    ?: engineSubs.firstOrNull { track ->
+                    ?: playerSubs.firstOrNull { track ->
                         track.label.equals(picked.label, ignoreCase = true) ||
                             (!picked.language.isNullOrBlank() &&
                                 track.language.equals(
@@ -4621,14 +4597,14 @@ class PlayerViewModel(
                     }?.id
                 if (target != null) {
                     subtitleReselectForUrl = sourceUrl
-                    engine?.selectTrack(target)
+                    controller?.selectTrack(target)
                 }
             }
-            // Subtitle Off syncs the engine: a default-
+            // Subtitle Off syncs the controller: a default-
             // selected embedded track must not keep feeding
             // cues while the panel says Off.
-            if (picked.id == "off" && engineSubs.any { it.selected }) {
-                engine?.disableSubtitles()
+            if (picked.id == "off" && playerSubs.any { it.selected }) {
+                controller?.disableSubtitles()
             }
         }
         maybeAutoSelectDefaultSubtitle()
@@ -5272,7 +5248,7 @@ class PlayerViewModel(
     }
 
     fun rebuildUnifiedQualityOptions(
-        currentTracks: List<EngineTrack> = lastEngineTracks
+        currentTracks: List<PlayerTrack> = lastPlayerTracks
     ) {
         val activeServer = _uiState.value.selectedServer
         val availableServers = _uiState.value.availableServers
@@ -5540,8 +5516,8 @@ class PlayerViewModel(
         // Preserve paused state across the switch: capture
         // intent before the pause below. Failover switches
         // after an error keep the previous intent instead.
-        if (isUserExplicit || engine?.isPlaying?.value == true) {
-            playWhenReadyIntent = engine?.isPlaying?.value == true ||
+        if (isUserExplicit || controller?.isPlaying?.value == true) {
+            playWhenReadyIntent = controller?.isPlaying?.value == true ||
                 _uiState.value.isPlaying ||
                 ((_uiState.value.isLoading ||
                     _uiState.value.isBuffering) && !loadingPauseIntent)
@@ -5565,7 +5541,7 @@ class PlayerViewModel(
         readySettleElapsedMs = 0L
         awaitingReadySettle = false
         lastTickerWallMs = 0L
-        // Until the new source loads, the engine still
+        // Until the new source loads, the controller still
         // reports the old source's position/duration; the
         // ticker must not republish that stale duration or
         // fake-land the guard on the old position.
@@ -5574,7 +5550,7 @@ class PlayerViewModel(
         // Hold the UI at the carried position from the
         // switch decision until the new source lands
         // there; without this the ticker could publish
-        // the old engine position (or, with duration
+        // the old controller position (or, with duration
         // reset below, a position past a zero duration,
         // which the scrubber renders as the end).
         armSeekHold(
@@ -5583,8 +5559,8 @@ class PlayerViewModel(
         )
 
         // 1. Pause immediately to prevent old audio/video bleed;
-        // the new load replaces the current one on the engine.
-        engine?.pause()
+        // the new load replaces the current one on the controller.
+        controller?.pause()
 
         // 2. Stop P2P streaming when switching away from it
         try {
@@ -5750,14 +5726,14 @@ class PlayerViewModel(
             return
         }
 
-        val live = engine ?: return
+        val live = controller ?: return
         when {
             option.isAuto -> live.selectTrack("video:auto")
             option.engineTrackId != null -> live.selectTrack(option.engineTrackId)
             option.height != null -> {
                 // Height-only pick (server tier without an
-                // engine track): nearest engine video track.
-                val target = lastEngineTracks
+                // controller track): nearest controller video track.
+                val target = lastPlayerTracks
                     .filter { it.kind == TrackKind.VIDEO }
                     .minByOrNull {
                         kotlin.math.abs((it.height ?: 0) - option.height)
@@ -5783,7 +5759,7 @@ class PlayerViewModel(
         val curOpt = _uiState.value.selectedQuality
         // Actual playing height, not the selected label
         // (Auto has no height and defaulted to 1080).
-        val actualHeight = lastEngineTracks
+        val actualHeight = lastPlayerTracks
             .firstOrNull { it.kind == TrackKind.VIDEO && it.selected }
             ?.height
             ?: _videoSize.value?.height
@@ -5813,8 +5789,8 @@ class PlayerViewModel(
             viewModelScope.launch {
                 preferencesRepository.setPlayerManualAudioLanguage("")
             }
-            // Reset the engine track too, not just the UI.
-            engine?.selectAudioTrack(null)
+            // Reset the controller track too, not just the UI.
+            controller?.selectAudioTrack(null)
             _uiState.update { state ->
                 val updated = state.availableAudioTracks.map {
                     it.copy(isSelected = it.isAuto)
@@ -5876,7 +5852,7 @@ class PlayerViewModel(
             )
         }
         updateMediaFormatInfo()
-        val live = engine ?: return
+        val live = controller ?: return
         when {
             option.isAuto -> {
                 live.selectAudioTrack(null)
@@ -5895,7 +5871,7 @@ class PlayerViewModel(
     fun selectSubtitle(option: SubtitleOption) {
         try {
             _uiState.update { it.copy(selectedSubtitle = option) }
-            val live = engine
+            val live = controller
             if (option.id == "off") {
                 userSubtitleOffExplicit = true
             } else {
@@ -5913,14 +5889,14 @@ class PlayerViewModel(
                 !option.url.isNullOrBlank() -> {
                     // External sidecar: caption studio renders
                     // the parsed cues (styling + offset); the
-                    // engine track is selected too when this
+                    // controller track is selected too when this
                     // sidecar rode the load request.
                     loadSubtitleCues(option.url, option.headers)
                     option.engineTrackId?.let { live?.selectTrack(it) }
                     showToast("Subtitles: ${option.label}")
                 }
                 option.engineTrackId != null -> {
-                    // Embedded track: engine cues feed the
+                    // Embedded track: controller cues feed the
                     // caption studio (single renderer).
                     activeSubtitleCues = emptyList()
                     _currentSubtitleCue.value = null
@@ -5929,9 +5905,9 @@ class PlayerViewModel(
                     showToast("Subtitles: ${option.label}")
                 }
                 else -> {
-                    // Language-only pick without an engine
+                    // Language-only pick without an controller
                     // track yet: match by language/label.
-                    val match = lastEngineTracks.firstOrNull { track ->
+                    val match = lastPlayerTracks.firstOrNull { track ->
                         track.kind == TrackKind.SUBTITLE && (
                             track.language.equals(option.language, ignoreCase = true) ||
                                 track.label.equals(option.label, ignoreCase = true)
@@ -5944,7 +5920,7 @@ class PlayerViewModel(
                     showToast("Subtitles: ${option.label}")
                 }
             }
-            applySubtitleDelayToEngine(live)
+            applySubtitleDelayToController(live)
         } catch (t: Throwable) {
             android.util.Log.e("PlayerViewModel", "selectSubtitle failed: ${t.message}", t)
             showToast("Failed to enable subtitle")
@@ -6033,7 +6009,7 @@ class PlayerViewModel(
                 if (cues != null) {
                     withContext(Dispatchers.Main) {
                         activeSubtitleCues = cues
-                        val currentPos = (engine?.positionMs?.value ?: 0L) + _uiState.value.subtitleOffsetMs
+                        val currentPos = (controller?.positionMs?.value ?: 0L) + _uiState.value.subtitleOffsetMs
                         val active = cues.firstOrNull { currentPos in it.startMs..it.endMs }
                         _currentSubtitleCue.value = active
                         _currentSubtitleText.value = active?.text
@@ -6072,16 +6048,16 @@ class PlayerViewModel(
 
     fun adjustSubtitleOffset(deltaMs: Long) {
         _uiState.update { it.copy(subtitleOffsetMs = it.subtitleOffsetMs + deltaMs) }
-        // Embedded: engine delay. Sidecar: cue lookup
+        // Embedded: controller delay. Sidecar: cue lookup
         // offset in updateSubtitleForPosition. Never both.
-        applySubtitleDelayToEngine()
-        updateSubtitleForPosition(engine?.positionMs?.value ?: 0L)
+        applySubtitleDelayToController()
+        updateSubtitleForPosition(controller?.positionMs?.value ?: 0L)
     }
 
     fun resetSubtitleOffset() {
         _uiState.update { it.copy(subtitleOffsetMs = 0L) }
-        applySubtitleDelayToEngine()
-        updateSubtitleForPosition(engine?.positionMs?.value ?: 0L)
+        applySubtitleDelayToController()
+        updateSubtitleForPosition(controller?.positionMs?.value ?: 0L)
     }
 
     fun setSubtitleSize(sizeSp: Int) {
@@ -6105,7 +6081,7 @@ class PlayerViewModel(
 
     fun togglePlayPause() {
         audioFocusController.onUserPlaybackChanged()
-        val live = engine ?: return
+        val live = controller ?: return
         if (live.isPlaying.value) {
             loadingPauseIntent = false
             playWhenReadyIntent = false
@@ -6132,7 +6108,7 @@ class PlayerViewModel(
 
     fun play() {
         audioFocusController.onUserPlaybackChanged()
-        val live = engine ?: return
+        val live = controller ?: return
         playWhenReadyIntent = true
         loadingPauseIntent = false
         if (!live.isPlaying.value) {
@@ -6143,7 +6119,7 @@ class PlayerViewModel(
 
     fun pause() {
         audioFocusController.onUserPlaybackChanged()
-        val live = engine ?: return
+        val live = controller ?: return
         playWhenReadyIntent = false
         // Paused while loading counts as loading-pause, or
         // the startup watchdog fires under the user.
@@ -6156,7 +6132,7 @@ class PlayerViewModel(
     }
 
     fun restartFromBeginning() {
-        val live = engine ?: return
+        val live = controller ?: return
         seekDebounceJob?.cancel()
         clearSeekHold()
         armSeekHold(0L, live.positionMs.value.coerceAtLeast(0L))
@@ -6175,9 +6151,9 @@ class PlayerViewModel(
     fun onAppStoppedWhileVisible() {
         com.netvio.core.logs.NetvioLog.playerEvent(
             "App stopped while player visible playing=" +
-                "${engine?.isPlaying?.value}"
+                "${controller?.isPlaying?.value}"
         )
-        val live = engine
+        val live = controller
         if (live != null && live.isPlaying.value &&
             BackgroundPlaybackController.shouldKeepPlayingInBackground()
         ) {
@@ -6201,9 +6177,9 @@ class PlayerViewModel(
 
     fun seekTo(positionMs: Long) {
         // Clear scrubbing before anything can early-return,
-        // or a cancelled/engine-less seek leaves it stuck.
+        // or a cancelled/controller-less seek leaves it stuck.
         _uiState.update { it.copy(isScrubbing = false) }
-        val live = engine ?: return
+        val live = controller ?: return
         seekDebounceJob?.cancel()
         clearSeekHold()
         pendingDeferredSeekMs = null
@@ -6227,7 +6203,7 @@ class PlayerViewModel(
         awaitingReadySettle = true
         readySettleElapsedMs = 0L
         armSeekHold(clamped, live.positionMs.value.coerceAtLeast(0L))
-        // Plain engine seek: exact/keyframe rules live
+        // Plain controller seek: exact/keyframe rules live
         // inside the engines, never in the UI.
         resumeGuard.onSeekDispatched()
         live.seekTo(clamped)
@@ -6242,7 +6218,7 @@ class PlayerViewModel(
     }
 
     fun seekRelative(deltaMs: Long) {
-        val live = engine ?: return
+        val live = controller ?: return
         val playerPos = live.positionMs.value.coerceAtLeast(0L)
         unseekableNoticeShown = false
         val current = pendingSeekTargetMs ?: playerPos
@@ -6269,7 +6245,7 @@ class PlayerViewModel(
 
         seekDebounceJob?.cancel()
         seekDebounceJob = viewModelScope.launch {
-            // Exo coalesces far seeks inside the engine
+            // Exo coalesces far seeks inside the controller
             // (StremBox rule, 300ms last-target-only); a
             // second 300ms debounce here made far seeks
             // land after 600ms.
@@ -6280,7 +6256,7 @@ class PlayerViewModel(
             resumeGuard.onSeekDispatched()
             live.seekTo(seekTarget)
             playbackSyncCoordinator.onPlaybackSeeked()
-            // The hold clears in the ticker once the engine
+            // The hold clears in the ticker once the controller
             // position lands; clearing it on a timer let
             // stale pre-seek positions jump the UI back and
             // made the next double-tap accumulate from the
@@ -6367,7 +6343,7 @@ class PlayerViewModel(
             AspectRatioMode.STRETCH -> AspectRatioMode.FIT
         }
         _uiState.update { it.copy(aspectRatioMode = nextMode) }
-        engine?.setAspectMode(aspectModeString(nextMode))
+        controller?.setAspectMode(aspectModeString(nextMode))
         viewModelScope.launch {
             preferencesRepository.setPlayerAspectRatio(nextMode.name)
         }
@@ -6469,7 +6445,7 @@ class PlayerViewModel(
 
     fun resetAutoHideTimer(customDelayMs: Long? = null) {
         autoHideJob?.cancel()
-        val isCurrentlyPlaying = engine?.isPlaying?.value == true || _uiState.value.isPlaying
+        val isCurrentlyPlaying = controller?.isPlaying?.value == true || _uiState.value.isPlaying
         val isBufferingOrLoading = _uiState.value.isLoading || _uiState.value.isBuffering
         val isScrubbing = _uiState.value.isScrubbing
         val isPanelOpen = _uiState.value.isEpisodeSelectorOpen || _uiState.value.activeSidePanel != PlayerSidePanelType.NONE
@@ -6602,7 +6578,7 @@ class PlayerViewModel(
 
     fun triggerPinchAspect(mode: AspectRatioMode, label: String) {
         _uiState.update { it.copy(aspectRatioMode = mode) }
-        engine?.setAspectMode(aspectModeString(mode))
+        controller?.setAspectMode(aspectModeString(mode))
         viewModelScope.launch {
             preferencesRepository.setPlayerAspectRatio(mode.name)
         }
@@ -6611,7 +6587,7 @@ class PlayerViewModel(
 
     fun setPlaybackSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.25f, 3.0f)
-        engine?.setSpeed(clamped)
+        controller?.setSpeed(clamped)
         pre2xSpeed = clamped
         _uiState.update { it.copy(playbackSpeed = clamped) }
         viewModelScope.launch {
@@ -6621,7 +6597,7 @@ class PlayerViewModel(
     }
 
     fun onHold2xStart() {
-        val live = engine ?: return
+        val live = controller ?: return
         if (!_uiState.value.isFastForwarding2x) {
             pre2xSpeed = _uiState.value.playbackSpeed
             live.setSpeed(2.0f)
@@ -6630,7 +6606,7 @@ class PlayerViewModel(
     }
 
     fun onHold2xEnd() {
-        val live = engine ?: return
+        val live = controller ?: return
         if (_uiState.value.isFastForwarding2x) {
             live.setSpeed(pre2xSpeed)
             _uiState.update { it.copy(isFastForwarding2x = false) }
@@ -6646,7 +6622,7 @@ class PlayerViewModel(
 
     fun setAspectRatio(mode: AspectRatioMode) {
         _uiState.update { it.copy(aspectRatioMode = mode) }
-        engine?.setAspectMode(aspectModeString(mode))
+        controller?.setAspectMode(aspectModeString(mode))
         viewModelScope.launch {
             preferencesRepository.setPlayerAspectRatio(mode.name)
         }
@@ -6770,7 +6746,7 @@ class PlayerViewModel(
               // process mid-playback (both engines share
               // this loop): log it and keep ticking.
               try {
-                val live = engine
+                val live = controller
                 if (live != null) {
                     val pos = live.positionMs.value.coerceAtLeast(0L)
                     val buffered = live.bufferedMs.value.coerceAtLeast(0L)
@@ -6783,7 +6759,7 @@ class PlayerViewModel(
                     val isBuffering = playWhenReadyIntent &&
                         (_uiState.value.isBuffering ||
                             live.isBuffering.value ||
-                            state == EnginePlaybackState.LOADING)
+                            state == PlayerPlaybackState.LOADING)
                     val nowMs = System.currentTimeMillis()
                     if (playing && nowMs - lastMemoryLogMs >= 60_000L) {
                         lastMemoryLogMs = nowMs
@@ -6805,7 +6781,7 @@ class PlayerViewModel(
                     // of a forever spinner with dead controls.
                     val startupStalled = (isBuffering ||
                         _uiState.value.isLoading) && !playing &&
-                        state != EnginePlaybackState.READY &&
+                        state != PlayerPlaybackState.READY &&
                         _uiState.value.userError == null &&
                         !loadingPauseIntent
                     if (startupStalled) {
@@ -6954,7 +6930,7 @@ class PlayerViewModel(
                             }
                         }
                     } else if (!_uiState.value.smartFailoverEnabled ||
-                        state == EnginePlaybackState.READY || playing
+                        state == PlayerPlaybackState.READY || playing
                     ) {
                         bufferingStallStartTime = null
                         lastBufferedPositionMs = buffered
@@ -7003,7 +6979,7 @@ class PlayerViewModel(
                     // Starvation: buffering with no buffered
                     // growth for 5s steps quality down.
                     val starvationCandidate = isBuffering && !playing &&
-                        state != EnginePlaybackState.READY &&
+                        state != PlayerPlaybackState.READY &&
                         videoFrameRendered
                     if (starvationCandidate) {
                         if (nowMs - lastBufferedGrowthMs >= 1_000L) {
@@ -7032,7 +7008,7 @@ class PlayerViewModel(
                         if (blackScreenFirstPosMs < 0L) {
                             blackScreenFirstPosMs = pos
                         }
-                        val hasVideoTrack = lastEngineTracks.any {
+                        val hasVideoTrack = lastPlayerTracks.any {
                             it.kind == TrackKind.VIDEO
                         }
                         val currentServer = _uiState.value.selectedServer
@@ -7098,14 +7074,14 @@ class PlayerViewModel(
                     }
                     val seekHold = pendingSeekTargetMs
                     if (!_uiState.value.isScrubbing &&
-                        (state == EnginePlaybackState.READY || playing ||
+                        (state == PlayerPlaybackState.READY || playing ||
                             deferred != null || seekHold != null ||
                             awaitingSourceLoad)
                     ) {
                         val currentState = _uiState.value
                         val prevProgress = _playbackProgress.value
                         // While a switch is awaiting its load,
-                        // engine pos/duration are still the OLD
+                        // controller pos/duration are still the OLD
                         // source's: hold the carried position
                         // and publish no duration.
                         val effectivePos = seekHold ?: deferred
@@ -7178,7 +7154,7 @@ class PlayerViewModel(
                             lastTickerWallMs = tickNow
                             if (deferred == null && seekHold == null &&
                                 !awaitingSourceLoad &&
-                                state == EnginePlaybackState.READY
+                                state == PlayerPlaybackState.READY
                             ) {
                                 val isRemoteProgressive = !activePlaybackIsOffline && !currentState.isOfflinePlayback &&
                                     currentState.selectedServer?.streamSource?.let { src ->
@@ -7296,7 +7272,7 @@ class PlayerViewModel(
     // Server whose error was already surfaced (failover
     // disabled / explicit pick / no fallback): the stall
     // watchdog must not re-trigger every grace period
-    // while the engine keeps buffering behind the error.
+    // while the controller keeps buffering behind the error.
     // Cleared once playback is actually playing again.
     private var failoverSurfacedServerId: String? = null
 
@@ -7404,7 +7380,7 @@ class PlayerViewModel(
     private fun applyDialogueBoost(
         level: DialogueBoostLevel = _uiState.value.dialogueBoostLevel
     ) {
-        engine?.setAudioDsp(
+        controller?.setAudioDsp(
             level.ordinal,
             _uiState.value.isNightModeDrcEnabled
         )
@@ -7413,7 +7389,7 @@ class PlayerViewModel(
     private fun applyNightModeDrc(
         enabled: Boolean = _uiState.value.isNightModeDrcEnabled
     ) {
-        engine?.setAudioDsp(
+        controller?.setAudioDsp(
             _uiState.value.dialogueBoostLevel.ordinal,
             enabled
         )
@@ -7469,7 +7445,7 @@ class PlayerViewModel(
                 com.netvio.core.logs.NetvioLog.playerEvent(
                     "Sleep timer fired: pausing (no exit)"
                 )
-                engine?.pause()
+                controller?.pause()
                 sleepFadeVolumeFactor = 1.0f
                 applyComposedVolume()
                 _uiState.update {
@@ -7627,7 +7603,7 @@ class PlayerViewModel(
         // aligned to the actual end so autoplay never cuts
         // the episode early. Paused playback never arms it.
         if (!playWhenReadyIntent ||
-            engine?.isPlaying?.value != true
+            controller?.isPlaying?.value != true
         ) {
             if (upNextJob != null) cancelUpNextCountdown()
             return
@@ -7649,7 +7625,7 @@ class PlayerViewModel(
                     cancelUpNextCountdown()
                     return@launch
                 }
-                val live = engine ?: return@launch
+                val live = controller ?: return@launch
                 if (!playWhenReadyIntent) {
                     // Pause cancels; ticker re-arms on resume.
                     // Buffering alone does not: position is
@@ -7731,7 +7707,7 @@ class PlayerViewModel(
             val dur = _playbackProgress.value.durationMs.takeIf { it > 0L } ?: _uiState.value.durationMs
             val outroDurMs = _uiState.value.skipOutroSeconds.coerceIn(10, 180) * 1000L
             if (dur > 0L) {
-                val target = ((engine?.positionMs?.value ?: _playbackProgress.value.currentPositionMs) + outroDurMs)
+                val target = ((controller?.positionMs?.value ?: _playbackProgress.value.currentPositionMs) + outroDurMs)
                     .coerceAtMost((dur - 2000L).coerceAtLeast(0L))
                 seekTo(target)
                 showToast("Skipped outro (+${_uiState.value.skipOutroSeconds}s)")
@@ -8178,7 +8154,7 @@ class PlayerViewModel(
         if (isCurrentLiveStream || currentType == MediaType.LIVE_TV || _uiState.value.isLiveStream) return null
         val mediaId = currentMediaId ?: return null
         if (pendingDeferredSeekMs != null) return null
-        val rawPos = engine?.positionMs?.value?.takeIf { it > 0L }
+        val rawPos = controller?.positionMs?.value?.takeIf { it > 0L }
             ?: _playbackProgress.value.currentPositionMs.takeIf { it > 0L }
             ?: _uiState.value.currentPositionMs
         // Explicit exit/pause save after a seek-back (seek
@@ -8189,7 +8165,7 @@ class PlayerViewModel(
         } else {
             rawPos
         }
-        val duration = engine?.durationMs?.value?.takeIf { it > 0L } ?: _playbackProgress.value.durationMs.takeIf { it > 0L } ?: _uiState.value.durationMs
+        val duration = controller?.durationMs?.value?.takeIf { it > 0L } ?: _playbackProgress.value.durationMs.takeIf { it > 0L } ?: _uiState.value.durationMs
         if (!resumeGuard.canPersistProgress(
                 pos,
                 isExplicitUserSave = isExplicitUserSave
@@ -8261,9 +8237,9 @@ class PlayerViewModel(
         }
         com.netvio.core.logs.NetvioLog.playerEvent(
             "Player exit reason=$reason pos=" +
-                "${engine?.positionMs?.value} dur=" +
-                "${engine?.durationMs?.value} playing=" +
-                "${engine?.isPlaying?.value}"
+                "${controller?.positionMs?.value} dur=" +
+                "${controller?.durationMs?.value} playing=" +
+                "${controller?.isPlaying?.value}"
         )
         backgroundPlaybackActive = false
         stopBackgroundAudioService()
@@ -8307,9 +8283,9 @@ class PlayerViewModel(
         resumeDismissJob?.cancel()
         upNextJob?.cancel()
         sleepTimerJob?.cancel()
-        engine?.let { live ->
+        controller?.let { live ->
             runCatching { live.pause() }
-            releaseEngine(live)
+            releaseController(live)
         }
         attachedSurface = null
         abandonAudioFocus()

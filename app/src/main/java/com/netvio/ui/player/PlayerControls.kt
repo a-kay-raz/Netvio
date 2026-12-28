@@ -1563,8 +1563,6 @@ fun PlayerBottomControls(
     contentRating: String? = null,
     showRemainingTime: Boolean = true,
     aspectRatioMode: AspectRatioMode = AspectRatioMode.FIT,
-    engineKind: com.netvio.ui.player.engine.EngineKind =
-        com.netvio.ui.player.engine.EngineKind.EXO,
     videoDecoderMode: VideoDecoderMode = VideoDecoderMode.AUTO,
     activeVideoDecoderName: String? = null,
     selectedQuality: VideoQualityOption? = null,

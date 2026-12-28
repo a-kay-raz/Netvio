@@ -198,8 +198,6 @@ fun PlayerSidePanel(
     onSelectQuality: (VideoQualityOption) -> Unit,
     aspectRatioMode: AspectRatioMode = AspectRatioMode.FIT,
     onSelectAspectRatio: (AspectRatioMode) -> Unit = {},
-    engineKind: com.netvio.ui.player.engine.EngineKind =
-        com.netvio.ui.player.engine.EngineKind.EXO,
     videoDecoderMode: VideoDecoderMode = VideoDecoderMode.AUTO,
     activeVideoDecoderName: String? = null,
     onSelectVideoDecoderMode: (VideoDecoderMode) -> Unit = {},
@@ -546,7 +544,6 @@ fun PlayerSidePanel(
                                 PlayerSettingsPanelContent(
                                     aspectRatioMode = aspectRatioMode,
                                     onSelectAspectRatio = onSelectAspectRatio,
-                                    engineKind = engineKind,
                                     videoDecoderMode = videoDecoderMode,
                                     activeVideoDecoderName = activeVideoDecoderName,
                                     onSelectVideoDecoderMode = onSelectVideoDecoderMode,
@@ -1635,7 +1632,6 @@ private fun SleepTimerTabContent(
 private fun PlayerSettingsPanelContent(
     aspectRatioMode: AspectRatioMode,
     onSelectAspectRatio: (AspectRatioMode) -> Unit,
-    engineKind: com.netvio.ui.player.engine.EngineKind,
     videoDecoderMode: VideoDecoderMode,
     activeVideoDecoderName: String?,
     onSelectVideoDecoderMode: (VideoDecoderMode) -> Unit,

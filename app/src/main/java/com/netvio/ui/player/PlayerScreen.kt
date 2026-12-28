@@ -89,7 +89,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.netvio.ui.player.engine.EngineKind
 import com.netvio.core.model.MediaType
 import com.netvio.ui.theme.*
 import kotlinx.coroutines.Job
@@ -1131,7 +1130,6 @@ fun PlayerScreen(
                 contentRating = uiState.contentRating,
                 showRemainingTime = showRemainingTime,
                 aspectRatioMode = uiState.aspectRatioMode,
-                engineKind = uiState.engineKind,
                 videoDecoderMode = uiState.videoDecoderMode,
                 activeVideoDecoderName = uiState.activeVideoDecoderName,
                 selectedQuality = uiState.selectedQuality,
@@ -1266,7 +1264,6 @@ fun PlayerScreen(
                 onSelectQuality = { q -> viewModel.selectQuality(q) },
                 aspectRatioMode = uiState.aspectRatioMode,
                 onSelectAspectRatio = { ar -> viewModel.setAspectRatio(ar) },
-                engineKind = uiState.engineKind,
                 videoDecoderMode = uiState.videoDecoderMode,
                 activeVideoDecoderName = uiState.activeVideoDecoderName,
                 onSelectVideoDecoderMode = { mode -> viewModel.setVideoDecoderMode(mode) },
@@ -1847,7 +1844,6 @@ private fun PlayerBottomControlsWithProgress(
     contentRating: String?,
     showRemainingTime: Boolean,
     aspectRatioMode: AspectRatioMode,
-    engineKind: EngineKind,
     videoDecoderMode: VideoDecoderMode,
     activeVideoDecoderName: String?,
     selectedQuality: VideoQualityOption,
@@ -1896,7 +1892,6 @@ private fun PlayerBottomControlsWithProgress(
         contentRating = contentRating,
         showRemainingTime = showRemainingTime,
         aspectRatioMode = aspectRatioMode,
-        engineKind = engineKind,
         videoDecoderMode = videoDecoderMode,
         activeVideoDecoderName = activeVideoDecoderName,
         selectedQuality = selectedQuality,

@@ -240,9 +240,6 @@ class PreferencesRepository private constructor(private val context: Context) {
         val PLAYBACK_BUFFER_SIZE_MB = intPreferencesKey("playback_buffer_size_mb")
         val HARDWARE_ACCELERATION_ENABLED = booleanPreferencesKey("hardware_acceleration_enabled")
         val PLAYER_DECODER_MODE = stringPreferencesKey("player_decoder_mode")
-        // Legacy player engine pick, kept for backup compat;
-        // the only engine now is Exo (Media3 + NextLib).
-        val PLAYER_ENGINE = stringPreferencesKey("playerEngine")
         val AUDIO_DECODER_MODE = stringPreferencesKey("audio_decoder_mode")
         val PREFERRED_AUDIO_LANGUAGE = stringPreferencesKey("preferred_audio_language")
         val PREFERRED_SUBTITLE_LANGUAGE = stringPreferencesKey("preferred_subtitle_language")
@@ -1561,22 +1558,6 @@ class PreferencesRepository private constructor(private val context: Context) {
         }
     }
 
-    val playerEngine: Flow<String> = context.preferencesDataStore.data
-        .catch { exception ->
-            if (exception is IOException) emit(emptyPreferences()) else throw exception
-        }
-        .map { preferences ->
-            // Any stored legacy pick migrates to Exo.
-            ENGINE_EXO
-        }
-        .distinctUntilChanged()
-
-    suspend fun setPlayerEngine(engine: String) {
-        context.preferencesDataStore.edit { preferences ->
-            preferences[PreferencesKeys.PLAYER_ENGINE] = ENGINE_EXO
-        }
-    }
-
     // Choose Stream results configuration. Defaults reproduce the
     // original hardcoded best-match rule exactly (see BestMatchConfig).
     // Quality reuses the existing "Default stream quality" preference.
@@ -2307,7 +2288,6 @@ class PreferencesRepository private constructor(private val context: Context) {
         prefs[PreferencesKeys.EXTERNAL_SUBTITLES_ENABLED]?.let { result["external_subtitles_enabled"] = it.toString() }
         prefs[PreferencesKeys.HARDWARE_ACCELERATION_ENABLED]?.let { result["hardware_acceleration_enabled"] = it.toString() }
         prefs[PreferencesKeys.AUDIO_DECODER_MODE]?.let { result["audio_decoder_mode"] = it }
-        prefs[PreferencesKeys.PLAYER_ENGINE]?.let { result["playerEngine"] = it }
         prefs[PreferencesKeys.PREFERRED_AUDIO_LANGUAGE]?.let { result["preferred_audio_language"] = it }
         prefs[PreferencesKeys.PREFERRED_SUBTITLE_LANGUAGE]?.let { result["preferred_subtitle_language"] = it }
         prefs[PreferencesKeys.SMART_FAILOVER_ENABLED]?.let { result["smart_failover_enabled"] = it.toString() }
@@ -2422,11 +2402,6 @@ class PreferencesRepository private constructor(private val context: Context) {
             settings["audio_decoder_mode"]?.let {
                 prefs[PreferencesKeys.AUDIO_DECODER_MODE] = com.netvio.ui.player.AudioDecoderMode.fromPreference(it).prefValue
             }
-            // Legacy engine/decoder picks in old backups are
-            // ignored; playback is always Exo.
-            settings["playerEngine"]?.let {
-                prefs[PreferencesKeys.PLAYER_ENGINE] = ENGINE_EXO
-            }
             settings["preferred_audio_language"]?.takeIf { it.isNotBlank() }?.let {
                 prefs[PreferencesKeys.PREFERRED_AUDIO_LANGUAGE] = it.trim().lowercase()
             }
@@ -2535,8 +2510,6 @@ class PreferencesRepository private constructor(private val context: Context) {
     }
 
     companion object {
-        const val ENGINE_EXO = "exo"
-
         private const val REDUCE_MOTION_SYNC_PREFS = "netvio_sync_ui_prefs"
         private const val REDUCE_MOTION_SYNC_KEY = "reduce_motion"
 
