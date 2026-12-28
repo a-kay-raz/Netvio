@@ -39,10 +39,13 @@
 <p align="center">
   <a href="#-screenshots">Screenshots</a> ·
   <a href="#-features">Features</a> ·
+  <a href="#-cs3-providers--addons">CS3 &amp; Addons</a> ·
   <a href="#-install-in-60-seconds">Install</a> ·
   <a href="#-build-from-source">Build</a> ·
   <a href="#-roadmap">Roadmap</a> ·
-  <a href="#-faq">FAQ</a>
+  <a href="#-faq">FAQ</a> ·
+  <a href="#-disclaimer">Disclaimer</a> ·
+  <a href="#-credits">Credits</a>
 </p>
 
 <img src="https://capsule-render.vercel.app/api?type=rect&color=0:E50914,100:141414&height=3&section=header" width="100%" alt="divider"/>
@@ -51,6 +54,8 @@
 
 > **Netvio** is a modern, open-source Android app for discovering, organizing, and **tracking movies, TV series, and anime**.
 > Built with Kotlin & Jetpack Compose with **Liquid & Frosted Obsidian Glass**, smooth spring motion, and zero clutter — with **17 Indian TMDB catalogs** front and center.
+>
+> Netvio is an **unofficial fork** of the open-source [Euthopiar](https://github.com/TheARCreactorGUY/Euthopiar) project by **TheARCreactorGUY** — see [Disclaimer](#-disclaimer) and [Credits](#-credits).
 
 <table>
 <tr>
@@ -83,29 +88,35 @@
 <tr>
 <td width="50%" valign="top">
 
+### ▶️ Dual Player Engines — MPV + Exo
+Two full playback engines in one app: **MPV** (default) and **ExoPlayer with NextLib** FFmpeg extension. Switch anytime from **Settings → Playback**. Hardware/software decoding, audio & subtitle track selection, speed control, Picture-in-Picture, and offline download playback on both engines.
+
+### 🎯 Choose Stream with Sources Filter
+Long-press Play to open the **Choose Stream** sheet — every source grouped by provider with a **best-match hero card** and a single-row **Sources filter bar** (provider / audio / quality) to narrow links instantly.
+
 ### 🏠 Editorial Home & Top 10
-Full-bleed **Hero Carousel** with vertical rail indicators, live **Continue Tracking** progress rows, **Indian TMDB catalogs**, and **Top 10 Today** highlights.
+Full-bleed **Hero Carousel** with vertical rail indicators, live **Continue Watching** progress rows, **Indian TMDB catalogs**, and **Top 10 Today** highlights.
 
-### ✨ Mood-Based Discovery
-Curated seasonal discovery helps you pick what to track next — filter by mood, genre, release year, or Indian charts in seconds.
+### 🇮🇳 Indian Catalogs & Catalog Manager
+**17 Indian TMDB catalogs** — Bollywood, Tollywood, Kollywood, Mollywood, Sandalwood, Indian web series, TV serials and more — plus a dedicated **Anime tab**. The **Catalog Manager** lets you reorder, rename, hide, or show every Home row.
 
-### 🔍 Fast Search & Filtering
-Instant search across Movies, Series, and Anime with genre and year filters, clean titles, and zero duplicate clutter.
-
-### 🎞️ Rich Details, Ratings & Trailers
-**IMDb** & **Rotten Tomatoes** ratings, full cast profiles, episode guides, related titles, and official trailer previews.
-
-### 🎨 Personalization & Glass UI
-Switch between liquid and frosted glass styles, customize launcher icons, tune motion preferences, and tailor your library layout.
+### ✨ AI Discover
+Mood-based recommendations powered by **Gemini** with your own Google AI Studio API key — describe what you feel like watching and get picks in seconds.
 
 </td>
 <td width="50%" valign="top">
 
-### 🇮🇳 Indian Catalogs
-**17 Indian TMDB catalogs** — Bollywood, Tollywood, Kollywood, Mollywood, Sandalwood, Indian web series, TV serials and more — plus a dedicated **Anime tab**.
+### 🔍 Fast Search & Filtering
+Instant search across Movies, Series, and Anime — including results from your installed CS3 providers — with genre and year filters and zero duplicate clutter.
 
-### ☁️ Cloud, Trakt & Simkl Tracking Sync
-Sync your **watch history, episode progress, watchlists, custom lists, and preferences** across devices with account sync plus two-way **Trakt.tv** and **Simkl** tracking.
+### 🎞️ Rich Details, Ratings & Trailers
+**IMDb** & **Rotten Tomatoes** ratings, full cast profiles, episode guides, related titles, and official trailer previews.
+
+### 💬 Caption Studio
+A full subtitle studio — search and attach external subtitles, adjust timing offset, size, color, and background, with live preview while you watch.
+
+### ☁️ Cloud & Simkl Tracking Sync
+Sync your **watch history, episode progress, watchlists, custom lists, and preferences** across devices with account sync plus two-way **Simkl** tracking. *(Trakt sync is currently under maintenance.)*
 
 ### 📚 Custom Lists & Profiles
 Organize your library into personal collections with multi-profile support, PIN lock, and Kid-Safe mode for the whole household.
@@ -113,6 +124,8 @@ Organize your library into personal collections with multi-profile support, PIN 
 ### 📺 Phone ↔ Android TV Companion
 Pair with your Android TV over local Wi-Fi for remote navigation, phone keyboard input, and synced tracking lists.
 
+### 🎨 Personalization & Glass UI
+Switch between liquid and frosted glass styles, customize launcher icons, tune motion preferences, and tailor your library layout.
 
 </td>
 </tr>
@@ -120,24 +133,25 @@ Pair with your Android TV over local Wi-Fi for remote navigation, phone keyboard
 
 <br/>
 
-## 🔌 Plugin System
+## 🔌 CS3 Providers & Addons
 
 <div align="center">
 
-### ✅ Modular & Extensible Architecture
+### ✅ Bring Your Own Providers
 
-Netvio provides a flexible plugin engine supporting custom and community-maintained provider manifests. You can connect your manifest directly within the app:
+Netvio ships with **no built-in content sources**. Add your own from **Settings → CS3 & Addons**:
 
-**Settings → Plugins → Add Manifest**
+- **CS3 providers** — CloudStream `.cs3` providers from any repository you add, with full catalog, search, details, and stream support
+- **Stremio addons** — install any addon by its manifest URL
 
 </div>
 
 ```mermaid
 flowchart LR
-    A([📱 Netvio]) -->|configures manifest| B[🔌 Plugin Engine]
-    B --> C[(🌐 Custom Providers)]
-    C -->|metadata & streams| A
-    A --> D[▶️ Player]
+    A([📱 Netvio]) -->|installs providers| B[🔌 CS3 & Addons]
+    B --> C[(🌐 Your Providers)]
+    C -->|catalogs, metadata & streams| A
+    A --> D[▶️ MPV / Exo Player]
     style A fill:#E50914,stroke:#fff,color:#fff
     style B fill:#141414,stroke:#E50914,color:#fff
     style C fill:#141414,stroke:#E50914,color:#fff
@@ -152,8 +166,8 @@ flowchart LR
 <tr>
 <td align="center" valign="top" width="25%"><h3>1️⃣</h3><b>Download APK</b><br/><sub>Open the <a href="https://github.com/a-kay-raz/Netvio/releases/latest">Latest Release</a> and grab the <code>.apk</code></sub></td>
 <td align="center" valign="top" width="25%"><h3>2️⃣</h3><b>Allow Install</b><br/><sub>Tap the file &amp; allow <i>“Install unknown apps”</i></sub></td>
-<td align="center" valign="top" width="25%"><h3>3️⃣</h3><b>Quick Setup</b><br/><sub>Pick your profile &amp; glass style, add your plugins</sub></td>
-<td align="center" valign="top" width="25%"><h3>4️⃣</h3><b>Start Watching</b><br/><sub>Build your watchlist &amp; sync with Trakt or Simkl</sub></td>
+<td align="center" valign="top" width="25%"><h3>3️⃣</h3><b>Quick Setup</b><br/><sub>Pick your profile &amp; glass style, add your CS3 providers / addons</sub></td>
+<td align="center" valign="top" width="25%"><h3>4️⃣</h3><b>Start Watching</b><br/><sub>Build your watchlist &amp; sync across devices</sub></td>
 </tr>
 </table>
 
@@ -200,16 +214,18 @@ cd Netvio
 ## 🗺️ Roadmap
 
 - [x] 🏠 Editorial home with vertical Hero rail, Top 10 & Indian TMDB catalogs
-- [x] ✨ Mood-based discovery & seasonal animated themes
+- [x] ▶️ Dual player engines — MPV + ExoPlayer (NextLib) with in-settings switch
+- [x] 🔌 CS3 provider support + Stremio addon support
+- [x] 🎯 Choose Stream sheet with Sources filter bar
+- [x] 💬 Caption studio with external subtitle search
+- [x] ✨ AI Discover (Gemini, bring your own key)
 - [x] 🎨 Liquid & Frosted Obsidian Glass UI with custom launcher icons
 - [x] 🔍 Search with type / genre / year filters
 - [x] 🎞️ Rich details with IMDb & Rotten Tomatoes ratings
-- [x] 📥 Offline downloads
+- [x] 📥 Offline downloads & Picture-in-Picture
 - [x] 🔖 Watchlist, playlists & Continue Watching
-- [x] 🔌 Nuvio plugin compatibility
-- [x] ☁️ Cloud, Trakt.tv & Simkl two-way tracking sync
+- [x] ☁️ Cloud & Simkl two-way tracking sync
 - [x] 📲 **Mobile ↔ Android TV Companion** (remote, phone keyboard & config push)
-- [x] 🧹 **Smart Auto-Cache Engine & P2P Stream Control**
 - [ ] 📺 **Android TV app** — Coming Soon
 - [ ] 🎨 More themes & customization
 - [ ] 💡 Your idea here — [open an issue](https://github.com/a-kay-raz/Netvio/issues)!
@@ -228,11 +244,20 @@ Yes! All discovery, tracking, watchlist, sync, and companion features are 100% f
 </details>
 
 <details>
+<summary><b>Does Netvio come with movies or shows built in?</b></summary>
+
+<br/>
+
+No. Netvio hosts no content and ships with no built-in sources. Catalogs, metadata, and streams come from the CS3 providers and Stremio addons **you** choose to install, plus TMDB metadata for discovery.
+
+</details>
+
+<details>
 <summary><b>Can I sync my watch progress across devices?</b></summary>
 
 <br/>
 
-Yes. Sign in inside Settings to sync watchlists, episode progress, custom lists, and preferences across devices, or connect **Trakt.tv** and **Simkl** for two-way tracking sync.
+Yes. Sign in inside Settings to sync watchlists, episode progress, custom lists, and preferences across devices, or connect **Simkl** for two-way tracking sync. *(Trakt sync is currently under maintenance.)*
 
 </details>
 
@@ -258,9 +283,31 @@ The Android TV version is **Coming Soon** — stay tuned! The phone app already 
 
 ## ⚠️ Disclaimer
 
-> Netvio is a **media discovery and tracking** application. It does **not** host, store, or distribute any media files. Content is provided by third-party plugins/sources added by the user. Please respect copyright laws in your jurisdiction.
+> **Netvio is an unofficial fork** of the open-source [Euthopiar](https://github.com/TheARCreactorGUY/Euthopiar) project. It is **not affiliated with, endorsed by, or sponsored by** the official Euthopiar project or its author, TheARCreactorGUY. For the official app, please visit the [original repository](https://github.com/TheARCreactorGUY/Euthopiar).
 >
-> *Netvio uses Trakt and TMDB metadata services but is not endorsed or certified by Trakt or TMDB.*
+> Netvio is a **media discovery, tracking, and playback** application. It does **not host, store, provide, or distribute any media content**, and it ships with no built-in content sources. All catalogs and streams come from third-party **CS3 providers and Stremio addons installed by the user**. The developers of Netvio have no control over, and take no responsibility for, the content provided by those third parties.
+>
+> **You are solely responsible** for ensuring that your use of this app — and of any provider or addon you install — complies with the laws of your country or region, including copyright law. If you are unsure whether a source is legal where you live, do not use it.
+>
+> This software is provided **"as is", without warranty of any kind**, express or implied. The developers are not liable for any claim, damages, or other liability arising from the use of this software.
+>
+> *Netvio uses TMDB and Simkl metadata/tracking services but is not endorsed or certified by TMDB or Simkl. All trademarks belong to their respective owners.*
+
+<br/>
+
+## 🙏 Credits
+
+Netvio stands on the shoulders of the official project and its author — full credit where it is due:
+
+- **[TheARCreactorGUY](https://github.com/TheARCreactorGUY)** — creator and maintainer of **[Euthopiar](https://github.com/TheARCreactorGUY/Euthopiar)**, the original open-source project Netvio is forked from. The core app, design, and most features originate from their work. Thank you! 🙏
+- **[MPV](https://mpv.io/)** / [libmpv](https://github.com/mpv-player/mpv) — the default playback engine.
+- **[AndroidX Media3 ExoPlayer](https://github.com/androidx/media)** — the second playback engine.
+- **[NextLib](https://github.com/anilbeesetti/nextlib)** — FFmpeg extension for Media3 (wide codec support in the Exo engine).
+- **[CloudStream](https://github.com/recloudstream/cloudstream)** — the CS3 provider format and runtime Netvio is compatible with.
+- **[TMDB](https://www.themoviedb.org/)** — movie, series, and anime metadata and artwork.
+- **[Simkl](https://simkl.com/)** — tracking sync service.
+
+And thanks to every open-source library and community provider that makes apps like this possible.
 
 <br/>
 
