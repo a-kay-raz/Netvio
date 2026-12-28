@@ -163,11 +163,11 @@ private fun ViewMoreEndCapCard(
                 .clip(cardShape)
                 .background(SurfaceLow)
                 .border(Dimens.HairlineWidth, NetvioColors.HairlineDivider, cardShape)
-                .padding(horizontal = 10.dp)
+                .padding(horizontal = 16.dp, vertical = 20.dp)
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -188,10 +188,13 @@ private fun ViewMoreEndCapCard(
                 Text(
                     text = stringResource(R.string.home_view_more),
                     fontFamily = AppSmallFontFamily,
-                    fontSize = 12.5.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = TextPrimary,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
         }
