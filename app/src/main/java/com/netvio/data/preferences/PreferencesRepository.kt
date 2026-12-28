@@ -264,6 +264,15 @@ class PreferencesRepository private constructor(private val context: Context) {
         val EPISODE_LAYOUT_STYLE = stringPreferencesKey("episode_layout_style")
         val LIQUID_GLASS_DEFAULT_V170_MIGRATED = booleanPreferencesKey("liquid_glass_default_v170_migrated")
         val SMART_FAILOVER_ENABLED = booleanPreferencesKey("smart_failover_enabled")
+        val BACKGROUND_AUDIO_ENABLED = booleanPreferencesKey("background_audio_enabled")
+        // In-player audio/speed state persisted across
+        // sessions: playback speed, dialogue boost level
+        // (ordinal), Night Mode DRC, and the manual audio
+        // track language pick (empty = no manual pick).
+        val PLAYER_PLAYBACK_SPEED = floatPreferencesKey("player_playback_speed")
+        val PLAYER_DIALOGUE_BOOST_LEVEL = intPreferencesKey("player_dialogue_boost_level")
+        val PLAYER_NIGHT_MODE_DRC = booleanPreferencesKey("player_night_mode_drc")
+        val PLAYER_MANUAL_AUDIO_LANGUAGE = stringPreferencesKey("player_manual_audio_language")
         val AUDIO_PASSTHROUGH_ENABLED = booleanPreferencesKey("audio_passthrough_enabled")
         // Choose Stream results configuration (defaults = original rule).
         // Quality is not duplicated here: it reuses "Default stream quality".
@@ -1845,6 +1854,64 @@ class PreferencesRepository private constructor(private val context: Context) {
     suspend fun setSmartFailoverEnabled(enabled: Boolean) {
         context.preferencesDataStore.edit { preferences ->
             preferences[PreferencesKeys.SMART_FAILOVER_ENABLED] = enabled
+        }
+    }
+
+    /** Keep audio playing when the app goes to background (default off). */
+    val backgroundAudioEnabled: Flow<Boolean> = safeData
+        .map { it[PreferencesKeys.BACKGROUND_AUDIO_ENABLED] ?: false }
+        .distinctUntilChanged()
+
+    suspend fun setBackgroundAudioEnabled(enabled: Boolean) {
+        context.preferencesDataStore.edit { preferences ->
+            preferences[PreferencesKeys.BACKGROUND_AUDIO_ENABLED] = enabled
+        }
+    }
+
+    val playerPlaybackSpeed: Flow<Float> = safeData
+        .map { (it[PreferencesKeys.PLAYER_PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.25f, 3.0f) }
+        .distinctUntilChanged()
+
+    suspend fun setPlayerPlaybackSpeed(speed: Float) {
+        context.preferencesDataStore.edit { preferences ->
+            preferences[PreferencesKeys.PLAYER_PLAYBACK_SPEED] =
+                speed.coerceIn(0.25f, 3.0f)
+        }
+    }
+
+    val playerDialogueBoostLevel: Flow<Int> = safeData
+        .map { (it[PreferencesKeys.PLAYER_DIALOGUE_BOOST_LEVEL] ?: 0).coerceIn(0, 3) }
+        .distinctUntilChanged()
+
+    suspend fun setPlayerDialogueBoostLevel(level: Int) {
+        context.preferencesDataStore.edit { preferences ->
+            preferences[PreferencesKeys.PLAYER_DIALOGUE_BOOST_LEVEL] =
+                level.coerceIn(0, 3)
+        }
+    }
+
+    val playerNightModeDrc: Flow<Boolean> = safeData
+        .map { it[PreferencesKeys.PLAYER_NIGHT_MODE_DRC] ?: false }
+        .distinctUntilChanged()
+
+    suspend fun setPlayerNightModeDrc(enabled: Boolean) {
+        context.preferencesDataStore.edit { preferences ->
+            preferences[PreferencesKeys.PLAYER_NIGHT_MODE_DRC] = enabled
+        }
+    }
+
+    // Manual audio track language picked in the player;
+    // empty means no manual pick (preferred/default rules
+    // apply). A manual pick wins over the preferred-audio
+    // setting until the user picks Auto again.
+    val playerManualAudioLanguage: Flow<String> = safeData
+        .map { it[PreferencesKeys.PLAYER_MANUAL_AUDIO_LANGUAGE]?.trim()?.lowercase().orEmpty() }
+        .distinctUntilChanged()
+
+    suspend fun setPlayerManualAudioLanguage(code: String) {
+        context.preferencesDataStore.edit { preferences ->
+            preferences[PreferencesKeys.PLAYER_MANUAL_AUDIO_LANGUAGE] =
+                code.trim().lowercase()
         }
     }
 

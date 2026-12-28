@@ -118,6 +118,9 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     // label sticks across loads. With no pick, track
     // selection is the plain MPV default.
     @Volatile private var subChoiceLabel: String? = null
+    // Embedded-subtitle delay (positive = later), applied
+    // via the mpv sub-delay property on load and live.
+    @Volatile private var subtitleDelayMs = 0L
     // Manual audio pick sticks across loads; with no pick,
     // track selection is the plain MPV default.
     @Volatile private var audioChoiceLabel: String? = null
@@ -421,7 +424,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                 MPVLib.MpvEvent.MPV_EVENT_START_FILE -> {
                     startFileSeen = true
                     lastErrorLog = null
-                    _isBuffering.value = true
+                    _isBuffering.value = !userPaused
                     _playbackState.value = EnginePlaybackState.LOADING
                 }
                 MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> {
@@ -435,6 +438,10 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                             _durationMs.value = (loadedDurSec * 1000.0).toLong()
                         }
                         applyPendingSeekLocked(m)
+                        m.setPropertyDouble(
+                            "sub-delay",
+                            subtitleDelayMs / 1000.0,
+                        )
                         if (speed != 1.0f) {
                             m.setPropertyDouble("speed", speed.toDouble())
                         }
@@ -456,7 +463,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                             readyEmitted = true
                             _events.tryEmit(EngineEvent.Ready)
                         }
-                        _isBuffering.value = true
+                        _isBuffering.value = !userPaused
                     }
                 }
                 MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
@@ -471,7 +478,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                         if (pendingSeekMs >= 0L) {
                             val applied = applyPendingSeekLocked(m)
                             if (applied) {
-                                _isBuffering.value = true
+                                _isBuffering.value = !userPaused
                                 return@mpvExec
                             }
                         }
@@ -484,7 +491,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                         refreshTracksLocked(m)
                         val first = !firstFrameRendered
                         firstFrameRendered = true
-                        _isBuffering.value = stillCaching
+                        _isBuffering.value = stillCaching && !userPaused
                         _playbackState.value = EnginePlaybackState.READY
                         if (first) _events.tryEmit(EngineEvent.FirstFrame)
                         applyLivePreferencesLocked(m)
@@ -598,7 +605,9 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                     }
                 }
                 "paused-for-cache" -> {
-                    _isBuffering.value = value
+                    // Paused (incl. paused seek) is not
+                    // buffering.
+                    _isBuffering.value = value && !userPaused
                 }
                 "eof-reached" -> if (value && fileLoaded) {
                     _playbackState.value = EnginePlaybackState.ENDED
@@ -735,7 +744,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                 if (!released && gen == loadGeneration &&
                     seekRecoveryForSeekAtMs == lastUserSeekAtMs
                 ) {
-                    _isBuffering.value = true
+                    _isBuffering.value = !userPaused
                     lastRequest?.let { req ->
                         loadInternal(
                             req.copy(startMs = targetMs),
@@ -808,7 +817,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         displayH = 0
         _positionMs.value = max(0L, request.startMs)
         _bufferedMs.value = 0L
-        _isBuffering.value = true
+        _isBuffering.value = !userPaused
         _playbackState.value = EnginePlaybackState.LOADING
         val view = surfaceView
         val surface = view?.holder?.surface
@@ -1013,21 +1022,54 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                 "sub" -> subs.add(MpvTrackChoice(id, label, selected, 0, lang, title))
             }
         }
-        return audio to subs
+        // Duplicate labels get their track id appended so
+        // panel rows and the manual-pick label match stay
+        // unambiguous (same rule as Exo).
+        fun disambiguate(
+            choices: List<MpvTrackChoice>,
+        ): List<MpvTrackChoice> {
+            val counts = choices.groupingBy { it.label }.eachCount()
+            return choices.map { c ->
+                if ((counts[c.label] ?: 0) > 1) {
+                    c.copy(label = "${c.label} · #${c.id}")
+                } else {
+                    c
+                }
+            }
+        }
+        return disambiguate(audio) to disambiguate(subs)
     }
 
-    // Manual audio pick sticks across loads; with no pick
+    // Manual audio pick sticks across loads; with no pick,
+    // Hindi auto-selects (lang tag first, then title, more
+    // channels first) -- same rule as Exo. With neither,
     // the plain MPV default selection stands.
     private fun applyAudioChoiceLocked(
         m: MPVLib,
         audio: List<MpvTrackChoice>,
     ): List<MpvTrackChoice> {
-        val wanted = audioChoiceLabel ?: return audio
-        val manual = audio.filter { it.label == wanted }.singleOrNull()
-            ?: return audio
-        if (audio.any { it.id == manual.id && it.selected }) return audio
-        m.setPropertyInt("aid", manual.id)
-        return audio.map { it.copy(selected = it.id == manual.id) }
+        val wanted = audioChoiceLabel
+        val pick = if (wanted != null) {
+            audio.filter { it.label == wanted }.singleOrNull()
+                ?: return audio
+        } else {
+            fun hindiScore(t: MpvTrackChoice): Int = when {
+                t.lang.lowercase(Locale.ROOT) in
+                    setOf("hi", "hin", "hindi") -> 2
+                Regex("(?i)\\b(hindi|hin)\\b")
+                    .containsMatchIn(t.title) -> 1
+                else -> 0
+            }
+            audio.filter { hindiScore(it) > 0 }
+                .sortedWith(
+                    compareByDescending<MpvTrackChoice> { hindiScore(it) }
+                        .thenByDescending { it.channels },
+                )
+                .firstOrNull() ?: return audio
+        }
+        if (audio.any { it.id == pick.id && it.selected }) return audio
+        m.setPropertyInt("aid", pick.id)
+        return audio.map { it.copy(selected = it.id == pick.id) }
     }
 
     // HLS/DASH variants surface as separate video tracks
@@ -1206,6 +1248,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     override fun pause() {
         userPaused = true
         _isPlaying.value = false
+        _isBuffering.value = false
         if (active) {
             mpvExec { it.setPropertyBoolean("pause", true) }
         }
@@ -1266,6 +1309,10 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     }
 
     override fun selectTrack(trackId: String) {
+        if (trackId == "audio:auto") {
+            selectAudioTrack(null)
+            return
+        }
         if (!active) return
         if (trackId == "video:auto") {
             qualityAuto = true
@@ -1312,6 +1359,31 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                 m.setPropertyString("sid", "no")
                 refreshTracksLocked(m)
             }
+        }
+    }
+
+    // Audio Auto reset: clear the manual pick and return
+    // aid to auto, then re-run the default choice (Hindi
+    // auto-pick in refreshTracksLocked).
+    override fun selectAudioTrack(trackId: String?) {
+        if (trackId != null) {
+            selectTrack(trackId)
+            return
+        }
+        audioChoiceLabel = null
+        if (active) {
+            mpvExec { m ->
+                m.setPropertyString("aid", "auto")
+                refreshTracksLocked(m)
+            }
+        }
+    }
+
+    override fun setSubtitleDelayMs(delayMs: Long) {
+        subtitleDelayMs = delayMs.coerceIn(-30_000L, 30_000L)
+        if (active) {
+            val sec = subtitleDelayMs / 1000.0
+            mpvExec { it.setPropertyDouble("sub-delay", sec) }
         }
     }
 

@@ -33,6 +33,10 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
+import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
+import androidx.media3.exoplayer.drm.FrameworkMediaDrm
+import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
 import com.netvio.ui.player.AudioDspManager
 import com.netvio.ui.player.DialogueBoostLevel
 import androidx.media3.exoplayer.SeekParameters
@@ -151,6 +155,14 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     // Hindi auto-selects; subtitles stay OFF with no pick.
     @Volatile private var audioChoiceLabel: String? = null
     @Volatile private var subChoiceLabel: String? = null
+
+    // Embedded-subtitle delay (positive = later). Exo has
+    // no text-renderer offset, so the cue feed is held
+    // back by this much before publishing; a negative
+    // delay (earlier) cannot prefetch future cues from
+    // the renderer and publishes immediately.
+    @Volatile private var subtitleDelayMs = 0L
+    private var pendingCueRunnable: Runnable? = null
 
     // EngineTrack id -> (group, track index) for the
     // current Tracks snapshot.
@@ -536,7 +548,10 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         override fun onPlaybackStateChanged(state: Int) {
             when (state) {
                 Player.STATE_BUFFERING -> {
-                    _isBuffering.value = true
+                    // Paused (incl. paused seek) is not
+                    // buffering: no spinner while the user
+                    // holds playback paused.
+                    _isBuffering.value = player?.playWhenReady == true
                     if (_playbackState.value != EnginePlaybackState.ENDED) {
                         _playbackState.value = EnginePlaybackState.LOADING
                     }
@@ -604,7 +619,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
 
         override fun onCues(cueGroup: CueGroup) {
             val startMs = cueGroup.presentationTimeUs / 1000L
-            _cues.value = cueGroup.cues.mapNotNull { cue ->
+            val cues = cueGroup.cues.mapNotNull { cue ->
                 val text = cue.text?.toString()?.trim().orEmpty()
                 if (text.isEmpty()) {
                     null
@@ -612,6 +627,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
                     EngineCue(text = text, startMs = startMs, endMs = -1L)
                 }
             }
+            publishCues(cues)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -676,7 +692,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         _bufferedMs.value = snapBufferedMs
         _isPlaying.value = exo.isPlaying
         if (exo.playbackState == Player.STATE_BUFFERING) {
-            _isBuffering.value = true
+            _isBuffering.value = exo.playWhenReady
         } else if (exo.playbackState == Player.STATE_READY) {
             _isBuffering.value = false
         }
@@ -732,7 +748,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
             seekHoldAtMs = System.currentTimeMillis()
         }
         _bufferedMs.value = 0L
-        _isBuffering.value = true
+        _isBuffering.value = request.playWhenReady
         _playbackState.value = EnginePlaybackState.LOADING
         val exo = ensurePlayer(decoderMode == DecoderModes.SW)
         val headers = request.headers.filterKeys {
@@ -803,10 +819,38 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .build()
-        exo.setMediaSource(
+        val mediaSourceFactory =
             DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
                 .setLoadErrorHandlingPolicy(loadErrorPolicy)
-                .createMediaSource(item),
+        // ClearKey with inline keys: no license server, the
+        // keys ride a LocalMediaDrmCallback through a
+        // DefaultDrmSessionManager. Widevine/PlayReady and
+        // license-URL ClearKey keep the stock path driven
+        // by the MediaItem DrmConfiguration above.
+        val clearKeyJson = request.drm
+            ?.takeIf {
+                it.scheme.equals("clearkey", ignoreCase = true) &&
+                    it.clearKeys.isNotEmpty()
+            }
+            ?.let { clearKeyLicenseJson(it.clearKeys) }
+        if (clearKeyJson != null) {
+            mediaSourceFactory.setDrmSessionManagerProvider(
+                DrmSessionManagerProvider {
+                    DefaultDrmSessionManager.Builder()
+                        .setUuidAndExoMediaDrmProvider(
+                            C.CLEARKEY_UUID,
+                            FrameworkMediaDrm.DEFAULT_PROVIDER,
+                        )
+                        .build(
+                            LocalMediaDrmCallback(
+                                clearKeyJson.toByteArray(Charsets.UTF_8),
+                            ),
+                        )
+                },
+            )
+        }
+        exo.setMediaSource(
+            mediaSourceFactory.createMediaSource(item),
             startMs,
         )
         pendingSeekMs = -1L
@@ -1091,6 +1135,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     override fun pause() {
         player?.playWhenReady = false
         _isPlaying.value = false
+        _isBuffering.value = false
     }
 
     override fun setSpeed(speed: Float) {
@@ -1204,8 +1249,29 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
                 }
             }
         }
+        // Duplicate labels (two "English (EN)" tracks)
+        // get their track id appended so panel rows and
+        // the manual-pick label match stay unambiguous.
+        fun disambiguate(
+            choices: MutableList<ExoTrackChoice>,
+        ) {
+            val counts = choices.groupingBy { it.label }.eachCount()
+            for (i in choices.indices) {
+                val c = choices[i]
+                if ((counts[c.label] ?: 0) > 1) {
+                    choices[i] = c.copy(
+                        label = "${c.label} · #${c.id.substringAfter(':')}",
+                    )
+                }
+            }
+        }
+        disambiguate(audio)
+        disambiguate(subs)
+        val labelById = (audio + subs).associate { it.id to it.label }
         trackRefs = refs
-        _tracks.value = engineTracks
+        _tracks.value = engineTracks.map { track ->
+            labelById[track.id]?.let { track.copy(label = it) } ?: track
+        }
         applyTrackChoices(audio, subs)
     }
 
@@ -1278,6 +1344,10 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     }
 
     override fun selectTrack(trackId: String) {
+        if (trackId == "audio:auto") {
+            selectAudioTrack(null)
+            return
+        }
         if (trackId == "video:auto") {
             qualityAuto = true
             setAutoQualityCap(autoHeightCap())
@@ -1303,8 +1373,89 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
 
     override fun disableSubtitles() {
         subChoiceLabel = null
+        pendingCueRunnable?.let { handler.removeCallbacks(it) }
+        pendingCueRunnable = null
         _cues.value = emptyList()
         selectTrackInternal(C.TRACK_TYPE_TEXT, null, 0)
+    }
+
+    // Audio Auto reset: clear the manual pick + override
+    // and re-run the default choice (Hindi auto-pick).
+    override fun selectAudioTrack(trackId: String?) {
+        if (trackId != null) {
+            selectTrack(trackId)
+            return
+        }
+        audioChoiceLabel = null
+        selectTrackInternal(C.TRACK_TYPE_AUDIO, null, 0)
+        player?.currentTracks?.let { refreshTracks(it) }
+    }
+
+    override fun setSubtitleDelayMs(delayMs: Long) {
+        subtitleDelayMs = delayMs.coerceIn(-30_000L, 30_000L)
+    }
+
+    // Cue feed offset: positive delay holds each cue group
+    // back before publishing (a newer group replaces the
+    // held one); zero/negative publishes at once.
+    private fun publishCues(cues: List<EngineCue>) {
+        pendingCueRunnable?.let { handler.removeCallbacks(it) }
+        pendingCueRunnable = null
+        val delay = subtitleDelayMs
+        if (delay <= 0L || cues.isEmpty()) {
+            _cues.value = cues
+            return
+        }
+        val runnable = Runnable {
+            pendingCueRunnable = null
+            if (!released) _cues.value = cues
+        }
+        pendingCueRunnable = runnable
+        handler.postDelayed(runnable, delay)
+    }
+
+    // ClearKey license JSON for LocalMediaDrmCallback.
+    // Keys arrive as kid -> key in hex (32 chars) or
+    // base64/base64url; the callback wants base64url
+    // without padding for both fields.
+    private fun clearKeyLicenseJson(
+        clearKeys: Map<String, String>,
+    ): String? {
+        fun toBase64Url(raw: String): String? {
+            val clean = raw.trim().replace("-", "").replace(" ", "")
+            val bytes = if (clean.length % 2 == 0 &&
+                clean.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' } &&
+                clean.length >= 32
+            ) {
+                runCatching {
+                    ByteArray(clean.length / 2) { i ->
+                        clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+                    }
+                }.getOrNull()
+            } else {
+                runCatching {
+                    android.util.Base64.decode(
+                        raw.trim().replace('-', '+').replace('_', '/'),
+                        android.util.Base64.DEFAULT,
+                    )
+                }.getOrNull()
+            } ?: return null
+            if (bytes.isEmpty()) return null
+            return android.util.Base64.encodeToString(
+                bytes,
+                android.util.Base64.URL_SAFE or
+                    android.util.Base64.NO_WRAP or
+                    android.util.Base64.NO_PADDING,
+            )
+        }
+        val entries = clearKeys.mapNotNull { (kid, key) ->
+            val k = toBase64Url(key) ?: return@mapNotNull null
+            val id = toBase64Url(kid) ?: return@mapNotNull null
+            "{\"kty\":\"oct\",\"k\":\"$k\",\"kid\":\"$id\"}"
+        }
+        if (entries.isEmpty()) return null
+        return "{\"keys\":[${entries.joinToString(",")}]," +
+            "\"type\":\"temporary\"}"
     }
 
     private fun autoHeightCap(): Int {

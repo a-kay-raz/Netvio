@@ -196,6 +196,23 @@ interface PlayerEngine {
     fun selectTrack(trackId: String)
     fun disableSubtitles()
 
+    // Audio Auto reset: a null trackId clears any manual
+    // audio pick and returns selection to the engine
+    // default (Hindi auto-pick where the engine has one).
+    // A non-null id is a plain selectTrack() for that
+    // engine track. Both engines also accept
+    // selectTrack("audio:auto") with the same meaning.
+    fun selectAudioTrack(trackId: String?) {
+        selectTrack(trackId ?: "audio:auto")
+    }
+
+    // Embedded-subtitle delay in ms: positive delays the
+    // subtitles (they appear later), negative shows them
+    // earlier. MPV applies it via the sub-delay property;
+    // Exo offsets its cue feed. External sidecar cues are
+    // offset by the UI layer instead, never both.
+    fun setSubtitleDelayMs(delayMs: Long) {}
+
     fun setDecoderMode(mode: String)
     fun setAspectMode(mode: String)
 

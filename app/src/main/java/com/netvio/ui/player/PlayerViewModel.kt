@@ -481,6 +481,15 @@ class PlayerViewModel(
     private var sleepTimerJob: Job? = null
     private var upNextJob: Job? = null
     private var isUpNextDismissed: Boolean = false
+    // User play/pause intent, preserved across source and
+    // decoder switches (a paused player must not restart
+    // playing just because a new source loaded).
+    private var playWhenReadyIntent: Boolean = true
+    private var hasPromptedSkipOutro: Boolean = false
+    // Explicit subtitle Off in this title: the default
+    // subtitle language must not re-select on source switch.
+    private var userSubtitleOffExplicit: Boolean = false
+    private var subtitleAutoAppliedForUrl: String? = null
     private var isAutoPlayNextEnabled: Boolean = true
     private var isAutoSkipIntroEnabled: Boolean = false
     private var isExternalSubtitlesEnabled: Boolean = true
@@ -538,6 +547,32 @@ class PlayerViewModel(
     init {
         // Engine is created lazily on surface attach / first
         // load, so the idle engine never exists.
+        // Seed persisted speed / dialogue boost / Night DRC
+        // / manual audio language before the first load so
+        // the first engine instance already carries them.
+        try {
+            kotlinx.coroutines.runBlocking {
+                val speed = preferencesRepository.playerPlaybackSpeed.first()
+                val boost = preferencesRepository.playerDialogueBoostLevel.first()
+                val drc = preferencesRepository.playerNightModeDrc.first()
+                val manualAudio =
+                    preferencesRepository.playerManualAudioLanguage.first()
+                pre2xSpeed = speed
+                if (manualAudio.isNotBlank() && manualAudio != "auto") {
+                    hasManualAudioTrackSelection = true
+                    userPreferredAudioLanguage = manualAudio
+                }
+                _uiState.update {
+                    it.copy(
+                        playbackSpeed = speed,
+                        dialogueBoostLevel = DialogueBoostLevel.entries
+                            .getOrElse(boost) { DialogueBoostLevel.OFF },
+                        isNightModeDrcEnabled = drc
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+        }
         registerNoisyReceiver()
         observeUserPreferences()
         registerNetworkCallback()
@@ -649,9 +684,11 @@ class PlayerViewModel(
         }
         viewModelScope.launch {
             preferencesRepository.preferredSubtitleLanguage.collect { code ->
-                // Stored for external subtitle search ranking
-                // only: subtitles stay OFF until picked.
+                // Default subtitle language: auto-selected
+                // when a specific language is set (off/auto
+                // keep subtitles off / stream default).
                 userPreferredSubtitleLanguage = code
+                maybeAutoSelectDefaultSubtitle()
             }
         }
         viewModelScope.launch {
@@ -666,7 +703,9 @@ class PlayerViewModel(
         }
         viewModelScope.launch {
             preferencesRepository.countdownNextEpisodeSeconds.collect { sec ->
-                _uiState.update { it.copy(upNextCountdownSeconds = sec) }
+                if (!_uiState.value.showUpNextCard) {
+                    _uiState.update { it.copy(upNextCountdownSeconds = sec) }
+                }
             }
         }
         viewModelScope.launch {
@@ -692,6 +731,15 @@ class PlayerViewModel(
         viewModelScope.launch {
             preferencesRepository.smartFailoverEnabled.collect { enabled ->
                 _uiState.update { it.copy(smartFailoverEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            preferencesRepository.backgroundAudioEnabled.collect { enabled ->
+                BackgroundPlaybackController.setEnabled(enabled)
+                if (!enabled) {
+                    backgroundPlaybackActive = false
+                    stopBackgroundAudioService()
+                }
             }
         }
         viewModelScope.launch {
@@ -812,47 +860,60 @@ class PlayerViewModel(
 
     // Audio focus + becoming-noisy policy lives here, one
     // policy for both engines (they own no focus handling).
-    private var audioFocusRequest: android.media.AudioFocusRequest? = null
+    private val audioFocusController by lazy {
+        AudioFocusController(
+            context = getApplication(),
+            isPlaying = { engine?.isPlaying?.value == true },
+            onPause = { engine?.pause() },
+            onResume = {
+                if (playWhenReadyIntent) engine?.play()
+            },
+            onDuckVolume = { factor -> engine?.setVolume(factor) }
+        )
+    }
     private var noisyReceiver: android.content.BroadcastReceiver? = null
 
+    // True between an app-stop that kept audio playing in the
+    // background and the return to foreground / exit / stop.
+    // Lets a next episode that autoplays while backgrounded
+    // re-raise the foreground service after the ended one
+    // dropped it.
+    private var backgroundPlaybackActive = false
+
     private fun requestAudioFocus() {
-        try {
-            val am = getApplication<Application>()
-                .getSystemService(Context.AUDIO_SERVICE)
-                as? android.media.AudioManager ?: return
-            val attrs = android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                .setContentType(
-                    android.media.AudioAttributes.CONTENT_TYPE_MOVIE
-                )
-                .build()
-            val request = android.media.AudioFocusRequest.Builder(
-                android.media.AudioManager.AUDIOFOCUS_GAIN
-            )
-                .setAudioAttributes(attrs)
-                .setOnAudioFocusChangeListener { change ->
-                    if (change ==
-                        android.media.AudioManager.AUDIOFOCUS_LOSS ||
-                        change ==
-                        android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-                    ) {
-                        engine?.pause()
-                    }
-                }
-                .build()
-            audioFocusRequest = request
-            am.requestAudioFocus(request)
-        } catch (_: Throwable) {}
+        audioFocusController.requestFocus()
     }
 
     private fun abandonAudioFocus() {
-        try {
-            val am = getApplication<Application>()
-                .getSystemService(Context.AUDIO_SERVICE)
-                as? android.media.AudioManager ?: return
-            audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
-            audioFocusRequest = null
-        } catch (_: Throwable) {}
+        audioFocusController.abandonFocus()
+    }
+
+    private fun registerBackgroundPlaybackCallbacks() {
+        BackgroundPlaybackController.onTogglePlayPause = {
+            togglePlayPause()
+        }
+        BackgroundPlaybackController.onStopPlayback = {
+            backgroundPlaybackActive = false
+            pause()
+        }
+        BackgroundPlaybackController.isPlaying = {
+            engine?.isPlaying?.value == true
+        }
+        BackgroundPlaybackController.currentTitle = {
+            _uiState.value.mediaTitle.ifBlank { "Netvio" }
+        }
+    }
+
+    private fun stopBackgroundAudioService() {
+        if (BackgroundPlaybackController.isServiceRunning.value) {
+            BackgroundPlaybackController.stop(getApplication())
+        }
+    }
+
+    /** Foreground return: the background-audio service is no longer needed. */
+    fun onAppStartedWhileVisible() {
+        backgroundPlaybackActive = false
+        stopBackgroundAudioService()
     }
 
     private fun registerNoisyReceiver() {
@@ -956,6 +1017,7 @@ class PlayerViewModel(
             _uiState.value.dialogueBoostLevel.ordinal,
             _uiState.value.isNightModeDrcEnabled
         )
+        applySubtitleDelayToEngine(created)
         _uiState.update {
             it.copy(
                 engineKind = wanted,
@@ -982,8 +1044,25 @@ class PlayerViewModel(
                 live.isPlaying.collect { playing ->
                     if (engine !== live) return@collect
                     _uiState.update { it.copy(isPlaying = playing) }
+                    if (!playing && !playWhenReadyIntent &&
+                        upNextJob != null &&
+                        live.playbackState.value !=
+                        EnginePlaybackState.ENDED
+                    ) {
+                        // Pause cancels the Up Next countdown;
+                        // it re-arms from the ticker on resume
+                        // if still inside the window.
+                        cancelUpNextCountdown()
+                    }
                     if (playing && !wasPlaying) {
                         requestAudioFocus()
+                        if (backgroundPlaybackActive &&
+                            BackgroundPlaybackController.isEnabled()
+                        ) {
+                            BackgroundPlaybackController.start(
+                                getApplication()
+                            )
+                        }
                         resetAutoHideTimer()
                         playbackSyncCoordinator.onPlaybackResumed()
                         val pos = live.positionMs.value
@@ -1005,7 +1084,8 @@ class PlayerViewModel(
                         savePlaybackProgress(
                             notifyCloud = false,
                             triggerScrobble = true,
-                            scrobbleAction = "pause"
+                            scrobbleAction = "pause",
+                            isExplicitUserSave = true
                         )
                         if (resumeGuard.phase == ResumeGuardPhase.LANDED) {
                             playbackSyncCoordinator.onPlaybackPaused()
@@ -1021,7 +1101,12 @@ class PlayerViewModel(
                         readySettleElapsedMs = 0L
                         resumeGuard.onSeekCommitted()
                     }
-                    _uiState.update { it.copy(isBuffering = buffering) }
+                    _uiState.update {
+                        it.copy(
+                            isBuffering = buffering &&
+                                playWhenReadyIntent
+                        )
+                    }
                 }
             },
             viewModelScope.launch {
@@ -1030,13 +1115,19 @@ class PlayerViewModel(
                     when (state) {
                         EnginePlaybackState.READY -> onEngineReady(live)
                         EnginePlaybackState.LOADING ->
-                            _uiState.update { it.copy(isBuffering = true) }
+                            _uiState.update {
+                                it.copy(
+                                    isBuffering = playWhenReadyIntent
+                                )
+                            }
                         EnginePlaybackState.IDLE ->
                             _uiState.update { it.copy(isBuffering = false) }
-                        EnginePlaybackState.ENDED ->
+                        EnginePlaybackState.ENDED -> {
+                            stopBackgroundAudioService()
                             _uiState.update {
                                 it.copy(isBuffering = false, isPlaying = false)
                             }
+                        }
                         EnginePlaybackState.ERROR -> Unit
                     }
                 }
@@ -1164,7 +1255,9 @@ class PlayerViewModel(
             }
             val remaining = _uiState.value.availableServers
                 .filter { it.id !in failedServerIds && !it.isCloudStream }
-            if (remaining.isNotEmpty()) {
+            if (remaining.isNotEmpty() &&
+                _uiState.value.smartFailoverEnabled
+            ) {
                 val nextServer = remaining.first()
                 showToast(
                     "Short/notice clip detected (${duration / 1000}s). " +
@@ -1199,7 +1292,7 @@ class PlayerViewModel(
             live.seekTo(safeSeek)
             _uiState.update {
                 it.copy(
-                    isBuffering = true,
+                    isBuffering = playWhenReadyIntent,
                     currentPositionMs = safeSeek,
                     durationMs = if (duration > 0L) duration else it.durationMs
                 )
@@ -1234,6 +1327,7 @@ class PlayerViewModel(
     }
 
     private fun onEngineEnded() {
+        stopBackgroundAudioService()
         _uiState.update { it.copy(isBuffering = false, isPlaying = false) }
         val isOfflineEnded = activePlaybackIsOffline ||
             _uiState.value.isOfflinePlayback
@@ -1262,7 +1356,9 @@ class PlayerViewModel(
             } else {
                 emptyList()
             }
-            if (remaining.isNotEmpty()) {
+            if (remaining.isNotEmpty() &&
+                _uiState.value.smartFailoverEnabled
+            ) {
                 val nextServer = remaining.first()
                 showToast("Notice/short clip ended — trying ${nextServer.serverName}...")
                 selectServer(nextServer, isUserExplicit = false)
@@ -1281,7 +1377,9 @@ class PlayerViewModel(
             if (badServer != null) failedServerIds.add(badServer.id)
             val remaining = _uiState.value.availableServers
                 .filter { it.id !in failedServerIds && !it.isCloudStream }
-            if (remaining.isNotEmpty()) {
+            if (remaining.isNotEmpty() &&
+                _uiState.value.smartFailoverEnabled
+            ) {
                 val nextServer = remaining.first()
                 showToast("Stream ended early — trying ${nextServer.serverName}...")
                 selectServer(nextServer, isUserExplicit = false)
@@ -1303,8 +1401,16 @@ class PlayerViewModel(
             if (_uiState.value.selectedSleepTimer == SleepTimerOption.END_OF_EPISODE) {
                 _uiState.update { it.copy(selectedSleepTimer = SleepTimerOption.OFF) }
                 showToast("Bedtime sleep timer: paused at end of episode")
-            } else if (isAutoPlayNextEnabled && _uiState.value.hasNextEpisode) {
+            } else if (isAutoPlayNextEnabled &&
+                !isUpNextDismissed &&
+                _uiState.value.hasNextEpisode
+            ) {
+                // A dismissed Up Next card means no autoplay
+                // at the end either.
+                cancelUpNextCountdown()
                 playNextEpisode()
+            } else {
+                cancelUpNextCountdown()
             }
         } else if (resumeGuard.phase != ResumeGuardPhase.LANDED) {
             showToast(
@@ -1785,6 +1891,15 @@ class PlayerViewModel(
         resumePositionMs: Long? = null
     ) {
         val kind = engine?.kind ?: prefEngineKind()
+        // Preserve paused state across the decoder switch
+        // (explicit switch only; auto SW fallback after an
+        // error keeps the previous intent).
+        if (persistPreference) {
+            playWhenReadyIntent = engine?.isPlaying?.value == true ||
+                _uiState.value.isPlaying ||
+                ((_uiState.value.isLoading ||
+                    _uiState.value.isBuffering) && !loadingPauseIntent)
+        }
         if (persistPreference) {
             // Persist synchronously: an Exo SW switch
             // recreates the engine and reads the pref back.
@@ -1832,7 +1947,10 @@ class PlayerViewModel(
                 _uiState.update { it.copy(videoDecoderMode = mode) }
                 if (savedSource != null) {
                     _uiState.update {
-                        it.copy(isLoading = true, isBuffering = true)
+                        it.copy(
+                            isLoading = true,
+                            isBuffering = playWhenReadyIntent
+                        )
                     }
                     playStreamSourceInternal(
                         source = savedSource,
@@ -1869,6 +1987,45 @@ class PlayerViewModel(
         if (!match.isSelected) {
             selectAudioTrack(match, isUserExplicit = false)
         }
+    }
+
+    // Default subtitle language auto-select (item: when a
+    // specific language is set). Runs when tracks/subtitle
+    // options arrive and when the setting changes; an
+    // explicit Off in this title always wins.
+    private fun maybeAutoSelectDefaultSubtitle() {
+        val lang = userPreferredSubtitleLanguage.takeIf {
+            it.isNotBlank() && it != "off" && it != "auto"
+        } ?: return
+        if (userSubtitleOffExplicit) return
+        if (_uiState.value.selectedSubtitle.id != "off") return
+        val sourceUrl = activePlaybackSource?.url ?: return
+        if (subtitleAutoAppliedForUrl == sourceUrl) return
+        val match = _uiState.value.availableSubtitles.firstOrNull { opt ->
+            opt.id != "off" && (
+                PlaybackLanguageOptions.matchesLanguage(opt.language, lang) ||
+                    PlaybackLanguageOptions.matchesLanguage(opt.label, lang)
+                )
+        } ?: return
+        subtitleAutoAppliedForUrl = sourceUrl
+        selectSubtitle(match)
+    }
+
+    // Embedded subtitles take the offset through the
+    // engine; external sidecars are offset in the cue
+    // lookup here. Never both (double offset). UI offset
+    // positive = subtitles earlier, engine delay positive
+    // = later, hence the sign flip.
+    private fun applySubtitleDelayToEngine(
+        live: PlayerEngine? = engine
+    ) {
+        val selected = _uiState.value.selectedSubtitle
+        val embedded = selected.id != "off" &&
+            selected.url.isNullOrBlank() &&
+            selected.engineTrackId != null
+        live?.setSubtitleDelayMs(
+            if (embedded) -_uiState.value.subtitleOffsetMs else 0L
+        )
     }
 
     private fun resolveResumePositionForSwitch(): Long {
@@ -2017,6 +2174,12 @@ class PlayerViewModel(
         val isTv = (type == MediaType.TV_SERIES || type == MediaType.ANIME) && type != MediaType.LIVE_TV
         val isSameShowTransition = isTv && !currentMediaId.isNullOrBlank() && currentMediaId == mediaId
         hasExitedPlayer.set(false)
+        registerBackgroundPlaybackCallbacks()
+        viewModelScope.launch {
+            BackgroundPlaybackController.setEnabled(
+                preferencesRepository.backgroundAudioEnabled.first()
+            )
+        }
         unseekableNoticeShown = false
         shorterCutNoticeShown = false
         awaitingReadySettle = false
@@ -2025,7 +2188,12 @@ class PlayerViewModel(
             currentOriginalLanguage = null
             sessionServerPositions.clear()
         }
-        val nextSessionSpeed = if (isSameShowTransition) pre2xSpeed.coerceIn(0.25f, 3.0f) else 1.0f
+        // Playback speed persists across titles/sessions.
+        val nextSessionSpeed = pre2xSpeed.coerceIn(0.25f, 3.0f)
+        playWhenReadyIntent = true
+        hasPromptedSkipOutro = false
+        userSubtitleOffExplicit = false
+        subtitleAutoAppliedForUrl = null
         val requestedEpisodeKey = "${mediaId}_s${season ?: 0}_e${episode ?: 0}"
         var consumedPreloadedStreams = if (preloadedNextEpisodeKey == requestedEpisodeKey && preloadedNextEpisodeStreams.isNotEmpty()) {
             preloadedNextEpisodeStreams
@@ -2067,6 +2235,8 @@ class PlayerViewModel(
         upNextJob?.cancel()
         upNextJob = null
         hasPromptedSkipIntro = false
+        hasPromptedSkipOutro = false
+        clearP2pTelemetry()
         currentAniSkipTimestamps = null
         currentImdbId = Regex("""tt\d+""").find("$mediaId $targetEpisodeData")?.value
 
@@ -2262,7 +2432,7 @@ class PlayerViewModel(
                                             failedServerIds.add(badServer.id)
                                         }
                                         val remaining = _uiState.value.availableServers.filter { it.id !in failedServerIds && !it.isCloudStream }
-                                        if (remaining.isNotEmpty()) {
+                                        if (remaining.isNotEmpty() && _uiState.value.smartFailoverEnabled) {
                                             val nextServer = remaining.first()
                                             showToast("Short/notice clip detected (${liveDuration / 1000}s). Switching to ${nextServer.serverName}...")
                                             selectServer(nextServer, isUserExplicit = false)
@@ -2389,146 +2559,168 @@ class PlayerViewModel(
             if (downloadedItem != null) {
                 currentPosterUrl = downloadedItem.posterUrl?.takeIf { it.isNotBlank() } ?: currentPosterUrl
                 currentBackdropUrl = downloadedItem.backdropUrl?.takeIf { it.isNotBlank() } ?: currentBackdropUrl
-                _uiState.update {
-                    it.copy(
-                        isOfflinePlayback = true,
-                        mediaTitle = downloadedItem.title.ifBlank { it.mediaTitle },
-                        episodeTitle = downloadedItem.subtitle ?: it.episodeTitle,
-                        backdropUrl = currentBackdropUrl
-                    )
+                val downloadDir = try {
+                    com.netvio.download.DownloadEngine(getApplication()).getDownloadDirectory()
+                } catch (_: Exception) {
+                    null
                 }
-                var localFile = downloadedItem.localFilePath?.let { java.io.File(it) }
-                if (localFile != null && localFile.isDirectory) {
-                    val indexFile = java.io.File(localFile, "index.m3u8")
-                    if (indexFile.exists()) {
-                        localFile = indexFile
+                when (val resolution =
+                    com.netvio.download.DownloadPlaybackResolver.resolve(
+                        downloadedItem, downloadDir
+                    )) {
+                    is com.netvio.download.DownloadPlaybackResolver
+                        .Resolution.MissingFile -> {
+                        // No Offline label and no silent online
+                        // fallback dressed as offline: warn, then
+                        // fall through to normal stream resolution.
+                        activePlaybackIsOffline = false
+                        _uiState.update {
+                            it.copy(
+                                isOfflinePlayback = false,
+                                mediaTitle = downloadedItem.title.ifBlank { it.mediaTitle },
+                                episodeTitle = downloadedItem.subtitle ?: it.episodeTitle,
+                                backdropUrl = currentBackdropUrl
+                            )
+                        }
+                        showToast(resolution.warningMessage, durationMs = 4000L)
                     }
-                }
-                if (localFile == null || !localFile.exists() || (!localFile.isDirectory && localFile.length() <= 0L)) {
-                    try {
-                        val dir = com.netvio.download.DownloadEngine(getApplication()).getDownloadDirectory()
-                        val safeId = com.netvio.download.DownloadEngine.sanitizeFileId(downloadedItem.id)
-                        val candidate = dir.listFiles()?.firstOrNull { f ->
-                            (f.name.contains(downloadedItem.id, ignoreCase = true) || f.name.contains(safeId, ignoreCase = true)) &&
-                                    !f.name.endsWith(".part") &&
-                                    (if (f.isDirectory) java.io.File(f, "index.m3u8").exists() else f.length() > 0L)
+                    is com.netvio.download.DownloadPlaybackResolver
+                        .Resolution.Ready -> {
+                        val localFile = resolution.file
+                        _uiState.update {
+                            it.copy(
+                                isOfflinePlayback = true,
+                                mediaTitle = downloadedItem.title.ifBlank { it.mediaTitle },
+                                episodeTitle = downloadedItem.subtitle ?: it.episodeTitle,
+                                backdropUrl = currentBackdropUrl
+                            )
                         }
-                        if (candidate != null) {
-                            localFile = if (candidate.isDirectory) java.io.File(candidate, "index.m3u8") else candidate
-                        }
-                    } catch (_: Exception) {}
-                }
-                val hasLocalFile = localFile != null && localFile.exists() &&
-                        (if (localFile.isDirectory) java.io.File(localFile, "index.m3u8").exists() else localFile.length() > 0L)
-                if (localFile != null && localFile.isDirectory) {
-                    val idx = java.io.File(localFile, "index.m3u8")
-                    if (idx.exists()) localFile = idx
-                }
-                var localDurationMs = 0L
-                if (hasLocalFile && localFile != null) {
-                    if (localFile.name.endsWith(".m3u8", ignoreCase = true) || localFile.name.contains("index.m3u8")) {
-                        try {
-                            fun sumExtInfDurationMs(playlistText: String): Long {
-                                var sumDuration = 0.0
-                                playlistText.lineSequence().forEach { line ->
-                                    if (line.startsWith("#EXTINF:")) {
-                                        val sec = line.removePrefix("#EXTINF:").substringBefore(',').trim().toDoubleOrNull() ?: 0.0
-                                        sumDuration += sec
+                        var localDurationMs = 0L
+                        run {
+                            if (localFile.name.endsWith(".m3u8", ignoreCase = true) || localFile.name.contains("index.m3u8")) {
+                                try {
+                                    fun sumExtInfDurationMs(playlistText: String): Long {
+                                        var sumDuration = 0.0
+                                        playlistText.lineSequence().forEach { line ->
+                                            if (line.startsWith("#EXTINF:")) {
+                                                val sec = line.removePrefix("#EXTINF:").substringBefore(',').trim().toDoubleOrNull() ?: 0.0
+                                                sumDuration += sec
+                                            }
+                                        }
+                                        return (sumDuration * 1000.0).toLong()
                                     }
-                                }
-                                return (sumDuration * 1000.0).toLong()
-                            }
-                            val rawPlaylist = localFile.readText()
-                            if (rawPlaylist.contains("#EXT-X-STREAM-INF")) {
-                                // Multivariant master playlist: never rewrite with VOD/ENDLIST tags (RFC 8216).
-                                // Resolve referenced local video media playlist (default video.m3u8) for duration.
-                                val lines = rawPlaylist.lines()
-                                val referencedVideoUri = lines.indices.firstNotNullOfOrNull { idx ->
-                                    if (lines[idx].trimStart().startsWith("#EXT-X-STREAM-INF")) {
-                                        lines.drop(idx + 1)
-                                            .map { it.trim() }
-                                            .firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
-                                    } else null
-                                }?.substringBefore('?')?.substringBefore('#')
-                                val parentDir = localFile.parentFile
-                                val videoPlaylistFile = parentDir?.let { dir ->
-                                    val candidate = if (!referencedVideoUri.isNullOrBlank()) java.io.File(dir, referencedVideoUri) else null
-                                    if (candidate != null && candidate.exists() && candidate.isFile) {
-                                        candidate
+                                    val rawPlaylist = localFile.readText()
+                                    if (rawPlaylist.contains("#EXT-X-STREAM-INF")) {
+                                        // Multivariant master playlist: never rewrite with VOD/ENDLIST tags (RFC 8216).
+                                        // Resolve referenced local video media playlist (default video.m3u8) for duration.
+                                        val lines = rawPlaylist.lines()
+                                        val referencedVideoUri = lines.indices.firstNotNullOfOrNull { idx ->
+                                            if (lines[idx].trimStart().startsWith("#EXT-X-STREAM-INF")) {
+                                                lines.drop(idx + 1)
+                                                    .map { it.trim() }
+                                                    .firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
+                                            } else null
+                                        }?.substringBefore('?')?.substringBefore('#')
+                                        val parentDir = localFile.parentFile
+                                        val videoPlaylistFile = parentDir?.let { dir ->
+                                            val candidate = if (!referencedVideoUri.isNullOrBlank()) java.io.File(dir, referencedVideoUri) else null
+                                            if (candidate != null && candidate.exists() && candidate.isFile) {
+                                                candidate
+                                            } else {
+                                                java.io.File(dir, "video.m3u8").takeIf { it.exists() && it.isFile }
+                                            }
+                                        }
+                                        if (videoPlaylistFile != null) {
+                                            localDurationMs = sumExtInfDurationMs(videoPlaylistFile.readText())
+                                        }
                                     } else {
-                                        java.io.File(dir, "video.m3u8").takeIf { it.exists() && it.isFile }
+                                        val normalizedPlaylist = com.netvio.download.DownloadEngine.normalizeDownloadedHlsPlaylistToVod(rawPlaylist)
+                                        if (normalizedPlaylist != rawPlaylist) {
+                                            val tmpPlaylist = java.io.File(localFile.parentFile, "${localFile.name}.tmp")
+                                            tmpPlaylist.writeText(normalizedPlaylist)
+                                            if (!tmpPlaylist.renameTo(localFile)) {
+                                                localFile.writeText(normalizedPlaylist)
+                                            }
+                                            tmpPlaylist.delete()
+                                        }
+                                        localDurationMs = sumExtInfDurationMs(normalizedPlaylist)
                                     }
-                                }
-                                if (videoPlaylistFile != null) {
-                                    localDurationMs = sumExtInfDurationMs(videoPlaylistFile.readText())
-                                }
+                                } catch (_: Throwable) {}
                             } else {
-                                val normalizedPlaylist = com.netvio.download.DownloadEngine.normalizeDownloadedHlsPlaylistToVod(rawPlaylist)
-                                if (normalizedPlaylist != rawPlaylist) {
-                                    val tmpPlaylist = java.io.File(localFile.parentFile, "${localFile.name}.tmp")
-                                    tmpPlaylist.writeText(normalizedPlaylist)
-                                    if (!tmpPlaylist.renameTo(localFile)) {
-                                        localFile.writeText(normalizedPlaylist)
-                                    }
-                                    tmpPlaylist.delete()
+                                val retriever = MediaMetadataRetriever()
+                                try {
+                                    retriever.setDataSource(localFile.absolutePath)
+                                    val durStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                                    localDurationMs = durStr?.toLongOrNull() ?: 0L
+                                } catch (e: Throwable) {
+                                    android.util.Log.w("PlayerViewModel", "MediaMetadataRetriever error: ${e.message}")
+                                } finally {
+                                    try { retriever.release() } catch (_: Throwable) {}
                                 }
-                                localDurationMs = sumExtInfDurationMs(normalizedPlaylist)
+                                // Containers the retriever cannot measure (some MKV/TS)
+                                // keep localDurationMs at 0 here; the player engine
+                                // reports the real duration once the file loads and
+                                // the duration collector updates the UI state.
                             }
-                        } catch (_: Throwable) {}
-                    } else {
-                        val retriever = MediaMetadataRetriever()
-                        try {
-                            retriever.setDataSource(localFile.absolutePath)
-                            val durStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                            localDurationMs = durStr?.toLongOrNull() ?: 0L
-                        } catch (e: Throwable) {
-                            android.util.Log.w("PlayerViewModel", "MediaMetadataRetriever error: ${e.message}")
-                        } finally {
-                            try { retriever.release() } catch (_: Throwable) {}
                         }
-                        // Containers the retriever cannot measure (some MKV/TS)
-                        // keep localDurationMs at 0 here; the player engine
-                        // reports the real duration once the file loads and
-                        // the duration collector updates the UI state.
-                    }
-                }
-                val targetUrl = if (hasLocalFile && localFile != null) {
-                    android.net.Uri.fromFile(localFile).toString()
-                } else {
-                    downloadedItem.streamUrl
-                }
-                val isLocalPlaylist = targetUrl.contains(".m3u8", ignoreCase = true) ||
-                    (localFile?.name?.endsWith(".m3u8", ignoreCase = true) == true)
-                val offlineSource = StreamSource(
-                    url = targetUrl,
-                    quality = "${downloadedItem.qualityLabel} (Offline)",
-                    isM3u8 = isLocalPlaylist || (!hasLocalFile && downloadedItem.isM3u8),
-                    headers = downloadedItem.headers,
-                    container = if (hasLocalFile && !isLocalPlaylist && downloadedItem.container == com.netvio.core.model.StreamContainer.HLS) {
-                        com.netvio.core.model.StreamContainer.AUTO
-                    } else {
-                        downloadedItem.container
-                    }
-                )
-                val serverOption = ServerSourceOption(
-                    id = "offline_cache",
-                    serverName = "Offline Storage",
-                    label = "Offline File (${downloadedItem.qualityLabel})",
-                    streamSource = offlineSource,
-                    latencyMs = 0L,
-                    healthCategory = ServerHealthCategory.EXCELLENT
-                )
-                withContext(Dispatchers.Main) {
-                    _uiState.update {
-                        it.copy(
-                            availableServers = listOf(serverOption),
-                            selectedServer = serverOption,
-                            durationMs = if (localDurationMs > 0L) localDurationMs else it.durationMs
+                        val targetUrl = android.net.Uri.fromFile(localFile).toString()
+                        val isLocalPlaylist = targetUrl.contains(".m3u8", ignoreCase = true) ||
+                            localFile.name.endsWith(".m3u8", ignoreCase = true)
+                        val offlineSource = StreamSource(
+                            url = targetUrl,
+                            quality = "${downloadedItem.qualityLabel} (Offline)",
+                            isM3u8 = isLocalPlaylist,
+                            headers = downloadedItem.headers,
+                            container = if (!isLocalPlaylist &&
+                                downloadedItem.container ==
+                                com.netvio.core.model.StreamContainer.HLS
+                            ) {
+                                com.netvio.core.model.StreamContainer.AUTO
+                            } else {
+                                downloadedItem.container
+                            }
                         )
+                        val serverOption = ServerSourceOption(
+                            id = "offline_cache",
+                            serverName = "Offline Storage",
+                            label = "Offline File (${downloadedItem.qualityLabel})",
+                            streamSource = offlineSource,
+                            latencyMs = 0L,
+                            healthCategory = ServerHealthCategory.EXCELLENT
+                        )
+                        val offlineSubtitles = resolution.subtitleUrl?.let { subUrl ->
+                            listOf(
+                                SubtitleTrack(
+                                    url = subUrl,
+                                    language = resolution.subtitleLabel ?: "Subtitle",
+                                    name = resolution.subtitleLabel ?: "Subtitle"
+                                )
+                            )
+                        } ?: emptyList()
+                        withContext(Dispatchers.Main) {
+                            _uiState.update {
+                                it.copy(
+                                    availableServers = listOf(serverOption),
+                                    selectedServer = serverOption,
+                                    durationMs = if (localDurationMs > 0L) localDurationMs else it.durationMs,
+                                    // Pre-select the sidecar so
+                                    // playStreamSourceInternal matches
+                                    // it by URL and loads its cues.
+                                    selectedSubtitle = offlineSubtitles.firstOrNull()?.let { sub ->
+                                        SubtitleOption(
+                                            id = "offline_subtitle",
+                                            label = sub.name,
+                                            language = sub.language,
+                                            url = sub.url
+                                        )
+                                    } ?: it.selectedSubtitle
+                                )
+                            }
+                            playStreamSource(offlineSource, offlineSubtitles, seekToPosition = resumePosition, isOffline = true)
+                        }
+                        return@launch
                     }
-                    playStreamSource(offlineSource, emptyList(), seekToPosition = resumePosition, isOffline = true)
                 }
-                return@launch
             }
 
             // Resolve streaming links progressively via getStreamFlow
@@ -2694,7 +2886,7 @@ class PlayerViewModel(
                                 val curSelected = _uiState.value.selectedServer
                                 // Suppressed while a picked stream is pending: the picked stream
                                 // must win over the 0ms prime candidate and the 450ms window.
-                                val needsStart = preselectedStreamKey == null && !userExplicitServerSelection && (!hasStartedPlayback || _uiState.value.errorMessage != null || _uiState.value.userError != null || (curSelected != null && curSelected.id in failedServerIds))
+                                val needsStart = preselectedStreamKey == null && !userExplicitServerSelection && (!hasStartedPlayback || (_uiState.value.smartFailoverEnabled && (_uiState.value.errorMessage != null || _uiState.value.userError != null || (curSelected != null && curSelected.id in failedServerIds))))
                                 if (needsStart && !option.isCloudStream) {
                                     val prefQualityStr = preferencesRepository.defaultQuality.firstOrNull() ?: "Auto"
                                     val prefHeight = qualityPreferenceHeight(prefQualityStr)
@@ -2909,7 +3101,7 @@ class PlayerViewModel(
                                             // check as the main collect, ahead of auto-pick.
                                             playPreselectedIfMatch(option, collectedSubtitles, resumePosition)
                                             val curSelected = _uiState.value.selectedServer
-                                            val needsStart = preselectedStreamKey == null && !userExplicitServerSelection && (!hasStartedPlayback || _uiState.value.errorMessage != null || _uiState.value.userError != null || (curSelected != null && curSelected.id in failedServerIds))
+                                            val needsStart = preselectedStreamKey == null && !userExplicitServerSelection && (!hasStartedPlayback || (_uiState.value.smartFailoverEnabled && (_uiState.value.errorMessage != null || _uiState.value.userError != null || (curSelected != null && curSelected.id in failedServerIds))))
                                             if (needsStart && !option.isCloudStream) {
                                                 val targetServer = _uiState.value.availableServers.firstOrNull { it.id !in failedServerIds && !it.isCloudStream } ?: option
                                                 hasStartedPlayback = true
@@ -3149,6 +3341,8 @@ class PlayerViewModel(
                 com.netvio.core.p2p.P2pStreamingEngine.stopStream()
             } catch (_: Throwable) {}
             p2pStateJob?.cancel()
+            p2pStateJob = null
+            clearP2pTelemetry()
         }
 
         val urlLower = source.url.lowercase()
@@ -3634,11 +3828,27 @@ class PlayerViewModel(
         seekToPosition: Long? = null,
         isOffline: Boolean = false
     ) {
-        // DRM sources always run on Exo, whatever the
-        // Settings engine pick says.
-        val live = ensureEngine(
-            forceKind = if (source.drm != null) EngineKind.EXO else null
-        )
+        // Engine pick applies on this load: DRM sources
+        // always run on Exo; the next normal source/title
+        // returns to the Settings pick (a Settings change
+        // mid-playback applies on the next load, not by
+        // swapping the live engine under the user).
+        val wantedKind = if (source.drm != null) {
+            EngineKind.EXO
+        } else {
+            prefEngineKind()
+        }
+        val previousKind = engine?.kind
+        val live = ensureEngine(forceKind = wantedKind)
+        if (previousKind != null && previousKind != wantedKind) {
+            showToast(
+                if (wantedKind == EngineKind.EXO) {
+                    "Player engine: Exo"
+                } else {
+                    "Player engine: MPV"
+                }
+            )
+        }
         activePlaybackSource = source
         activePlaybackSubtitles = subtitles
         activePlaybackIsOffline = isOffline
@@ -3707,10 +3917,19 @@ class PlayerViewModel(
             )
         }
 
-        // Subtitles default OFF: only a subtitle the user
-        // already picked this session carries over a source
-        // switch. Preferred-language auto-select is gone.
+        // A subtitle the user already picked this session
+        // carries over a source switch; otherwise the
+        // default subtitle language auto-selects a matching
+        // sidecar when a specific language is set (off/auto
+        // stay off), unless the user explicitly turned
+        // subtitles off in this title. Embedded matches are
+        // picked in extractEngineTracks once tracks arrive.
         val prevSelectedSubtitle = _uiState.value.selectedSubtitle
+        val defaultSubLang = userPreferredSubtitleLanguage
+            .takeIf {
+                it.isNotBlank() && it != "off" && it != "auto" &&
+                    !userSubtitleOffExplicit
+            }
         val initialSubtitle = if (prevSelectedSubtitle.id != "off") {
             subtitleOptions.find { it.url == prevSelectedSubtitle.url }
                 ?: subtitleOptions.find {
@@ -3724,8 +3943,21 @@ class PlayerViewModel(
                     it.label.equals(prevSelectedSubtitle.label, ignoreCase = true)
                 }
                 ?: SubtitleOption("off", "Off")
+        } else if (defaultSubLang != null) {
+            subtitleOptions.firstOrNull { opt ->
+                opt.url != null && (
+                    PlaybackLanguageOptions.matchesLanguage(
+                        opt.language, defaultSubLang
+                    ) || PlaybackLanguageOptions.matchesLanguage(
+                        opt.label, defaultSubLang
+                    )
+                    )
+            } ?: SubtitleOption("off", "Off")
         } else {
             SubtitleOption("off", "Off")
+        }
+        if (initialSubtitle.id != "off") {
+            subtitleAutoAppliedForUrl = source.url
         }
         if (initialSubtitle.url != null) {
             loadSubtitleCues(initialSubtitle.url, initialSubtitle.headers)
@@ -3748,7 +3980,7 @@ class PlayerViewModel(
                 userError = null,
                 errorMessage = null,
                 isLoading = false,
-                isBuffering = true,
+                isBuffering = playWhenReadyIntent,
                 isLiveStream = isCurrentLiveStream
             )
         }
@@ -3819,9 +4051,10 @@ class PlayerViewModel(
                 userAgent = requestHeaders.entries.firstOrNull {
                     it.key.equals("User-Agent", ignoreCase = true)
                 }?.value,
-                playWhenReady = true
+                playWhenReady = playWhenReadyIntent
             )
         )
+        applySubtitleDelayToEngine(live)
         // A carried-over subtitle pick re-selects on the new
         // load once tracks arrive (see extractEngineTracks);
         // until then the engine keeps subtitles OFF.
@@ -3916,12 +4149,28 @@ class PlayerViewModel(
                             merged.none { it.url == opt.url }
                     }
                     .forEach { merged.add(it) }
-                val selected = merged.firstOrNull {
+                // Duplicate subtitle labels get their track
+                // id/index appended (panel rows unambiguous).
+                val labelCounts = merged.filter { it.id != "off" }
+                    .groupingBy { it.label }.eachCount()
+                val disambiguated = merged.mapIndexed { idx, opt ->
+                    if (opt.id != "off" &&
+                        (labelCounts[opt.label] ?: 0) > 1
+                    ) {
+                        opt.copy(
+                            label = "${opt.label} · #" +
+                                (opt.engineTrackId ?: idx.toString())
+                        )
+                    } else {
+                        opt
+                    }
+                }
+                val selected = disambiguated.firstOrNull {
                     it.id == state.selectedSubtitle.id ||
                         (it.url != null && it.url == state.selectedSubtitle.url)
                 } ?: state.selectedSubtitle
                 state.copy(
-                    availableSubtitles = merged,
+                    availableSubtitles = disambiguated,
                     selectedSubtitle = selected
                 )
             }
@@ -3950,7 +4199,14 @@ class PlayerViewModel(
                     engine?.selectTrack(target)
                 }
             }
+            // Subtitle Off syncs the engine: a default-
+            // selected embedded track must not keep feeding
+            // cues while the panel says Off.
+            if (picked.id == "off" && engineSubs.any { it.selected }) {
+                engine?.disableSubtitles()
+            }
         }
+        maybeAutoSelectDefaultSubtitle()
 
         rebuildUnifiedQualityOptions(tracks)
         updateMediaFormatInfo()
@@ -4114,6 +4370,30 @@ class PlayerViewModel(
             .forEach { probeServerLatency(it) }
     }
 
+    // P2P telemetry never outlives its stream: cleared on
+    // stop, source/title change and exit so stale peer
+    // counts/labels cannot show on a direct source.
+    private fun clearP2pTelemetry() {
+        lastP2pBufferProgress = 0f
+        lastPeerCount = 0
+        _uiState.update {
+            if (!it.isP2pStream && it.p2pPhaseLabel == null &&
+                it.p2pPeers == 0 && it.p2pSeeds == 0
+            ) {
+                it
+            } else {
+                it.copy(
+                    isP2pStream = false,
+                    p2pPeers = 0,
+                    p2pSeeds = 0,
+                    p2pDownloadSpeed = 0L,
+                    p2pBufferProgress = 0f,
+                    p2pPhaseLabel = null
+                )
+            }
+        }
+    }
+
     private fun observeP2pEngineState() {
         p2pStateJob?.cancel()
         p2pStateJob = viewModelScope.launch {
@@ -4125,6 +4405,8 @@ class PlayerViewModel(
                             st.bufferProgress < 0.05f && st.downloadSpeed <= 0L -> "Retrieving torrent metadata..."
                             _uiState.value.isBuffering && _uiState.value.currentPositionMs == 0L && st.bufferProgress < 0.05f ->
                                 if (st.seeds > 0) "Preparing stream index (${st.seeds} seeds)..." else "Preparing stream index..."
+                            _uiState.value.isPlaying && !_uiState.value.isBuffering ->
+                                "Streaming · ${st.peers} peers"
                             else -> "Pre-buffering video pieces · ${(st.bufferProgress * 100).toInt()}%"
                         }
                         _uiState.update {
@@ -4157,10 +4439,11 @@ class PlayerViewModel(
                     is com.netvio.core.p2p.P2pStreamingState.Error -> {
                         val err = st.message.ifBlank { "P2P streaming session error" }
                         showToast(err)
+                        clearP2pTelemetry()
                         _uiState.update { it.copy(isLoading = false, isBuffering = false, errorMessage = err) }
                     }
                     is com.netvio.core.p2p.P2pStreamingState.Idle -> {
-                        _uiState.update { it.copy(isP2pStream = false, p2pPhaseLabel = null) }
+                        clearP2pTelemetry()
                     }
                 }
             }
@@ -4881,6 +5164,16 @@ class PlayerViewModel(
             }
         }
 
+        // Preserve paused state across the switch: capture
+        // intent before the pause below. Failover switches
+        // after an error keep the previous intent instead.
+        if (isUserExplicit || engine?.isPlaying?.value == true) {
+            playWhenReadyIntent = engine?.isPlaying?.value == true ||
+                _uiState.value.isPlaying ||
+                ((_uiState.value.isLoading ||
+                    _uiState.value.isBuffering) && !loadingPauseIntent)
+        }
+        clearP2pTelemetry()
         val previousServerId = _uiState.value.selectedServer?.id
         val currentPos = resolveResumePositionForSwitch()
         if (previousServerId != null && resumeGuard.phase == ResumeGuardPhase.LANDED && currentPos > 0L) {
@@ -5090,6 +5383,11 @@ class PlayerViewModel(
         if (isoCode.equals("auto", ignoreCase = true) || isoCode.isBlank()) {
             hasManualAudioTrackSelection = false
             autoAudioAppliedForSourceUrl = null
+            viewModelScope.launch {
+                preferencesRepository.setPlayerManualAudioLanguage("")
+            }
+            // Reset the engine track too, not just the UI.
+            engine?.selectAudioTrack(null)
             _uiState.update { state ->
                 val updated = state.availableAudioTracks.map {
                     it.copy(isSelected = it.isAuto)
@@ -5116,7 +5414,11 @@ class PlayerViewModel(
             selectAudioTrack(match, isUserExplicit = true)
             return
         }
+        hasManualAudioTrackSelection = true
         userPreferredAudioLanguage = isoCode
+        viewModelScope.launch {
+            preferencesRepository.setPlayerManualAudioLanguage(isoCode)
+        }
         showToast("Audio: ${PlaybackLanguageOptions.labelForAudio(isoCode)}")
     }
 
@@ -5126,8 +5428,17 @@ class PlayerViewModel(
         if (isUserExplicit && prefLang != null) {
             hasManualAudioTrackSelection = true
             userPreferredAudioLanguage = prefLang
+            // Manual pick persists across sessions by
+            // language and wins over the preferred-audio
+            // setting until Auto is picked again.
+            viewModelScope.launch {
+                preferencesRepository.setPlayerManualAudioLanguage(prefLang)
+            }
         } else if (isUserExplicit && option.isAuto) {
             hasManualAudioTrackSelection = false
+            viewModelScope.launch {
+                preferencesRepository.setPlayerManualAudioLanguage("")
+            }
         }
         _uiState.update { state ->
             state.copy(
@@ -5140,11 +5451,15 @@ class PlayerViewModel(
         updateMediaFormatInfo()
         val live = engine ?: return
         when {
+            option.isAuto -> {
+                live.selectAudioTrack(null)
+                showToast("Audio: Auto (Default)")
+            }
             option.engineTrackId != null -> {
-                live.selectTrack(option.engineTrackId)
+                live.selectAudioTrack(option.engineTrackId)
                 showToast("Audio: ${option.label}")
             }
-            !option.isAuto && prefLang != null ->
+            prefLang != null ->
                 selectAudioLanguage(prefLang)
             else -> showToast("Audio: Auto (Default)")
         }
@@ -5154,6 +5469,11 @@ class PlayerViewModel(
         try {
             _uiState.update { it.copy(selectedSubtitle = option) }
             val live = engine
+            if (option.id == "off") {
+                userSubtitleOffExplicit = true
+            } else {
+                userSubtitleOffExplicit = false
+            }
             when {
                 option.id == "off" -> {
                     activeSubtitleCues = emptyList()
@@ -5197,6 +5517,7 @@ class PlayerViewModel(
                     showToast("Subtitles: ${option.label}")
                 }
             }
+            applySubtitleDelayToEngine(live)
         } catch (t: Throwable) {
             android.util.Log.e("PlayerViewModel", "selectSubtitle failed: ${t.message}", t)
             showToast("Failed to enable subtitle")
@@ -5207,58 +5528,78 @@ class PlayerViewModel(
         subtitleJob?.cancel()
         subtitleJob = viewModelScope.launch(Dispatchers.IO) {
             try {
-                val (cleanSubUrl, inlineHeaders) = com.netvio.core.network.PlayerPlaybackNetworking.extractUrlAndInlineHeaders(url, headers)
-                val reqBuilder = Request.Builder()
-                    .url(cleanSubUrl)
-                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-                inlineHeaders.forEach { (k, v) ->
-                    reqBuilder.header(k, v)
-                }
                 var parsedCues: List<SubtitleCue>? = null
                 var errorCode: Int? = null
-                com.netvio.core.network.PlayerPlaybackNetworking.playbackHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                    if (resp.isSuccessful) {
-                        val body = resp.body ?: return@use
-                        val maxSubBytes = 4 * 1024 * 1024
-                        val out = java.io.ByteArrayOutputStream(minOf(maxSubBytes, 16384))
-                        val src = body.source()
-                        val buf = ByteArray(8192)
-                        var total = 0
-                        while (total < maxSubBytes) {
-                            val n = src.read(buf, 0, minOf(buf.size, maxSubBytes - total))
-                            if (n <= 0) break
-                            out.write(buf, 0, n)
-                            total += n
+                val localSubPath = when {
+                    url.startsWith("file://") ->
+                        android.net.Uri.parse(url).path
+                    url.startsWith("/") -> url
+                    else -> null
+                }
+                if (localSubPath != null) {
+                    // Offline sidecar subtitle next to a download.
+                    val maxSubBytes = 4 * 1024 * 1024
+                    val rawBytes = java.io.File(localSubPath)
+                        .inputStream().use { input ->
+                            val out = java.io.ByteArrayOutputStream(
+                                minOf(maxSubBytes, 16384)
+                            )
+                            val buf = ByteArray(8192)
+                            var total = 0
+                            while (total < maxSubBytes) {
+                                val n = input.read(
+                                    buf, 0,
+                                    minOf(buf.size, maxSubBytes - total)
+                                )
+                                if (n <= 0) break
+                                out.write(buf, 0, n)
+                                total += n
+                            }
+                            out.toByteArray()
                         }
-                        val rawBytes = out.toByteArray()
-                        val bytes = if (rawBytes.size >= 2 && rawBytes[0] == 0x1f.toByte() && rawBytes[1] == 0x8b.toByte()) {
-                            try {
-                                java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(rawBytes)).use { gz ->
-                                    val gunzipOut = java.io.ByteArrayOutputStream(minOf(maxSubBytes, rawBytes.size * 2))
-                                    var gzTotal = 0
-                                    while (gzTotal < maxSubBytes) {
-                                        val n = gz.read(buf, 0, minOf(buf.size, maxSubBytes - gzTotal))
-                                        if (n <= 0) break
-                                        gunzipOut.write(buf, 0, n)
-                                        gzTotal += n
-                                    }
-                                    gunzipOut.toByteArray()
-                                }
-                            } catch (_: Exception) {
-                                rawBytes
+                    val bytes = SubtitleParser.unwrapSubtitleBytes(rawBytes)
+                    val langHint = _uiState.value.selectedSubtitle.language
+                        ?: _uiState.value.selectedSubtitle.label
+                    val content = CharsetNormalizer.decodeBytes(bytes, langHint)
+                    parsedCues = if (AssSubtitleParser.isAss(content)) {
+                        AssSubtitleParser.parse(content)
+                    } else {
+                        SubtitleParser.parse(content)
+                    }
+                } else {
+                    val (cleanSubUrl, inlineHeaders) = com.netvio.core.network.PlayerPlaybackNetworking.extractUrlAndInlineHeaders(url, headers)
+                    val reqBuilder = Request.Builder()
+                        .url(cleanSubUrl)
+                        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                    inlineHeaders.forEach { (k, v) ->
+                        reqBuilder.header(k, v)
+                    }
+                    com.netvio.core.network.PlayerPlaybackNetworking.playbackHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            val body = resp.body ?: return@use
+                            val maxSubBytes = 4 * 1024 * 1024
+                            val out = java.io.ByteArrayOutputStream(minOf(maxSubBytes, 16384))
+                            val src = body.source()
+                            val buf = ByteArray(8192)
+                            var total = 0
+                            while (total < maxSubBytes) {
+                                val n = src.read(buf, 0, minOf(buf.size, maxSubBytes - total))
+                                if (n <= 0) break
+                                out.write(buf, 0, n)
+                                total += n
+                            }
+                            val rawBytes = out.toByteArray()
+                            val bytes = SubtitleParser.unwrapSubtitleBytes(rawBytes)
+                            val langHint = _uiState.value.selectedSubtitle.language ?: _uiState.value.selectedSubtitle.label
+                            val content = CharsetNormalizer.decodeBytes(bytes, langHint)
+                            parsedCues = if (AssSubtitleParser.isAss(content)) {
+                                AssSubtitleParser.parse(content)
+                            } else {
+                                SubtitleParser.parse(content)
                             }
                         } else {
-                            rawBytes
+                            errorCode = resp.code
                         }
-                        val langHint = _uiState.value.selectedSubtitle.language ?: _uiState.value.selectedSubtitle.label
-                        val content = CharsetNormalizer.decodeBytes(bytes, langHint)
-                        parsedCues = if (AssSubtitleParser.isAss(content)) {
-                            AssSubtitleParser.parse(content)
-                        } else {
-                            SubtitleParser.parse(content)
-                        }
-                    } else {
-                        errorCode = resp.code
                     }
                 }
                 val cues = parsedCues
@@ -5304,11 +5645,15 @@ class PlayerViewModel(
 
     fun adjustSubtitleOffset(deltaMs: Long) {
         _uiState.update { it.copy(subtitleOffsetMs = it.subtitleOffsetMs + deltaMs) }
+        // Embedded: engine delay. Sidecar: cue lookup
+        // offset in updateSubtitleForPosition. Never both.
+        applySubtitleDelayToEngine()
         updateSubtitleForPosition(engine?.positionMs?.value ?: 0L)
     }
 
     fun resetSubtitleOffset() {
         _uiState.update { it.copy(subtitleOffsetMs = 0L) }
+        applySubtitleDelayToEngine()
         updateSubtitleForPosition(engine?.positionMs?.value ?: 0L)
     }
 
@@ -5332,24 +5677,37 @@ class PlayerViewModel(
     }
 
     fun togglePlayPause() {
+        audioFocusController.onUserPlaybackChanged()
         val live = engine ?: return
         if (live.isPlaying.value) {
             loadingPauseIntent = false
+            playWhenReadyIntent = false
+            cancelUpNextCountdown()
             live.pause()
         } else if (_uiState.value.isLoading || _uiState.value.isBuffering) {
             // Still loading: the tap flips the pause intent
             // instead of being a dead button.
             loadingPauseIntent = !loadingPauseIntent
-            if (loadingPauseIntent) live.pause() else live.play()
+            playWhenReadyIntent = !loadingPauseIntent
+            if (loadingPauseIntent) {
+                cancelUpNextCountdown()
+                live.pause()
+            } else {
+                live.play()
+            }
         } else {
             loadingPauseIntent = false
+            playWhenReadyIntent = true
             live.play()
         }
         resetAutoHideTimer()
     }
 
     fun play() {
+        audioFocusController.onUserPlaybackChanged()
         val live = engine ?: return
+        playWhenReadyIntent = true
+        loadingPauseIntent = false
         if (!live.isPlaying.value) {
             live.play()
             resetAutoHideTimer()
@@ -5357,7 +5715,10 @@ class PlayerViewModel(
     }
 
     fun pause() {
+        audioFocusController.onUserPlaybackChanged()
         val live = engine ?: return
+        playWhenReadyIntent = false
+        cancelUpNextCountdown()
         if (live.isPlaying.value) {
             live.pause()
             resetAutoHideTimer()
@@ -5383,10 +5744,17 @@ class PlayerViewModel(
 
     fun onAppStoppedWhileVisible() {
         val live = engine
-        if (live != null && live.isPlaying.value) {
+        if (live != null && live.isPlaying.value &&
+            BackgroundPlaybackController.shouldKeepPlayingInBackground()
+        ) {
+            // Background audio on: keep playing, FGS keeps the
+            // process alive; stopped on foreground return / end.
+            backgroundPlaybackActive = true
+            BackgroundPlaybackController.start(getApplication())
+        } else if (live != null && live.isPlaying.value) {
             live.pause()
         } else {
-            val saveJob = savePlaybackProgress(notifyCloud = false, triggerScrobble = true, scrobbleAction = "pause")
+            val saveJob = savePlaybackProgress(notifyCloud = false, triggerScrobble = true, scrobbleAction = "pause", isExplicitUserSave = true)
             playbackSyncCoordinator.onPlaybackEndedOrExited(saveJob)
         }
     }
@@ -5408,6 +5776,11 @@ class PlayerViewModel(
             positionMs.coerceIn(0L, effectiveDuration)
         } else {
             positionMs.coerceAtLeast(0L)
+        }
+        if (clamped < live.positionMs.value) {
+            // Seek-back cancels the Up Next countdown; the
+            // ticker re-arms it if still inside the window.
+            cancelUpNextCountdown()
         }
         resumeGuard.onUserSeekRequested(clamped)
         awaitingReadySettle = true
@@ -5441,6 +5814,7 @@ class PlayerViewModel(
         } else {
             target.coerceAtLeast(0L)
         }
+        if (deltaMs < 0L) cancelUpNextCountdown()
         armSeekHold(newPos, playerPos)
         updatePlaybackProgressState(
             positionMs = newPos,
@@ -5565,7 +5939,7 @@ class PlayerViewModel(
     }
 
     fun playNextEpisode() {
-        val saveJob = savePlaybackProgress(notifyCloud = false, triggerScrobble = true)
+        val saveJob = savePlaybackProgress(notifyCloud = false, triggerScrobble = true, isExplicitUserSave = true)
         playbackSyncCoordinator.onPlaybackEndedOrExited(saveJob)
         val curSeason = _uiState.value.seasonNumber ?: 1
         val curEpisode = _uiState.value.episodeNumber ?: 1
@@ -5585,7 +5959,7 @@ class PlayerViewModel(
     }
 
     fun playPrevEpisode() {
-        val saveJob = savePlaybackProgress(notifyCloud = false, triggerScrobble = true)
+        val saveJob = savePlaybackProgress(notifyCloud = false, triggerScrobble = true, isExplicitUserSave = true)
         playbackSyncCoordinator.onPlaybackEndedOrExited(saveJob)
         val curSeason = _uiState.value.seasonNumber ?: 1
         val curEpisode = _uiState.value.episodeNumber ?: 1
@@ -5781,9 +6155,13 @@ class PlayerViewModel(
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        engine?.setSpeed(speed)
-        pre2xSpeed = speed
-        _uiState.update { it.copy(playbackSpeed = speed) }
+        val clamped = speed.coerceIn(0.25f, 3.0f)
+        engine?.setSpeed(clamped)
+        pre2xSpeed = clamped
+        _uiState.update { it.copy(playbackSpeed = clamped) }
+        viewModelScope.launch {
+            preferencesRepository.setPlayerPlaybackSpeed(clamped)
+        }
         resetAutoHideTimer()
     }
 
@@ -5882,7 +6260,7 @@ class PlayerViewModel(
             setEpisodeSelectorOpen(false)
             return
         }
-        val saveJob = savePlaybackProgress(notifyCloud = false, triggerScrobble = true)
+        val saveJob = savePlaybackProgress(notifyCloud = false, triggerScrobble = true, isExplicitUserSave = true)
         playbackSyncCoordinator.onPlaybackEndedOrExited(saveJob)
         _uiState.update {
             it.copy(
@@ -5940,9 +6318,13 @@ class PlayerViewModel(
                     val engineDuration = live.durationMs.value
                     val playing = live.isPlaying.value
                     val state = live.playbackState.value
-                    val isBuffering = _uiState.value.isBuffering ||
-                        live.isBuffering.value ||
-                        state == EnginePlaybackState.LOADING
+                    // Paused (incl. paused seek) is not
+                    // buffering: stall/starvation watchdogs
+                    // must not fire while the user holds pause.
+                    val isBuffering = playWhenReadyIntent &&
+                        (_uiState.value.isBuffering ||
+                            live.isBuffering.value ||
+                            state == EnginePlaybackState.LOADING)
                     val nowMs = System.currentTimeMillis()
 
                     if (buffered > lastBufferedPositionMs) {
@@ -6157,7 +6539,8 @@ class PlayerViewModel(
                         }
                         val currentServer = _uiState.value.selectedServer
                         if (hasVideoTrack && currentServer != null &&
-                            currentServer.id !in failedServerIds
+                            currentServer.id !in failedServerIds &&
+                            _uiState.value.smartFailoverEnabled
                         ) {
                             android.util.Log.w(
                                 "PlayerViewModel",
@@ -6365,6 +6748,23 @@ class PlayerViewModel(
     }
 
     private fun triggerFailover(reason: String = "Buffering stalled") {
+        // Smart failover OFF is respected fully: no silent
+        // source switch from any caller, error state only.
+        if (!_uiState.value.smartFailoverEnabled) {
+            android.util.Log.w(
+                "PlayerViewModel",
+                "Smart failover disabled; not switching ($reason)"
+            )
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isBuffering = false,
+                    userError = com.netvio.ui.util.UserError.SourceUnavailable,
+                    errorMessage = null
+                )
+            }
+            return
+        }
         val currentServer = _uiState.value.selectedServer
         if (currentServer != null) {
             failedServerIds.add(currentServer.id)
@@ -6404,6 +6804,9 @@ class PlayerViewModel(
     fun setDialogueBoostLevel(level: DialogueBoostLevel) {
         _uiState.update { it.copy(dialogueBoostLevel = level) }
         applyDialogueBoost(level)
+        viewModelScope.launch {
+            preferencesRepository.setPlayerDialogueBoostLevel(level.ordinal)
+        }
         showToast("Dialogue Boost: ${level.label}")
     }
 
@@ -6430,6 +6833,9 @@ class PlayerViewModel(
      fun setNightModeDrc(enabled: Boolean) {
         _uiState.update { it.copy(isNightModeDrcEnabled = enabled) }
         applyNightModeDrc(enabled)
+        viewModelScope.launch {
+            preferencesRepository.setPlayerNightModeDrc(enabled)
+        }
         showToast(if (enabled) "Night Mode DRC: On (Dialogue boosted, spikes limited)" else "Night Mode DRC: Off")
     }
 
@@ -6503,17 +6909,24 @@ class PlayerViewModel(
     }
 
     fun playUpNextNow() {
-        upNextJob?.cancel()
-        upNextJob = null
-        _uiState.update { it.copy(showUpNextCard = false) }
+        cancelUpNextCountdown()
         playNextEpisode()
     }
 
     fun dismissUpNextCard() {
+        isUpNextDismissed = true
+        cancelUpNextCountdown()
+    }
+
+    // Cancels the countdown and hides the card without
+    // marking it dismissed (pause / seek-back): the ticker
+    // re-arms it on resume if still inside the window.
+    private fun cancelUpNextCountdown() {
         upNextJob?.cancel()
         upNextJob = null
-        isUpNextDismissed = true
-        _uiState.update { it.copy(showUpNextCard = false) }
+        if (_uiState.value.showUpNextCard) {
+            _uiState.update { it.copy(showUpNextCard = false) }
+        }
     }
 
     private fun getNextEpisode(): EpisodeItem? {
@@ -6601,28 +7014,79 @@ class PlayerViewModel(
 
     private fun checkAndTriggerUpNext(pos: Long, duration: Long) {
         if (!resumeGuard.canTriggerUpNextOrAutoAdvance()) return
-        if (!isAutoPlayNextEnabled || isUpNextDismissed || upNextJob != null || !_uiState.value.hasNextEpisode || duration <= 0L || _uiState.value.selectedSleepTimer == SleepTimerOption.END_OF_EPISODE) return
+        if (!isAutoPlayNextEnabled || isUpNextDismissed ||
+            !_uiState.value.hasNextEpisode || duration <= 0L ||
+            _uiState.value.selectedSleepTimer ==
+            SleepTimerOption.END_OF_EPISODE
+        ) {
+            return
+        }
         val remaining = duration - pos
-        if (remaining in 1L..35_000L) {
-            val nextEp = _uiState.value.upNextEpisode ?: getNextEpisode() ?: return
-            val countdownTotal = try {
-                kotlinx.coroutines.runBlocking { preferencesRepository.countdownNextEpisodeSeconds.first() }
-            } catch (_: Throwable) { 10 }
-            _uiState.update {
-                it.copy(
-                    showUpNextCard = true,
-                    upNextCountdownSeconds = countdownTotal,
-                    upNextEpisode = nextEp
-                )
-            }
-            upNextJob = viewModelScope.launch {
-                for (sec in countdownTotal downTo 1) {
-                    _uiState.update { it.copy(upNextCountdownSeconds = sec) }
-                    delay(1000L)
+        if (remaining !in 1L..35_000L) {
+            // Seeked back out of the window (or past the
+            // end): countdown cancels, card hides.
+            if (upNextJob != null) cancelUpNextCountdown()
+            return
+        }
+        // Card shows at remaining <= 35s; the countdown is
+        // aligned to the actual end so autoplay never cuts
+        // the episode early. Paused playback never arms it.
+        if (!playWhenReadyIntent ||
+            engine?.isPlaying?.value != true
+        ) {
+            if (upNextJob != null) cancelUpNextCountdown()
+            return
+        }
+        if (upNextJob != null) return
+        val nextEp = _uiState.value.upNextEpisode ?: getNextEpisode() ?: return
+        _uiState.update {
+            it.copy(
+                showUpNextCard = true,
+                upNextCountdownSeconds =
+                    ((remaining + 999L) / 1000L).toInt(),
+                upNextEpisode = nextEp
+            )
+        }
+        upNextJob = viewModelScope.launch {
+            while (isActive) {
+                delay(250L)
+                if (isUpNextDismissed || !isAutoPlayNextEnabled) {
+                    cancelUpNextCountdown()
+                    return@launch
                 }
-                _uiState.update { it.copy(showUpNextCard = false, upNextCountdownSeconds = 0) }
-                upNextJob = null
-                playNextEpisode()
+                val live = engine ?: return@launch
+                if (!playWhenReadyIntent) {
+                    // Pause cancels; ticker re-arms on resume.
+                    // Buffering alone does not: position is
+                    // frozen, so the countdown simply waits.
+                    cancelUpNextCountdown()
+                    return@launch
+                }
+                val dur = live.durationMs.value
+                    .takeIf { it > 0L } ?: _uiState.value.durationMs
+                if (dur <= 0L) return@launch
+                val rem = dur - live.positionMs.value
+                if (rem > 35_000L) {
+                    cancelUpNextCountdown()
+                    return@launch
+                }
+                if (rem <= 0L) {
+                    _uiState.update {
+                        it.copy(
+                            showUpNextCard = false,
+                            upNextCountdownSeconds = 0
+                        )
+                    }
+                    upNextJob = null
+                    playNextEpisode()
+                    return@launch
+                }
+                val secs = ((rem + 999L) / 1000L).toInt()
+                if (_uiState.value.upNextCountdownSeconds != secs) {
+                    _uiState.update {
+                        it.copy(upNextCountdownSeconds = secs)
+                    }
+                }
             }
         }
     }
@@ -6648,10 +7112,24 @@ class PlayerViewModel(
 
     fun dismissSkipIntro() {
         hasPromptedSkipIntro = true
-        _uiState.update { it.copy(showSkipIntro = false) }
+        // The overlay X calls this for both intro and
+        // outro; dismiss whichever is showing and keep it
+        // dismissed (ticker must not re-set it).
+        if (_uiState.value.showSkipOutro) {
+            hasPromptedSkipOutro = true
+        }
+        _uiState.update {
+            it.copy(showSkipIntro = false, showSkipOutro = false)
+        }
+    }
+
+    fun dismissSkipOutro() {
+        hasPromptedSkipOutro = true
+        _uiState.update { it.copy(showSkipOutro = false) }
     }
 
     fun skipOutro() {
+        hasPromptedSkipOutro = true
         if (_uiState.value.hasNextEpisode) {
             playNextEpisode()
         } else {
@@ -6668,7 +7146,20 @@ class PlayerViewModel(
     }
 
     private fun checkSkipIntroAndOutro(pos: Long, duration: Long) {
-        if (duration <= 180_000L) return
+        // Skip intro/outro is series-only: movies and live
+        // never show either prompt.
+        val isSeries = currentType == MediaType.TV_SERIES ||
+            currentType == MediaType.ANIME
+        if (!isSeries || duration <= 180_000L) {
+            if (_uiState.value.showSkipIntro ||
+                _uiState.value.showSkipOutro
+            ) {
+                _uiState.update {
+                    it.copy(showSkipIntro = false, showSkipOutro = false)
+                }
+            }
+            return
+        }
         val ani = currentAniSkipTimestamps
         val introStart = ani?.introStartSeconds
         val introEnd = ani?.introEndSeconds
@@ -6706,8 +7197,16 @@ class PlayerViewModel(
             _uiState.update { it.copy(showSkipIntro = false) }
         }
 
-        _uiState.update { state ->
-            state.copy(showSkipOutro = isOutroRange)
+        if (!isOutroRange) {
+            // Leaving the outro window (seek back) re-arms
+            // the prompt for the next pass.
+            hasPromptedSkipOutro = false
+        }
+        val showOutro = isOutroRange && !hasPromptedSkipOutro
+        if (_uiState.value.showSkipOutro != showOutro) {
+            _uiState.update { state ->
+                state.copy(showSkipOutro = showOutro)
+            }
         }
     }
 
@@ -7078,16 +7577,31 @@ class PlayerViewModel(
     fun savePlaybackProgress(
         notifyCloud: Boolean = false,
         triggerScrobble: Boolean = false,
-        scrobbleAction: String? = null
+        scrobbleAction: String? = null,
+        isExplicitUserSave: Boolean = false
     ): Job? {
         if (isCurrentLiveStream || currentType == MediaType.LIVE_TV || _uiState.value.isLiveStream) return null
         val mediaId = currentMediaId ?: return null
         if (pendingDeferredSeekMs != null) return null
-        val pos = engine?.positionMs?.value?.takeIf { it > 0L }
+        val rawPos = engine?.positionMs?.value?.takeIf { it > 0L }
             ?: _playbackProgress.value.currentPositionMs.takeIf { it > 0L }
             ?: _uiState.value.currentPositionMs
+        // Explicit exit/pause save after a seek-back (seek
+        // may not have landed yet) persists the rewound
+        // position; canonical decreases with it.
+        val pos = if (isExplicitUserSave) {
+            resumeGuard.explicitSavePositionMs(rawPos)
+        } else {
+            rawPos
+        }
         val duration = engine?.durationMs?.value?.takeIf { it > 0L } ?: _playbackProgress.value.durationMs.takeIf { it > 0L } ?: _uiState.value.durationMs
-        if (!resumeGuard.canPersistProgress(pos)) return null
+        if (!resumeGuard.canPersistProgress(
+                pos,
+                isExplicitUserSave = isExplicitUserSave
+            )
+        ) {
+            return null
+        }
 
         val isTv = currentType == MediaType.TV_SERIES ||
             (currentType == MediaType.ANIME && (_uiState.value.seasonNumber != null || _uiState.value.episodeNumber != null || _uiState.value.availableEpisodes.isNotEmpty()))
@@ -7145,7 +7659,10 @@ class PlayerViewModel(
 
     fun onExitPlayer() {
         if (!hasExitedPlayer.compareAndSet(false, true)) return
-        val saveJob = savePlaybackProgress(notifyCloud = false, triggerScrobble = true)
+        backgroundPlaybackActive = false
+        stopBackgroundAudioService()
+        BackgroundPlaybackController.clearCallbacks()
+        val saveJob = savePlaybackProgress(notifyCloud = false, triggerScrobble = true, isExplicitUserSave = true)
         playbackSyncCoordinator.onPlaybackEndedOrExited(saveJob)
         seekDebounceJob?.cancel()
         clearSeekHold()
@@ -7175,6 +7692,8 @@ class PlayerViewModel(
             }
         }
         p2pStateJob?.cancel()
+        clearP2pTelemetry()
+        cancelUpNextCountdown()
         tickerJob?.cancel()
         autoHideJob?.cancel()
         toastJob?.cancel()

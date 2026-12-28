@@ -45,6 +45,11 @@ class SessionResumeGuard {
     var readySettleElapsedMs: Long = 0L
         private set
     private var seekCommitWaitElapsedMs: Long = 0L
+    // Target of an explicit user seek-back that has not
+    // landed yet; an exit/pause save in that window must
+    // persist the rewound position, not the old canonical.
+    var explicitRewindTargetMs: Long? = null
+        private set
     private var lastActualDurationMs: Long = 0L
     private var lastIsLiveOrOffline: Boolean = false
 
@@ -69,6 +74,7 @@ class SessionResumeGuard {
         awaitingSeekCommit = false
         readySettleElapsedMs = 0L
         seekCommitWaitElapsedMs = 0L
+        explicitRewindTargetMs = null
         lastActualDurationMs = 0L
         lastIsLiveOrOffline = false
     }
@@ -128,8 +134,14 @@ class SessionResumeGuard {
         sourceContinuousPlayMs = 0L
         clipClass = ClipDurationClass.NORMAL
         val target = requestedTargetMs?.takeIf { it > 5_000L }
-        if (target != null && target > canonicalProgressMs) {
+        if (target != null) {
+            // The switch target is the user's current
+            // position, including an explicit rewind:
+            // canonical follows it down as well as up, or
+            // a rewound position could never be saved
+            // again until playback re-passed the old point.
             canonicalProgressMs = target
+            explicitRewindTargetMs = null
         }
         coldResumeTargetMs = null
         activeSeekTargetMs = target
@@ -212,6 +224,8 @@ class SessionResumeGuard {
         if (clipClass == ClipDurationClass.BOGUS_SHORT) return
         clearSeekClamped?.invoke()
         val safeTarget = targetMs.coerceAtLeast(0L)
+        explicitRewindTargetMs =
+            safeTarget.takeIf { it < canonicalProgressMs }
         coldResumeTargetMs = null
         activeSeekTargetMs = safeTarget
         phase = ResumeGuardPhase.SEEKING_USER
@@ -274,6 +288,7 @@ class SessionResumeGuard {
     }
 
     fun restartFromBeginning() {
+        explicitRewindTargetMs = null
         coldResumeTargetMs = null
         activeSeekTargetMs = 0L
         canonicalProgressMs = 0L
@@ -336,6 +351,7 @@ class SessionResumeGuard {
                 val clampedTarget = if (actualDurationMs > 0L) clampTargetForDuration(target, actualDurationMs) else target
                 if (target <= 5_000L && actualPositionMs <= 10_000L) {
                     canonicalProgressMs = actualPositionMs.coerceAtLeast(0L)
+                    explicitRewindTargetMs = null
                     activeSeekTargetMs = null
                     phase = ResumeGuardPhase.LANDED
                     awaitingSeekCommit = false
@@ -343,6 +359,7 @@ class SessionResumeGuard {
                     seekCommitWaitElapsedMs = 0L
                 } else if (actualPositionMs >= clampedTarget - tol) {
                     canonicalProgressMs = actualPositionMs
+                    explicitRewindTargetMs = null
                     activeSeekTargetMs = null
                     phase = ResumeGuardPhase.LANDED
                     awaitingSeekCommit = false
@@ -376,12 +393,40 @@ class SessionResumeGuard {
 
     fun canPersistProgress(posMs: Long, isExplicitUserSave: Boolean = false): Boolean {
         if (clipClass == ClipDurationClass.BOGUS_SHORT) return false
-        if (phase != ResumeGuardPhase.LANDED) return false
         if (posMs <= 0L) return false
+        // Explicit save (exit/pause) right after a user
+        // seek-back, before the seek lands: the rewound
+        // target is the position to persist.
+        if (isExplicitUserSave && explicitRewindTargetMs != null &&
+            phase == ResumeGuardPhase.SEEKING_USER
+        ) {
+            return posMs == explicitRewindTargetMs
+        }
+        if (phase != ResumeGuardPhase.LANDED) return false
         if (!isExplicitUserSave && canonicalProgressMs > 10_000L && posMs < canonicalProgressMs) {
             return false
         }
         return true
+    }
+
+    /**
+     * Position an explicit exit/pause save should persist:
+     * the pending explicit rewind target while that seek is
+     * still in flight, else [fallbackMs]. Accepting it also
+     * lowers canonical so later saves are not blocked.
+     */
+    fun explicitSavePositionMs(fallbackMs: Long): Long {
+        val rewind = explicitRewindTargetMs
+        if (rewind != null && phase == ResumeGuardPhase.SEEKING_USER &&
+            clipClass != ClipDurationClass.BOGUS_SHORT
+        ) {
+            canonicalProgressMs = rewind
+            // Keep the marker until the seek lands so
+            // canPersistProgress still recognises the
+            // explicit rewound save.
+            return rewind
+        }
+        return fallbackMs
     }
 
     fun canTriggerScrobble(action: String): Boolean {
