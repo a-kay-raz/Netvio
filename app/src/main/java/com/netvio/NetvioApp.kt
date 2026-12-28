@@ -46,7 +46,9 @@ class NetvioApp : Application(), SingletonImageLoader.Factory {
         com.netvio.core.cs3.Cs3Manager.initialize(this)
         com.netvio.core.addons.AddonRepository.getInstance(this)
         com.netvio.core.p2p.P2pStreamingEngine.initialize(this)
-        com.netvio.core.browser.HeadlessWebResolver.getInstance(this)
+        // HeadlessWebResolver is created lazily on first use
+        // (PlayerViewModel); instantiating it here only loaded its
+        // class graph on the cold-start main thread.
 
         // Feed the saved Catalog Manager preferences into the home catalog
         // pipeline so Home reflects the user's row order, visibility and names.

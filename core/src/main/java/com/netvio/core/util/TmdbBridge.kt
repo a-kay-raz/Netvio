@@ -243,30 +243,42 @@ object TmdbBridge {
         runCatching {
             val dir = File(cacheRootDir, DISK_CACHE_DIR_NAME)
             if (!dir.exists()) dir.mkdirs()
-            val now = System.currentTimeMillis()
-            runCatching {
-                val imdbFile = File(dir, "imdb_map.json")
-                if (imdbFile.exists()) {
-                    val snapshot = json.decodeFromString(DiskImdbMapSnapshot.serializer(), imdbFile.readText())
-                    if (now - snapshot.savedAtMs < IMDB_MAP_TTL_MS) {
-                        imdbIdCache.putAll(snapshot.entries)
-                    }
-                }
-            }
-            runCatching {
-                val logoFile = File(dir, "logo_map.json")
-                if (logoFile.exists()) {
-                    val snapshot = json.decodeFromString(DiskLogoMapSnapshot.serializer(), logoFile.readText())
-                    if (now - snapshot.savedAtMs < LOGO_MAP_TTL_MS) {
-                        logoCache.putAll(snapshot.entries)
-                    }
-                }
-            }
+            // Dir is set synchronously so disk reads/writes work from
+            // the first catalog fetch; the map files themselves are
+            // read+parsed off the cold-start main thread (they grow
+            // with every title seen) and merged into the concurrent
+            // caches when ready. A lookup in the first moments is a
+            // cache miss, same as a fresh install.
             diskCacheDir = dir
             lastImdbMapPersistMs = 0L
             imdbMapDirty = false
             lastLogoMapPersistMs = 0L
             logoMapDirty = false
+            diskPersistScope.launch {
+                val now = System.currentTimeMillis()
+                runCatching {
+                    val imdbFile = File(dir, "imdb_map.json")
+                    if (imdbFile.exists()) {
+                        val snapshot = json.decodeFromString(DiskImdbMapSnapshot.serializer(), imdbFile.readText())
+                        if (now - snapshot.savedAtMs < IMDB_MAP_TTL_MS) {
+                            snapshot.entries.forEach { (k, v) ->
+                                imdbIdCache.putIfAbsent(k, v)
+                            }
+                        }
+                    }
+                }
+                runCatching {
+                    val logoFile = File(dir, "logo_map.json")
+                    if (logoFile.exists()) {
+                        val snapshot = json.decodeFromString(DiskLogoMapSnapshot.serializer(), logoFile.readText())
+                        if (now - snapshot.savedAtMs < LOGO_MAP_TTL_MS) {
+                            snapshot.entries.forEach { (k, v) ->
+                                logoCache.putIfAbsent(k, v)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

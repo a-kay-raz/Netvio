@@ -128,16 +128,22 @@ object TmdbMediaExtrasClient {
         runCatching {
             val dir = File(File(cacheRootDir, TmdbBridge.DISK_CACHE_DIR_NAME), "extras")
             if (!dir.exists()) dir.mkdirs()
-            val nameMapFile = File(dir, "person_name_map.json")
-            if (nameMapFile.exists()) {
+            // Dir synchronously, map file read+parse off the
+            // cold-start main thread (see TmdbBridge.initDiskCache).
+            diskCacheDir = dir
+            Thread({
                 runCatching {
-                    val snap = json.decodeFromString(DiskStringMapSnapshot.serializer(), nameMapFile.readText())
-                    if (System.currentTimeMillis() - snap.savedAtMs < PERSON_DISK_TTL_MS) {
-                        personNameToIdCache.putAll(snap.entries)
+                    val nameMapFile = File(dir, "person_name_map.json")
+                    if (nameMapFile.exists()) {
+                        val snap = json.decodeFromString(DiskStringMapSnapshot.serializer(), nameMapFile.readText())
+                        if (System.currentTimeMillis() - snap.savedAtMs < PERSON_DISK_TTL_MS) {
+                            snap.entries.forEach { (k, v) ->
+                                personNameToIdCache.putIfAbsent(k, v)
+                            }
+                        }
                     }
                 }
-            }
-            diskCacheDir = dir
+            }, "tmdb-extras-cache-load").apply { isDaemon = true; start() }
         }
     }
 

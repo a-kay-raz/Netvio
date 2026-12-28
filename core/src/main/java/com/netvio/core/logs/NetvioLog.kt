@@ -68,6 +68,17 @@ object NetvioLog {
 
     private val fileLock = Any()
 
+    // File appends run here, never on the caller's thread: direct
+    // player/app log calls happen on the main thread (player events,
+    // settings), and open/write/close per line there is startup and
+    // playback jank. Single thread keeps file order = call order.
+    // Crash lines bypass this (see install) so the stack is on disk
+    // before the process dies.
+    private val appendExecutor =
+        java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "netvio-log-append").apply { isDaemon = true }
+        }
+
     fun player(level: String, tag: String, message: String) =
         add(_playerLines, level, tag, message)
 
@@ -109,7 +120,8 @@ object NetvioLog {
         flow: MutableStateFlow<List<LogLine>>,
         level: String,
         tag: String,
-        message: String
+        message: String,
+        syncFile: Boolean = false
     ) {
         val line = LogLine(
             timeMs = System.currentTimeMillis(),
@@ -128,8 +140,17 @@ object NetvioLog {
         // death (native crash) even though it would not survive
         // power loss without fsync. Per-line fsync would stall
         // the logcat reader thread for no crash benefit.
-        appendToFile(if (flow === _playerLines) playerFile else appFile, line)
+        val target = if (flow === _playerLines) playerFile else appFile
+        if (syncFile) {
+            appendToFile(target, line)
+        } else {
+            appendExecutor.execute { appendToFile(target, line) }
+        }
     }
+
+    /** Crash path only: line reaches disk before returning. */
+    private fun appSync(level: String, tag: String, message: String) =
+        add(_appLines, level, tag, message, syncFile = true)
 
     private fun appendToFile(file: File?, line: LogLine) {
         file ?: return
@@ -307,35 +328,52 @@ object NetvioLog {
         if (installed) return
         installed = true
 
+        var pFile: File? = null
+        var aFile: File? = null
         runCatching {
             val dir = File(context.filesDir, "logs").apply { mkdirs() }
-            val pFile = File(dir, "player.log")
-            val aFile = File(dir, "app.log")
-            val prevPlayer = loadPrevious(pFile)
-            val prevApp = loadPrevious(aFile)
+            pFile = File(dir, "player.log")
+            aFile = File(dir, "app.log")
             playerFile = pFile
             appFile = aFile
-            // Anything logged before install (safety net only)
-            // stays below the previous session.
-            _playerLines.value =
-                (prevPlayer + _playerLines.value).takeLast(MAX_LINES)
-            _appLines.value =
-                (prevApp + _appLines.value).takeLast(MAX_LINES)
-            if (prevPlayer.isNotEmpty()) {
-                player("I", "Netvio", SESSION_MARKER)
-            }
-            if (prevApp.isNotEmpty()) {
-                app("I", "Netvio", SESSION_MARKER)
-            }
+        }.onFailure { pFile = null; aFile = null }
+        // Previous-session restore reads up to ~3 MB of log files;
+        // doing it inline put that disk+parse work on the cold-start
+        // main thread before the first frame. Load it in the
+        // background and merge it above whatever this session has
+        // already logged (marker between the two sessions).
+        val restorePlayer = pFile
+        val restoreApp = aFile
+        if (restorePlayer != null && restoreApp != null) {
+            Thread({
+                val prevPlayer = loadPrevious(restorePlayer)
+                val prevApp = loadPrevious(restoreApp)
+                fun merge(
+                    flow: MutableStateFlow<List<LogLine>>,
+                    prev: List<LogLine>
+                ) {
+                    if (prev.isEmpty()) return
+                    synchronized(flow) {
+                        val marker = LogLine(
+                            System.currentTimeMillis(), "I", "Netvio",
+                            SESSION_MARKER
+                        )
+                        flow.value =
+                            (prev + marker + flow.value).takeLast(MAX_LINES)
+                    }
+                }
+                merge(_playerLines, prevPlayer)
+                merge(_appLines, prevApp)
+            }, "netvio-log-restore").apply { isDaemon = true; start() }
         }
 
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            app("E", "Crash", "${thread.name}: ${error.javaClass.simpleName}: ${error.message}")
+            appSync("E", "Crash", "${thread.name}: ${error.javaClass.simpleName}: ${error.message}")
             // Full stack incl. causes, in app logs (capped, not truncated
             // to the top frames where the root cause is usually missing).
             error.stackTraceToString().lineSequence().take(60)
-                .forEach { app("E", "Crash", it) }
+                .forEach { appSync("E", "Crash", it) }
             previous?.uncaughtException(thread, error)
         }
 
