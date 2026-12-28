@@ -4,7 +4,7 @@ package com.netvio.ui.player
  * Video decoder preference for the Netvio player (Exo).
  * - [AUTO]: hardware first with software fallback.
  * - [HARDWARE]: hardware decoding.
- * - [SOFTWARE]: NextLib FFmpeg decoders.
+ * - [SOFTWARE]: software decoders.
  */
 enum class VideoDecoderMode(
     val prefValue: String,
@@ -30,7 +30,7 @@ enum class VideoDecoderMode(
 
 /**
  * Legacy audio decoder preference. The engine decodes
- * audio internally (NextLib FFmpeg), so
+ * audio internally (software), so
  * this is kept only for stored-preference/backup compat and
  * has no settings row anymore.
  */

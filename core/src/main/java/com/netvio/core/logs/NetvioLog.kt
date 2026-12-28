@@ -249,9 +249,9 @@ object NetvioLog {
     )
 
     // Unknown-tag fallback: library/framework player tags (media3,
-    // ffmpeg, NextLib, MediaCodec, cast, surface, audio).
+    // ffmpeg, MediaCodec, cast, surface, audio).
     private val playerTagHints = listOf(
-        "player", "playback", "media3", "nextlib", "ffmpeg",
+        "player", "playback", "media3", "ffmpeg",
         "mediacodec", "acodec", "ccodec", "decoder", "surface", "subtitle",
         "torrent", "p2p", "audiodsp", "chromecast", "mediarouter",
         "dlna", "audiotrack", "watchdog", "failover"
@@ -271,7 +271,7 @@ object NetvioLog {
     }
 
     private val playerMessageHints = listOf(
-        "exoplayer", "media3", "nextlib", "ffmpeg",
+        "exoplayer", "media3", "ffmpeg",
         "mediacodec", "decoder", "hwdec", "buffering", "rebuffer",
         "seek", "seeking", "subtitle", "opensubtitles", "torrent",
         "magnet:", "failover", "watchdog", "audio dsp", "audiodsp",
