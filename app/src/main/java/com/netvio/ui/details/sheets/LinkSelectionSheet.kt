@@ -78,6 +78,8 @@ import com.netvio.core.streams.StreamItem
 import com.netvio.core.streams.StreamsEmptyStateReason
 import com.netvio.core.streams.StreamsRepository
 import com.netvio.core.streams.sortedForGroupedDisplay
+import com.netvio.data.preferences.PreferencesRepository
+import com.netvio.ui.details.downloads.BestMatchConfig
 import com.netvio.ui.details.downloads.DownloadTokens
 import com.netvio.ui.player.SmartStreamSelection
 import com.netvio.ui.theme.AppFontFamily
@@ -330,13 +332,19 @@ fun LinkSelectionContent(
     }
 
     // Best match: fast, reliable, buffer-free playback — NOT highest quality
-    // (DownloadTokens.selectPlaybackBestMatch: direct or server-cached first,
-    // known size at most 4 GB, smallest file wins). The hero is lifted out of
-    // the grouped list and shown once as a card on top; the groups below keep
-    // their order, minus the hero. When an addon filter is active, the hero is
+    // by default. Link configuration comes from Settings > Playback
+    // (quality follows "Default stream quality"; size, source type and pick
+    // have their own Best match rows). The hero is lifted out of the grouped
+    // list and shown once as a card on top; the groups below keep their
+    // order, minus the hero. When an addon filter is active, the hero is
     // that addon's best match.
-    val heroStream = remember(filteredGroups) {
-        DownloadTokens.selectPlaybackBestMatch(filteredGroups.flatMap { it.streams })
+    val prefsRepo = remember(context) { PreferencesRepository.getInstance(context) }
+    val bestMatchConfig by prefsRepo.bestMatchConfig.collectAsState(initial = BestMatchConfig())
+    val heroStream = remember(filteredGroups, bestMatchConfig) {
+        DownloadTokens.selectPlaybackBestMatch(
+            filteredGroups.flatMap { it.streams },
+            bestMatchConfig
+        )
     }
     val heroKey = remember(heroStream) {
         heroStream?.let { stream ->

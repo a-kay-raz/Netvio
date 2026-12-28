@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.netvio.data.preferences.PreferencesRepository
+import com.netvio.ui.details.downloads.BestMatchMaxSize
+import com.netvio.ui.details.downloads.BestMatchPick
+import com.netvio.ui.details.downloads.BestMatchSourceType
 import com.netvio.ui.player.subtitles.CaptionAnimationStyle
 import com.netvio.ui.player.subtitles.CaptionBackgroundStyle
 import com.netvio.ui.player.subtitles.CaptionEdgeStyle
@@ -86,6 +89,15 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
     private val _p2pStreamsEnabled = MutableStateFlow(com.netvio.core.p2p.P2pSettingsRepository.isP2pEnabled())
     val p2pStreamsEnabled: StateFlow<Boolean> = _p2pStreamsEnabled.asStateFlow()
 
+    private val _bestMatchMaxSize = MutableStateFlow(BestMatchMaxSize.GB4)
+    val bestMatchMaxSize: StateFlow<BestMatchMaxSize> = _bestMatchMaxSize.asStateFlow()
+
+    private val _bestMatchSourceType = MutableStateFlow(BestMatchSourceType.DIRECT_FIRST)
+    val bestMatchSourceType: StateFlow<BestMatchSourceType> = _bestMatchSourceType.asStateFlow()
+
+    private val _bestMatchPick = MutableStateFlow(BestMatchPick.SMALLEST)
+    val bestMatchPick: StateFlow<BestMatchPick> = _bestMatchPick.asStateFlow()
+
     init {
         viewModelScope.launch { prefs.defaultQuality.collect { _defaultQuality.value = it } }
         viewModelScope.launch { prefs.autoPlayNextEpisode.collect { _autoPlayNext.value = it } }
@@ -116,6 +128,9 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
         viewModelScope.launch { prefs.preferredAudioLanguage.collect { _preferredAudioLanguage.value = it } }
         viewModelScope.launch { prefs.preferredSubtitleLanguage.collect { _preferredSubtitleLanguage.value = it } }
         viewModelScope.launch { prefs.p2pStreamsEnabled.collect { _p2pStreamsEnabled.value = it } }
+        viewModelScope.launch { prefs.bestMatchMaxSize.collect { _bestMatchMaxSize.value = it } }
+        viewModelScope.launch { prefs.bestMatchSourceType.collect { _bestMatchSourceType.value = it } }
+        viewModelScope.launch { prefs.bestMatchPick.collect { _bestMatchPick.value = it } }
     }
 
     fun setDefaultQuality(quality: String) {
@@ -304,6 +319,21 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
         }
     }
 
+    fun setBestMatchMaxSize(maxSize: BestMatchMaxSize) {
+        _bestMatchMaxSize.value = maxSize
+        viewModelScope.launch { prefs.setBestMatchMaxSize(maxSize) }
+    }
+
+    fun setBestMatchSourceType(sourceType: BestMatchSourceType) {
+        _bestMatchSourceType.value = sourceType
+        viewModelScope.launch { prefs.setBestMatchSourceType(sourceType) }
+    }
+
+    fun setBestMatchPick(pick: BestMatchPick) {
+        _bestMatchPick.value = pick
+        viewModelScope.launch { prefs.setBestMatchPick(pick) }
+    }
+
     data class PlaybackSettingsSnapshot(
         val defaultQuality: String,
         val bufferSizeMb: Int,
@@ -321,7 +351,10 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
         val skipOutroDuration: Int,
         val countdownDuration: Int,
         val captionStyle: CaptionStyleConfig,
-        val externalSubtitlesEnabled: Boolean
+        val externalSubtitlesEnabled: Boolean,
+        val bestMatchMaxSize: BestMatchMaxSize,
+        val bestMatchSourceType: BestMatchSourceType,
+        val bestMatchPick: BestMatchPick
     )
 
     fun captureSnapshot(): PlaybackSettingsSnapshot = PlaybackSettingsSnapshot(
@@ -341,7 +374,10 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
         skipOutroDuration = _skipOutroDuration.value,
         countdownDuration = _countdownDuration.value,
         captionStyle = _captionStyle.value,
-        externalSubtitlesEnabled = _externalSubtitlesEnabled.value
+        externalSubtitlesEnabled = _externalSubtitlesEnabled.value,
+        bestMatchMaxSize = _bestMatchMaxSize.value,
+        bestMatchSourceType = _bestMatchSourceType.value,
+        bestMatchPick = _bestMatchPick.value
     )
 
     fun restoreSnapshot(snapshot: PlaybackSettingsSnapshot) {
@@ -372,6 +408,9 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
         setCaptionHorizontalAlign(snapshot.captionStyle.horizontalAlign)
         setCaptionVerticalOffsetPercent(snapshot.captionStyle.safeVerticalOffsetPercent)
         setExternalSubtitlesEnabled(snapshot.externalSubtitlesEnabled)
+        setBestMatchMaxSize(snapshot.bestMatchMaxSize)
+        setBestMatchSourceType(snapshot.bestMatchSourceType)
+        setBestMatchPick(snapshot.bestMatchPick)
     }
 
     fun resetDefaults() {
@@ -398,5 +437,8 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
         _subtitleOutline.value = def.outlineEnabled
         viewModelScope.launch { prefs.resetCaptionStyleDefaults() }
         setExternalSubtitlesEnabled(true)
+        setBestMatchMaxSize(BestMatchMaxSize.GB4)
+        setBestMatchSourceType(BestMatchSourceType.DIRECT_FIRST)
+        setBestMatchPick(BestMatchPick.SMALLEST)
     }
 }

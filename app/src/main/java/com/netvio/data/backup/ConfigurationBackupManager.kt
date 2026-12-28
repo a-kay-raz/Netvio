@@ -119,6 +119,9 @@ class ConfigurationBackupManager(private val context: Context) {
             "decoderModeMpv" to KeyType.STRING,
             "preferred_audio_language" to KeyType.STRING,
             "preferred_subtitle_language" to KeyType.STRING,
+            "best_match_max_size" to KeyType.STRING,
+            "best_match_source_type" to KeyType.STRING,
+            "best_match_pick" to KeyType.STRING,
 
             // Boolean preferences
             "auto_play_next_episode" to KeyType.BOOLEAN,

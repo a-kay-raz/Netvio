@@ -8,9 +8,15 @@ import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import com.netvio.core.addons.CatalogPreference
 import com.netvio.core.sync.supabase.SupabaseSession
+import com.netvio.ui.details.downloads.BestMatchConfig
+import com.netvio.ui.details.downloads.BestMatchMaxSize
+import com.netvio.ui.details.downloads.BestMatchPick
+import com.netvio.ui.details.downloads.BestMatchSourceType
 import com.netvio.ui.longpress.LongPressSheetStyle
+import com.netvio.ui.player.qualityPreferenceHeight
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -256,6 +262,11 @@ class PreferencesRepository private constructor(private val context: Context) {
         val LIQUID_GLASS_DEFAULT_V170_MIGRATED = booleanPreferencesKey("liquid_glass_default_v170_migrated")
         val SMART_FAILOVER_ENABLED = booleanPreferencesKey("smart_failover_enabled")
         val AUDIO_PASSTHROUGH_ENABLED = booleanPreferencesKey("audio_passthrough_enabled")
+        // Choose Stream Best match card configuration (defaults = original rule).
+        // Quality is not duplicated here: it reuses "Default stream quality".
+        val BEST_MATCH_MAX_SIZE = stringPreferencesKey("best_match_max_size")
+        val BEST_MATCH_SOURCE_TYPE = stringPreferencesKey("best_match_source_type")
+        val BEST_MATCH_PICK = stringPreferencesKey("best_match_pick")
 
         val STREAM_BADGES_ENABLED = booleanPreferencesKey("stream_badges_enabled")
         val STREAM_BADGE_URLS_JSON = stringPreferencesKey("stream_badge_urls_json")
@@ -1510,6 +1521,69 @@ class PreferencesRepository private constructor(private val context: Context) {
         }
     }
 
+    // Choose Stream Best match card configuration. Defaults reproduce the
+    // original hardcoded best-match rule exactly (see BestMatchConfig).
+    // Quality reuses the existing "Default stream quality" preference.
+    val bestMatchMaxSize: Flow<BestMatchMaxSize> = context.preferencesDataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { preferences ->
+            BestMatchMaxSize.fromPreference(preferences[PreferencesKeys.BEST_MATCH_MAX_SIZE])
+        }
+        .distinctUntilChanged()
+
+    suspend fun setBestMatchMaxSize(maxSize: BestMatchMaxSize) {
+        context.preferencesDataStore.edit { preferences ->
+            preferences[PreferencesKeys.BEST_MATCH_MAX_SIZE] = maxSize.prefValue
+        }
+    }
+
+    val bestMatchSourceType: Flow<BestMatchSourceType> = context.preferencesDataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { preferences ->
+            BestMatchSourceType.fromPreference(preferences[PreferencesKeys.BEST_MATCH_SOURCE_TYPE])
+        }
+        .distinctUntilChanged()
+
+    suspend fun setBestMatchSourceType(sourceType: BestMatchSourceType) {
+        context.preferencesDataStore.edit { preferences ->
+            preferences[PreferencesKeys.BEST_MATCH_SOURCE_TYPE] = sourceType.prefValue
+        }
+    }
+
+    val bestMatchPick: Flow<BestMatchPick> = context.preferencesDataStore.data
+        .catch { exception ->
+            if (exception is IOException) emit(emptyPreferences()) else throw exception
+        }
+        .map { preferences ->
+            BestMatchPick.fromPreference(preferences[PreferencesKeys.BEST_MATCH_PICK])
+        }
+        .distinctUntilChanged()
+
+    suspend fun setBestMatchPick(pick: BestMatchPick) {
+        context.preferencesDataStore.edit { preferences ->
+            preferences[PreferencesKeys.BEST_MATCH_PICK] = pick.prefValue
+        }
+    }
+
+    /** Combined Best match configuration for the Choose Stream sheet hero. */
+    val bestMatchConfig: Flow<BestMatchConfig> = combine(
+        defaultQuality,
+        bestMatchMaxSize,
+        bestMatchSourceType,
+        bestMatchPick
+    ) { quality, maxSize, sourceType, pick ->
+        BestMatchConfig(
+            qualityHeight = qualityPreferenceHeight(quality),
+            maxSize = maxSize,
+            sourceType = sourceType,
+            pick = pick
+        )
+    }.distinctUntilChanged()
+
     val decoderModeMpv: Flow<String> = context.preferencesDataStore.data
         .catch { exception ->
             if (exception is IOException) emit(emptyPreferences()) else throw exception
@@ -2149,6 +2223,9 @@ class PreferencesRepository private constructor(private val context: Context) {
         prefs[PreferencesKeys.PREFERRED_SUBTITLE_LANGUAGE]?.let { result["preferred_subtitle_language"] = it }
         prefs[PreferencesKeys.SMART_FAILOVER_ENABLED]?.let { result["smart_failover_enabled"] = it.toString() }
         prefs[PreferencesKeys.AUDIO_PASSTHROUGH_ENABLED]?.let { result["audio_passthrough_enabled"] = it.toString() }
+        prefs[PreferencesKeys.BEST_MATCH_MAX_SIZE]?.let { result["best_match_max_size"] = it }
+        prefs[PreferencesKeys.BEST_MATCH_SOURCE_TYPE]?.let { result["best_match_source_type"] = it }
+        prefs[PreferencesKeys.BEST_MATCH_PICK]?.let { result["best_match_pick"] = it }
         prefs[PreferencesKeys.WIFI_ONLY_DOWNLOADS]?.let { result["wifi_only_downloads"] = it.toString() }
         prefs[PreferencesKeys.P2P_STREAMS_ENABLED]?.let { result["p2p_streams_enabled"] = it.toString() }
         prefs[PreferencesKeys.AUTO_CACHE_CLEANUP_ENABLED]?.let { result["auto_cache_cleanup_enabled"] = it.toString() }
@@ -2273,6 +2350,15 @@ class PreferencesRepository private constructor(private val context: Context) {
             }
             settings["smart_failover_enabled"]?.toBooleanStrictOrNull()?.let { prefs[PreferencesKeys.SMART_FAILOVER_ENABLED] = it }
             settings["audio_passthrough_enabled"]?.toBooleanStrictOrNull()?.let { prefs[PreferencesKeys.AUDIO_PASSTHROUGH_ENABLED] = it }
+            settings["best_match_max_size"]?.let {
+                prefs[PreferencesKeys.BEST_MATCH_MAX_SIZE] = BestMatchMaxSize.fromPreference(it).prefValue
+            }
+            settings["best_match_source_type"]?.let {
+                prefs[PreferencesKeys.BEST_MATCH_SOURCE_TYPE] = BestMatchSourceType.fromPreference(it).prefValue
+            }
+            settings["best_match_pick"]?.let {
+                prefs[PreferencesKeys.BEST_MATCH_PICK] = BestMatchPick.fromPreference(it).prefValue
+            }
             settings["wifi_only_downloads"]?.toBooleanStrictOrNull()?.let { prefs[PreferencesKeys.WIFI_ONLY_DOWNLOADS] = it }
             settings["p2p_streams_enabled"]?.toBooleanStrictOrNull()?.let { enabled ->
                 prefs[PreferencesKeys.P2P_STREAMS_ENABLED] = enabled

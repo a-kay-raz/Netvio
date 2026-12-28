@@ -59,6 +59,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.netvio.ui.components.NetvioGlassDialog
+import com.netvio.ui.details.downloads.BestMatchMaxSize
+import com.netvio.ui.details.downloads.BestMatchPick
+import com.netvio.ui.details.downloads.BestMatchSourceType
 import com.netvio.ui.settings.components.*
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.AppGlassTypography
@@ -116,6 +119,9 @@ fun PlaybackSettingsPage(
     val preferredAudioLanguage by viewModel.preferredAudioLanguage.collectAsState()
     val preferredSubtitleLanguage by viewModel.preferredSubtitleLanguage.collectAsState()
     val p2pStreamsEnabled by viewModel.p2pStreamsEnabled.collectAsState()
+    val bestMatchMaxSize by viewModel.bestMatchMaxSize.collectAsState()
+    val bestMatchSourceType by viewModel.bestMatchSourceType.collectAsState()
+    val bestMatchPick by viewModel.bestMatchPick.collectAsState()
 
     // Player engine pick lives in PreferencesRepository; MPV is
     // the default, Exo (NextLib) is the opt-in second engine.
@@ -206,6 +212,33 @@ fun PlaybackSettingsPage(
 
     val bufferOptions = remember { listOf(25, 50, 75, 100) }
 
+    // Best match card configuration (Choose Stream sheet). Quality is not
+    // duplicated here: Best match follows "Default stream quality" above.
+    val bestMatchMaxSizeOptions = remember {
+        listOf(
+            PopoverOption(BestMatchMaxSize.GB2, "2 GB", "Light files, least buffering"),
+            PopoverOption(BestMatchMaxSize.GB4, "4 GB", "Balanced size limit (default)"),
+            PopoverOption(BestMatchMaxSize.GB8, "8 GB", "Allow larger high-bitrate files"),
+            PopoverOption(BestMatchMaxSize.NO_LIMIT, "No limit", "Size never blocks Best match")
+        )
+    }
+
+    val bestMatchSourceOptions = remember {
+        listOf(
+            PopoverOption(BestMatchSourceType.DIRECT_FIRST, "Direct first", "Direct or cached links before torrents (default)"),
+            PopoverOption(BestMatchSourceType.TORRENT_FIRST, "Torrent first", "Peer torrents before direct links"),
+            PopoverOption(BestMatchSourceType.ANY, "Any source", "Direct and torrent links compete together")
+        )
+    }
+
+    val bestMatchPickOptions = remember {
+        listOf(
+            PopoverOption(BestMatchPick.SMALLEST, "Smallest file", "Least buffering; torrents by seeds (default)"),
+            PopoverOption(BestMatchPick.HIGHEST_SEEDS, "Highest seeds", "Healthiest swarm wins"),
+            PopoverOption(BestMatchPick.BEST_QUALITY, "Best quality", "Highest resolution wins")
+        )
+    }
+
     SettingsScaffold(
         title = "Playback",
         onBack = onBack,
@@ -259,6 +292,51 @@ fun PlaybackSettingsPage(
                     options = qualityOptions,
                     selected = defaultQuality,
                     onSelected = { viewModel.setDefaultQuality(it) },
+                    hazeState = hazeState,
+                    popoverWidth = 240.dp
+                )
+            }
+        )
+
+        // 1b. Best Match Card Rows: link configuration for the Best match
+        // card in Choose Stream. Quality follows "Default stream quality"
+        // above (Auto = 1080p); these rows cover size, source and pick.
+        OpenSettingsRow(
+            title = "Best match max size",
+            subtitle = "Largest file size preferred for Best match",
+            trailingContent = {
+                FrostedGlassDropdown(
+                    options = bestMatchMaxSizeOptions,
+                    selected = bestMatchMaxSize,
+                    onSelected = { viewModel.setBestMatchMaxSize(it) },
+                    hazeState = hazeState,
+                    popoverWidth = 240.dp
+                )
+            }
+        )
+
+        OpenSettingsRow(
+            title = "Best match source type",
+            subtitle = "Which links Best match prefers first",
+            trailingContent = {
+                FrostedGlassDropdown(
+                    options = bestMatchSourceOptions,
+                    selected = bestMatchSourceType,
+                    onSelected = { viewModel.setBestMatchSourceType(it) },
+                    hazeState = hazeState,
+                    popoverWidth = 240.dp
+                )
+            }
+        )
+
+        OpenSettingsRow(
+            title = "Best match pick",
+            subtitle = "How Best match chooses among preferred links",
+            trailingContent = {
+                FrostedGlassDropdown(
+                    options = bestMatchPickOptions,
+                    selected = bestMatchPick,
+                    onSelected = { viewModel.setBestMatchPick(it) },
                     hazeState = hazeState,
                     popoverWidth = 240.dp
                 )
