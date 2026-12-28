@@ -265,8 +265,7 @@ class ProfileManager private constructor(context: Context) {
 
     private fun defaultProfiles(): List<UserProfile> {
         val defaults = listOf(
-            UserProfile(id = "default_user", name = "Primary", avatarId = DEFAULT_AVATAR_ID, avatarPresetId = DEFAULT_AVATAR_ID, type = ProfileType.ADMIN),
-            UserProfile(id = "cinema_user", name = "Cinema", avatarId = "default2", avatarPresetId = "default2", type = ProfileType.STANDARD)
+            UserProfile(id = "default_user", name = "Primary", avatarId = DEFAULT_AVATAR_ID, avatarPresetId = DEFAULT_AVATAR_ID, type = ProfileType.ADMIN)
         )
         saveProfiles(defaults)
         return defaults
