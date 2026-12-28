@@ -39,8 +39,8 @@
 -keep class me.xdrop.** { *; }
 -keep class com.uwetrottmann.** { *; }
 -keep class org.conscrypt.** { *; }
--keep class androidx.** { *; }
--keep interface androidx.** { *; }
+# AndroidX plugin-visible packages are kept in app rules;
+# app-only packages shrink for APK size.
 # Plugin UI classes extend Material widgets and look them up
 # by name; keeping only part of Material shrank the switches,
 # buttons, text fields and dialogs plugin settings build with.
