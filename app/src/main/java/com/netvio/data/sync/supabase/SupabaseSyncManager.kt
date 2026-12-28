@@ -1549,6 +1549,7 @@ class SupabaseSyncManager private constructor(
                     if (!currentInstalledAddons.contains(url) && !currentInstalledAddons.contains(norm)) {
                         runCatching { addonRepository.installAddon(url) }
                     }
+                }
             }
 
             val serverUpdatedAt = item.updatedAt
