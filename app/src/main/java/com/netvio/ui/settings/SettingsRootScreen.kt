@@ -414,29 +414,11 @@ fun SettingsRootScreen(
                     SettingsSectionHeader(title = SettingsCategory.General.title)
                 }
 
-                item(key = "row_playback") {
-                    Box(
-                        modifier = Modifier.gpuStaggeredEntrance(
-                            key = "row_playback",
-                            index = 2,
-                            revealedKeys = revealedKeys
-                        )
-                    ) {
-                        SettingsHairlineRow(
-                            title = SettingsPage.Playback.title,
-                            subtitle = SettingsPage.Playback.subtitle,
-                            icon = SettingsPage.Playback.icon,
-                            onClick = { onNavigateToPage(SettingsPage.Playback.route) }
-                        )
-                    }
-                    SettingsRowHairline()
-                }
-
                 item(key = "row_appearance") {
                     Box(
                         modifier = Modifier.gpuStaggeredEntrance(
                             key = "row_appearance",
-                            index = 3,
+                            index = 2,
                             revealedKeys = revealedKeys
                         )
                     ) {
@@ -445,6 +427,24 @@ fun SettingsRootScreen(
                             subtitle = SettingsPage.Appearance.subtitle,
                             icon = SettingsPage.Appearance.icon,
                             onClick = { onNavigateToPage(SettingsPage.Appearance.route) }
+                        )
+                    }
+                    SettingsRowHairline()
+                }
+
+                item(key = "row_playback") {
+                    Box(
+                        modifier = Modifier.gpuStaggeredEntrance(
+                            key = "row_playback",
+                            index = 3,
+                            revealedKeys = revealedKeys
+                        )
+                    ) {
+                        SettingsHairlineRow(
+                            title = SettingsPage.Playback.title,
+                            subtitle = SettingsPage.Playback.subtitle,
+                            icon = SettingsPage.Playback.icon,
+                            onClick = { onNavigateToPage(SettingsPage.Playback.route) }
                         )
                     }
                     SettingsRowHairline()
@@ -475,31 +475,13 @@ fun SettingsRootScreen(
                         SettingsSectionHeader(title = SettingsCategory.Ecosystem.title)
                     }
 
-                    item(key = "row_integrations") {
-                        Box(
-                            modifier = Modifier.gpuStaggeredEntrance(
-                                key = "row_integrations",
-                                index = 5,
-                                revealedKeys = revealedKeys
-                            )
-                        ) {
-                            SettingsHairlineRow(
-                                title = SettingsPage.Integrations.title,
-                                subtitle = SettingsPage.Integrations.subtitle,
-                                icon = SettingsPage.Integrations.icon,
-                                onClick = { onNavigateToPage(SettingsPage.Integrations.route) }
-                            )
-                        }
-                        SettingsRowHairline()
-                    }
-
                     item(key = "row_plugins") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .gpuStaggeredEntrance(
                                     key = "row_plugins",
-                                    index = 6,
+                                    index = 5,
                                     revealedKeys = revealedKeys
                                 )
                                 .clip(ShapeCard)
@@ -512,6 +494,24 @@ fun SettingsRootScreen(
                                 onClick = {
                                     onNavigateToPage(SettingsPage.Plugins.route)
                                 }
+                            )
+                        }
+                        SettingsRowHairline()
+                    }
+
+                    item(key = "row_integrations") {
+                        Box(
+                            modifier = Modifier.gpuStaggeredEntrance(
+                                key = "row_integrations",
+                                index = 6,
+                                revealedKeys = revealedKeys
+                            )
+                        ) {
+                            SettingsHairlineRow(
+                                title = SettingsPage.Integrations.title,
+                                subtitle = SettingsPage.Integrations.subtitle,
+                                icon = SettingsPage.Integrations.icon,
+                                onClick = { onNavigateToPage(SettingsPage.Integrations.route) }
                             )
                         }
                         SettingsRowHairline()
@@ -554,7 +554,7 @@ fun SettingsRootScreen(
                     Box(
                         modifier = Modifier.gpuStaggeredEntrance(
                             key = "row_storage",
-                            index = 7,
+                            index = 8,
                             revealedKeys = revealedKeys
                         )
                     ) {
