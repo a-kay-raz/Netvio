@@ -949,8 +949,17 @@ fun PlayerScreen(
                 isBuffering = uiState.isBuffering,
                 seekIntervalSeconds = uiState.seekIntervalSeconds,
                 isLiveStream = uiState.isLiveStream,
-                hasPreviousEpisode = isMultiEpisode && uiState.hasPrevEpisode,
-                hasNextEpisode = isMultiEpisode && uiState.hasNextEpisode,
+                // Center episode nav is series-only: never on movies
+                // (incl. anime movies), only with a real season/episode
+                // and more than one episode available.
+                hasPreviousEpisode = uiState.mediaType != MediaType.MOVIE &&
+                    uiState.mediaType != MediaType.LIVE_TV &&
+                    uiState.seasonNumber != null && uiState.episodeNumber != null &&
+                    uiState.availableEpisodes.size > 1 && uiState.hasPrevEpisode,
+                hasNextEpisode = uiState.mediaType != MediaType.MOVIE &&
+                    uiState.mediaType != MediaType.LIVE_TV &&
+                    uiState.seasonNumber != null && uiState.episodeNumber != null &&
+                    uiState.availableEpisodes.size > 1 && uiState.hasNextEpisode,
                 onPreviousEpisode = { hudInteractionTick++; viewModel.playPrevEpisode() },
                 onNextEpisode = { hudInteractionTick++; viewModel.playNextEpisode() },
                 onTogglePlayPause = { hudInteractionTick++; viewModel.togglePlayPause() },

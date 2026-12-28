@@ -22,7 +22,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -150,8 +149,6 @@ fun PlayerGestureOverlay(
     var displayFrozenSeconds by remember { mutableIntStateOf(0) }
     var currentSign by remember { mutableIntStateOf(0) }
     var tapCount by remember { mutableIntStateOf(0) }
-    var rippleAnchor by remember { mutableStateOf(Offset.Zero) }
-    val waveProgress = remember { Animatable(0f) }
     val overlayAlpha = remember { Animatable(0f) }
     val textScale = remember { Animatable(1.0f) }
     var holdTimerJob by remember { mutableStateOf<Job?>(null) }
@@ -244,7 +241,7 @@ fun PlayerGestureOverlay(
         }
     }
 
-    fun handleDoubleTapSeek(sigma: Int, tapPos: Offset) {
+    fun handleDoubleTapSeek(sigma: Int) {
         holdTimerJob?.cancel()
         exitAnimJob?.cancel()
 
@@ -261,46 +258,7 @@ fun PlayerGestureOverlay(
         try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
         currentOnDoubleTapSeek(sigma * seekIntervalSeconds * 1000L)
 
-        if (tapCount == 1) {
-            rippleAnchor = tapPos
-            scope.launch {
-                overlayAlpha.snapTo(1.0f)
-                if (reduceMotion) {
-                    waveProgress.snapTo(1.0f)
-                } else {
-                    waveProgress.snapTo(0.0f)
-                    waveProgress.animateTo(
-                        targetValue = 1.0f,
-                        animationSpec = tween(
-                            durationMillis = PlayerMotionMath.T_WAVE_MS.toInt(),
-                            easing = PlayerTokens.EaseOut
-                        )
-                    )
-                }
-            }
-        } else {
-            val tauCurr = waveProgress.value
-            val tauNew = PlayerMotionMath.reanchorWaveProgress(tauCurr)
-            rippleAnchor = PlayerMotionMath.smoothAnchorCenter(rippleAnchor, tapPos)
-            val speedFactor = PlayerMotionMath.wavePropagationSpeedFactor(tapCount)
-            val remainingMs = ((PlayerMotionMath.T_WAVE_MS * (1.0f - tauNew)) / speedFactor).toLong().coerceIn(120L, 550L)
-
-            scope.launch {
-                overlayAlpha.snapTo(1.0f)
-                if (reduceMotion) {
-                    waveProgress.snapTo(1.0f)
-                } else {
-                    waveProgress.snapTo(tauNew)
-                    waveProgress.animateTo(
-                        targetValue = 1.0f,
-                        animationSpec = tween(
-                            durationMillis = remainingMs.toInt(),
-                            easing = PlayerTokens.EaseOut
-                        )
-                    )
-                }
-            }
-        }
+        scope.launch { overlayAlpha.snapTo(1.0f) }
 
         // Text Scale Pop Impulse S(n)
         textBounceJob?.cancel()
@@ -511,7 +469,7 @@ fun PlayerGestureOverlay(
                                         pendingSingleTapJob?.cancel()
                                         pendingSingleTapJob = null
                                         val sigma = if (isLeftHalf) -1 else 1
-                                        handleDoubleTapSeek(sigma, change.position)
+                                        handleDoubleTapSeek(sigma)
                                     } else {
                                         // Same tap logic whether the HUD is visible
                                         // or not: wait out the double-tap window
@@ -525,7 +483,7 @@ fun PlayerGestureOverlay(
                                             pendingSingleTapJob = null
                                             lastTapTime = 0L
                                             val sigma = if (isLeftHalf) -1 else 1
-                                            handleDoubleTapSeek(sigma, change.position)
+                                            handleDoubleTapSeek(sigma)
                                         } else {
                                             lastTapTime = now
                                             lastTapOffset = change.position
@@ -649,7 +607,7 @@ fun PlayerGestureOverlay(
                 }
             }
     ) {
-        // Double-Tap Seek Ripple Overlay (Left half)
+        // Double-tap seek indicator (left side, small chevrons + seconds only)
         if (overlayAlpha.value > 0.001f && currentSign < 0) {
             Box(
                 modifier = Modifier
@@ -657,10 +615,8 @@ fun PlayerGestureOverlay(
                     .fillMaxWidth(0.5f)
                     .align(Alignment.CenterStart)
             ) {
-                SeekRippleOverlay(
+                SeekIndicatorOverlay(
                     isForward = false,
-                    rippleAnchor = rippleAnchor,
-                    waveProgress = waveProgress.value,
                     overlayAlpha = overlayAlpha.value,
                     textScale = textScale.value,
                     displayString = displayString
@@ -668,7 +624,7 @@ fun PlayerGestureOverlay(
             }
         }
 
-        // Double-Tap Seek Ripple Overlay (Right half)
+        // Double-tap seek indicator (right side, small chevrons + seconds only)
         if (overlayAlpha.value > 0.001f && currentSign > 0) {
             Box(
                 modifier = Modifier
@@ -676,10 +632,8 @@ fun PlayerGestureOverlay(
                     .fillMaxWidth(0.5f)
                     .align(Alignment.CenterEnd)
             ) {
-                SeekRippleOverlay(
+                SeekIndicatorOverlay(
                     isForward = true,
-                    rippleAnchor = rippleAnchor,
-                    waveProgress = waveProgress.value,
                     overlayAlpha = overlayAlpha.value,
                     textScale = textScale.value,
                     displayString = displayString
@@ -895,14 +849,12 @@ fun VerticalSliderCapsule(
 }
 
 /**
- * SeekRippleOverlay (Section 3.2 & 4.1).
- * Restores radial shockwave expansion via Canvas + GPU-transformed chevrons and underdamped text bounce.
+ * Double-tap seek indicator: small chevrons + accumulated seconds only.
+ * No half-screen ripple/box behind it (user order 2026-12-28).
  */
 @Composable
-private fun SeekRippleOverlay(
+private fun SeekIndicatorOverlay(
     isForward: Boolean,
-    rippleAnchor: Offset,
-    waveProgress: Float,
     overlayAlpha: Float,
     textScale: Float,
     displayString: String
@@ -934,35 +886,6 @@ private fun SeekRippleOverlay(
             .clipToBounds(),
         contentAlignment = Alignment.Center
     ) {
-        if (!reduceMotion) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val halfWidth = size.width
-                val fullWidth = halfWidth * 2f
-                val localAnchorX = if (isForward) {
-                    (rippleAnchor.x - halfWidth).coerceIn(0f, halfWidth)
-                } else {
-                    rippleAnchor.x.coerceIn(0f, halfWidth)
-                }
-                val rMin = PlayerMotionMath.computeRMin(fullWidth, size.height)
-                val rMax = PlayerMotionMath.computeRMax(
-                    tapX = rippleAnchor.x,
-                    tapY = rippleAnchor.y,
-                    width = fullWidth,
-                    height = size.height,
-                    isForward = isForward
-                )
-                val radius = PlayerMotionMath.radialExpansion(waveProgress, rMin, rMax)
-                val waveAlpha = PlayerMotionMath.alphaDecay(waveProgress, aPeak = 0.14f) * overlayAlpha
-                if (waveAlpha > 0.002f) {
-                    drawCircle(
-                        color = Color.White.copy(alpha = waveAlpha),
-                        radius = radius,
-                        center = Offset(localAnchorX, rippleAnchor.y.coerceIn(0f, size.height))
-                    )
-                }
-            }
-        }
-
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
