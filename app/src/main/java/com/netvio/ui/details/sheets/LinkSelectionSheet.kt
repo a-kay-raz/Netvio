@@ -278,6 +278,7 @@ fun LinkSelectionContent(
     onLongClick: ((StreamItem) -> Unit)? = null,
     onRetry: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val maxSheetHeight = (configuration.screenHeightDp * DownloadTokens.sheetMaxHeightRatio).dp
     val hasStreams = groups.any { it.streams.isNotEmpty() }

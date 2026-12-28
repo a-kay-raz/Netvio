@@ -2,6 +2,7 @@ package com.netvio.ui.player
 
 import android.app.Application
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -1970,18 +1971,10 @@ class PlayerViewModel(
                         } finally {
                             try { retriever.release() } catch (_: Throwable) {}
                         }
-                        val sniffed = sniffContainer(localFile)
-                        if (sniffed == ContainerType.MKV && localDurationMs <= 0L) {
-                            val mkvIdx = getOrBuildMkvIndex(localFile)
-                            if (mkvIdx.durationUs > 0L) {
-                                localDurationMs = mkvIdx.durationUs / 1000L
-                            }
-                        } else if (sniffed == ContainerType.TS || localFile.name.endsWith(".ts", ignoreCase = true)) {
-                            val tsIdx = getOrBuildTsIndex(localFile, (localDurationMs.takeIf { it > 0L } ?: 0L) * 1000L)
-                            if (localDurationMs <= 0L) {
-                                localDurationMs = (tsIdx.durationUs / 1000L).takeIf { it > 0L } ?: getTsFileDurationMs(localFile)
-                            }
-                        }
+                        // Containers the retriever cannot measure (some MKV/TS)
+                        // keep localDurationMs at 0 here; the player engine
+                        // reports the real duration once the file loads and
+                        // the duration collector updates the UI state.
                     }
                 }
                 val targetUrl = if (hasLocalFile && localFile != null) {
@@ -5061,6 +5054,23 @@ class PlayerViewModel(
         pre2xSpeed = speed
         _uiState.update { it.copy(playbackSpeed = speed) }
         resetAutoHideTimer()
+    }
+
+    fun onHold2xStart() {
+        val live = engine ?: return
+        if (!_uiState.value.isFastForwarding2x) {
+            pre2xSpeed = _uiState.value.playbackSpeed
+            live.setSpeed(2.0f)
+            _uiState.update { it.copy(isFastForwarding2x = true) }
+        }
+    }
+
+    fun onHold2xEnd() {
+        val live = engine ?: return
+        if (_uiState.value.isFastForwarding2x) {
+            live.setSpeed(pre2xSpeed)
+            _uiState.update { it.copy(isFastForwarding2x = false) }
+        }
     }
 
     fun setSeekInterval(seconds: Int) {

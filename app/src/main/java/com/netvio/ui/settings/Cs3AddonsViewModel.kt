@@ -114,11 +114,15 @@ class Cs3AddonsViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun removeRepo(url: String) {
-        Cs3Manager.removeRepo(url)
+        viewModelScope.launch {
+            Cs3Manager.removeRepo(url)
+        }
     }
 
     fun refreshRepos() {
-        Cs3Manager.refreshRepos()
+        viewModelScope.launch {
+            Cs3Manager.refreshRepos()
+        }
     }
 
     fun installPlugin(plugin: Cs3PluginState, onResult: (Boolean, String?) -> Unit) {
@@ -137,7 +141,9 @@ class Cs3AddonsViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun removePlugin(pluginId: String) {
-        Cs3Manager.removePlugin(pluginId)
+        viewModelScope.launch {
+            Cs3Manager.removePlugin(pluginId)
+        }
     }
 
     fun setPluginEnabled(pluginId: String, enabled: Boolean) {

@@ -1219,9 +1219,10 @@ private fun Cs3PluginRow(
             }
         }
 
-        if (!plugin.description.isNullOrBlank()) {
+        val pluginDescription = plugin.description
+        if (!pluginDescription.isNullOrBlank()) {
             Text(
-                text = plugin.description,
+                text = pluginDescription,
                 style = AppTypography.bodySmall.copy(
                     color = NetvioColors.TextWhite54
                 ),
