@@ -326,7 +326,7 @@ object DownloadTokens {
                 val sizeGb = playbackSizeInGb(stream)
                 if (capGb == null || sizeGb == null || sizeGb <= capGb) 0 else 1
             }.thenBy { classRank(it) }
-                .thenComparator(pickComparator)
+                .then(pickComparator)
         )
     }
 
