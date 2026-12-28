@@ -4,12 +4,8 @@
 # Native P2P engine
 -keep class com.nuvio.engine.** { *; }
 
-# MPV (libmpv AAR): JNI names look Java names up verbatim.
--keep class dev.jdtech.mpv.** { *; }
--dontwarn dev.jdtech.mpv.**
-
 # NextLib (Exo FFmpeg decoders): JNI names look Java names
-# up verbatim, same as MPV above.
+# up verbatim.
 -keep class io.github.anilbeesetti.** { *; }
 -dontwarn io.github.anilbeesetti.**
 

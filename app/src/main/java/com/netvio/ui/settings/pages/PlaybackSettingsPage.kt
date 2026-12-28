@@ -49,7 +49,6 @@ import com.netvio.ui.player.subtitles.SubtitlePreset
 import com.netvio.ui.theme.SubtitleColors
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -123,22 +122,6 @@ fun PlaybackSettingsPage(
     val bestMatchMaxSize by viewModel.bestMatchMaxSize.collectAsState()
     val bestMatchSourceType by viewModel.bestMatchSourceType.collectAsState()
     val bestMatchPick by viewModel.bestMatchPick.collectAsState()
-
-    // Player engine pick lives in PreferencesRepository; MPV is
-    // the default, Exo is the opt-in second engine.
-    val context = LocalContext.current
-    val prefsRepo = remember(context) {
-        com.netvio.data.preferences.PreferencesRepository.getInstance(context)
-    }
-    val playerEngine by prefsRepo.playerEngine.collectAsState(
-        initial = com.netvio.data.preferences.PreferencesRepository.ENGINE_MPV
-    )
-    // MPV decoder pick: same decoderModeMpv pref the in-player
-    // decoder pill reads/writes, so both stay in sync.
-    val decoderModeMpv by prefsRepo.decoderModeMpv.collectAsState(
-        initial = com.netvio.data.preferences.PreferencesRepository.DECODER_AUTO
-    )
-    val settingsScope = rememberCoroutineScope()
 
     var showResetDialog by remember { mutableStateOf(false) }
     var captionReplayKey by remember { mutableIntStateOf(0) }
@@ -266,136 +249,9 @@ fun PlaybackSettingsPage(
         // Section: Player
         OpenSettingsSectionHeader(
             title = "Player",
-            description = "Which player engine plays your streams"
+            description = "Decoder and playback behaviour"
         )
 
-        // 0. Player Engine selection: MPV default, Exo (NextLib) second engine
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .drawBehind {
-                    drawLine(
-                        color = SettingsTokens.HairlineDivider,
-                        start = Offset(0f, size.height),
-                        end = Offset(size.width, size.height),
-                        strokeWidth = SettingsTokens.HairlineWidth.toPx()
-                    )
-                }
-                .padding(vertical = 15.dp)
-        ) {
-            Text(
-                text = "Player engine",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 15.sp,
-                    lineHeight = 19.sp,
-                    color = SettingsTokens.TextWhite96
-                )
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Choose which player plays your streams",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    color = SettingsTokens.TextWhite54
-                )
-            )
-
-            MonochromeSegmentedPillRow(
-                options = listOf(
-                    com.netvio.data.preferences.PreferencesRepository.ENGINE_MPV,
-                    com.netvio.data.preferences.PreferencesRepository.ENGINE_EXO
-                ),
-                selected = playerEngine,
-                onSelected = { engine ->
-                    settingsScope.launch {
-                        prefsRepo.setPlayerEngine(engine)
-                    }
-                },
-                hazeState = hazeState,
-                labelProvider = { engine ->
-                    if (engine ==
-                        com.netvio.data.preferences.PreferencesRepository.ENGINE_EXO
-                    ) {
-                        "Exo"
-                    } else {
-                        "MPV"
-                    }
-                }
-            )
-        }
-
-        // 3. Decoder row, per engine: MPV gets the same
-        // Auto / HW / HW+ / SW selection as the in-player
-        // decoder pill (same decoderModeMpv pref); Exo gets
-        // the Hardware video acceleration on/off toggle.
-        if (playerEngine ==
-            com.netvio.data.preferences.PreferencesRepository.ENGINE_MPV
-        ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .drawBehind {
-                    drawLine(
-                        color = SettingsTokens.HairlineDivider,
-                        start = Offset(0f, size.height),
-                        end = Offset(size.width, size.height),
-                        strokeWidth = SettingsTokens.HairlineWidth.toPx()
-                    )
-                }
-                .padding(vertical = 15.dp)
-        ) {
-            Text(
-                text = "Video decoder",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 15.sp,
-                    lineHeight = 19.sp,
-                    color = SettingsTokens.TextWhite96
-                )
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Auto lets MPV choose; HW/HW+ use the GPU, SW uses the CPU",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    color = SettingsTokens.TextWhite54
-                )
-            )
-
-            MonochromeSegmentedPillRow(
-                options = listOf(
-                    com.netvio.data.preferences.PreferencesRepository.DECODER_AUTO,
-                    com.netvio.data.preferences.PreferencesRepository.DECODER_HW,
-                    com.netvio.data.preferences.PreferencesRepository.DECODER_HW_PLUS,
-                    com.netvio.data.preferences.PreferencesRepository.DECODER_SW
-                ),
-                selected = decoderModeMpv,
-                onSelected = { mode ->
-                    settingsScope.launch {
-                        prefsRepo.setDecoderModeMpv(mode)
-                    }
-                },
-                hazeState = hazeState,
-                labelProvider = { mode ->
-                    when (mode) {
-                        com.netvio.data.preferences.PreferencesRepository.DECODER_HW -> "HW"
-                        com.netvio.data.preferences.PreferencesRepository.DECODER_HW_PLUS -> "HW+"
-                        com.netvio.data.preferences.PreferencesRepository.DECODER_SW -> "SW"
-                        else -> "Auto"
-                    }
-                }
-            )
-        }
-        } else {
         OpenSettingsToggleRow(
             title = "Hardware video acceleration",
             titleBadge = {
@@ -409,7 +265,6 @@ fun PlaybackSettingsPage(
             onCheckedChange = { viewModel.setHardwareAcceleration(it) },
             hazeState = hazeState
         )
-        }
 
         // 4b. Background Audio Row
         OpenSettingsToggleRow(
@@ -1047,7 +902,7 @@ fun PlaybackSettingsPage(
         if (showResetDialog) {
             NetvioGlassDialog(
                 title = "Reset playback defaults?",
-                message = "This will return the player engine (MPV), decoder modes, stream quality and result ordering, buffer size, hardware acceleration, smart failover, background audio, audio passthrough and decoder, preferred languages, P2P streams, seek interval, autoplay / skip / countdown automation, external subtitles, and caption styles to their original defaults.",
+                message = "This will return decoder modes, stream quality and result ordering, buffer size, hardware acceleration, smart failover, background audio, audio passthrough and decoder, preferred languages, P2P streams, seek interval, autoplay / skip / countdown automation, external subtitles, and caption styles to their original defaults.",
                 confirmText = "Reset defaults",
                 dismissText = "Cancel",
                 onConfirm = {

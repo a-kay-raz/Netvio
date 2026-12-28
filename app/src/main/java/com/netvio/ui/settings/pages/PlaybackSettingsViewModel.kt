@@ -416,8 +416,7 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
         // Engine + decoder prefs live outside this VM's state;
         // reset them too so the dialog text stays accurate.
         viewModelScope.launch {
-            prefs.setPlayerEngine(PreferencesRepository.ENGINE_MPV)
-            prefs.setDecoderModeMpv(PreferencesRepository.DECODER_AUTO)
+            prefs.setPlayerEngine(PreferencesRepository.ENGINE_EXO)
             prefs.setPlayerDecoderMode(
                 com.netvio.ui.player.VideoDecoderMode.AUTO.prefValue
             )

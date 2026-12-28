@@ -36,18 +36,9 @@ import com.netvio.ui.theme.*
 fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
     // Playback
     SettingsSearchEntry(
-        id = "player_engine",
-        title = "Player engine",
-        description = "Choose MPV or Exo player",
-        category = SettingsCategory.General,
-        page = SettingsPage.Playback,
-        keywords = listOf("player", "engine", "mpv", "exo", "nextlib"),
-        icon = Icons.Outlined.PlayCircleOutline
-    ),
-    SettingsSearchEntry(
         id = "video_decoder",
         title = "Video decoder",
-        description = "MPV decoder Auto, HW, HW+ or SW; Exo hardware acceleration",
+        description = "Hardware video acceleration",
         category = SettingsCategory.General,
         page = SettingsPage.Playback,
         keywords = listOf("decoder", "hardware", "acceleration", "hw", "sw", "gpu"),

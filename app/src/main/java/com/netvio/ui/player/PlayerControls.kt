@@ -1564,7 +1564,7 @@ fun PlayerBottomControls(
     showRemainingTime: Boolean = true,
     aspectRatioMode: AspectRatioMode = AspectRatioMode.FIT,
     engineKind: com.netvio.ui.player.engine.EngineKind =
-        com.netvio.ui.player.engine.EngineKind.MPV,
+        com.netvio.ui.player.engine.EngineKind.EXO,
     videoDecoderMode: VideoDecoderMode = VideoDecoderMode.AUTO,
     activeVideoDecoderName: String? = null,
     selectedQuality: VideoQualityOption? = null,
@@ -1893,12 +1893,8 @@ fun PlayerBottomControls(
                         val decoderCollapsedLabel = when {
                             activeVideoDecoderName != null &&
                                 isRunningSoftware -> "SW"
-                            activeVideoDecoderName != null &&
-                                videoDecoderMode ==
-                                VideoDecoderMode.HARDWARE_PLUS -> "HW+"
                             activeVideoDecoderName != null -> "HW"
                             videoDecoderMode == VideoDecoderMode.SOFTWARE -> "SW"
-                            videoDecoderMode == VideoDecoderMode.HARDWARE_PLUS -> "HW+"
                             videoDecoderMode == VideoDecoderMode.HARDWARE -> "HW"
                             videoDecoderMode == VideoDecoderMode.AUTO -> "Auto"
                             else -> "HW"
@@ -1951,25 +1947,11 @@ fun PlayerBottomControls(
                                         modifier = Modifier.padding(3.dp),
                                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
-                                        // MPV: HW+ / HW / SW / Auto.
-                                        // Exo: SW / HW only.
-                                        val decoderModes =
-                                            if (engineKind ==
-                                                com.netvio.ui.player.engine.EngineKind.EXO
-                                            ) {
-                                                listOf(
-                                                    VideoDecoderMode.SOFTWARE to "SW",
-                                                    VideoDecoderMode.HARDWARE to "HW"
-                                                )
-                                            } else {
-                                                listOf(
-                                                    VideoDecoderMode.HARDWARE_PLUS to "HW+",
-                                                    VideoDecoderMode.HARDWARE to "HW",
-                                                    VideoDecoderMode.SOFTWARE to "SW",
-                                                    VideoDecoderMode.AUTO to
-                                                        stringResource(R.string.player_decoder_auto)
-                                                )
-                                            }
+                                        // SW / HW only.
+                                        val decoderModes = listOf(
+                                            VideoDecoderMode.SOFTWARE to "SW",
+                                            VideoDecoderMode.HARDWARE to "HW"
+                                        )
                                         decoderModes.forEach { (mode, label) ->
                                             val isSelected = videoDecoderMode == mode
                                             Box(

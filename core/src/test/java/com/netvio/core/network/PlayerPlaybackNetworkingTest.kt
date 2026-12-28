@@ -206,7 +206,7 @@ class PlayerPlaybackNetworkingTest {
     }
 
     @Test
-    fun test403WithMozillaUserAgentRetriesWithLibmpvWithoutCrashing() {
+    fun test403WithMozillaUserAgentRetriesWithNativeUaWithoutCrashing() {
         thread {
             try {
                 // Request 1: Client sends Mozilla/5.0 UA, server rejects with 403 Forbidden
@@ -220,7 +220,7 @@ class PlayerPlaybackNetworkingTest {
                 out1.flush()
                 client1.close()
 
-                // Request 2: Retry with libmpv
+                // Request 2: Retry with native UA
                 val client2 = serverSocket?.accept() ?: return@thread
                 val reader2 = BufferedReader(InputStreamReader(client2.getInputStream()))
                 var receivedUa: String? = null
@@ -232,7 +232,7 @@ class PlayerPlaybackNetworkingTest {
                     headerLine = reader2.readLine()
                 }
                 val out2 = client2.getOutputStream()
-                val body2 = if (receivedUa == "libmpv") "libmpv_ok" else "wrong_ua"
+                val body2 = if (receivedUa == "ExoPlayer") "native_ua_ok" else "wrong_ua"
                 val resp2 = "HTTP/1.1 200 OK\r\nContent-Length: ${body2.length}\r\nConnection: close\r\n\r\n$body2"
                 out2.write(resp2.toByteArray())
                 out2.flush()
@@ -248,7 +248,7 @@ class PlayerPlaybackNetworkingTest {
 
         client.newCall(request).execute().use { response ->
             assertTrue("Expected retry to succeed with 200 OK without crashing", response.isSuccessful)
-            assertEquals("libmpv_ok", response.body?.string())
+            assertEquals("native_ua_ok", response.body?.string())
         }
     }
 
@@ -261,7 +261,7 @@ class PlayerPlaybackNetworkingTest {
             .header("Authorization", "Bearer token123")
             .build()
 
-        // 1. First failure: 403 with browser UA triggers UA switch to libmpv
+        // 1. First failure: 403 with browser UA triggers UA switch to native UA
         val dummyResp403 = Response.Builder()
             .request(initialRequest)
             .protocol(okhttp3.Protocol.HTTP_1_1)

@@ -4,21 +4,16 @@ import android.view.View
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
-// Player engine layer: one contract, two engines (MPV
-// default, Exo second). Only the picked engine is ever
-// instantiated (see EngineFactory); the idle engine does
-// not exist, so its native libs never load.
+// Player engine layer: one contract, one engine (Exo).
 //
 // Seeking scope: the UI owns seek increments, the seekbar
 // and scrub behaviour, and simply calls seekTo(targetMs).
 // There is no central seek handler and no exact/keyframe
-// flag on this interface. The Exo engine applies its own
+// flag on this interface. The engine applies its own
 // seek-during-playback fix rules internally (exact vs
-// keyframe, far-seek coalescing); the MPV engine seeks
-// with its own engine seek (hr-seek is on in its options)
-// plus a seek-failure recovery reload.
+// keyframe, far-seek coalescing).
 
-enum class EngineKind { MPV, EXO }
+enum class EngineKind { EXO }
 
 enum class TrackKind { AUDIO, SUBTITLE, VIDEO }
 
@@ -61,9 +56,8 @@ data class EngineLoadRequest(
 
 // id is engine-scoped and only meaningful for
 // selectTrack() on the engine that emitted it:
-// MPV "audio:<id>" / "sub:<id>" / "video:<id>",
-// Exo "audio:<group>:<index>" etc. Both engines also
-// accept selectTrack("video:auto") for auto quality.
+// "audio:<group>:<index>" etc. selectTrack("video:auto")
+// means auto quality.
 data class EngineTrack(
     val id: String,
     val label: String,
@@ -109,30 +103,24 @@ sealed interface EngineEvent {
 }
 
 // Decoder mode strings, same values the settings layer
-// persists. MPV: hwplus = mediacodec + mediacodec_embed,
-// hw = mediacodec-copy + gpu, auto = auto-copy + gpu
-// (mpv picks, falls back), sw = hwdec no + gpu.
-// Exo: sw = FFmpeg extension renderers (applied when the
-// player is created; see ExoEngine), others = hardware
+// persists. sw = FFmpeg extension renderers (applied when
+// the player is created; see ExoEngine), others = hardware
 // first with FFmpeg fallback.
 object DecoderModes {
     const val AUTO = "auto"
     const val HW = "hw"
-    const val HW_PLUS = "hwplus"
     const val SW = "sw"
 
     fun normalize(mode: String?): String = when (mode?.trim()?.lowercase()) {
         HW -> HW
-        HW_PLUS, "hw+", "hw_plus" -> HW_PLUS
+        "hwplus", "hw+", "hw_plus" -> HW
         SW -> SW
         else -> AUTO
     }
 }
 
-// Aspect mode strings. MPV applies them through mpv
-// properties on the gpu VO; on mediacodec_embed (HW+) and
-// on Exo the surface box / view transform is the UI's
-// job, the engine only keeps the baseline fit.
+// Aspect mode strings. The surface box / view transform
+// is the UI's job; the engine only keeps the baseline fit.
 object AspectModes {
     const val ORIGINAL = "original"
     const val FILL = "fill"
@@ -171,8 +159,8 @@ interface PlayerEngine {
     // Currently displayed caption cues (empty when none).
     val cues: StateFlow<List<EngineCue>>
     val videoSize: StateFlow<EngineVideoSize?>
-    // Actual running video decoder name (MPV
-    // hwdec-current, Exo decoder init), null unknown.
+    // Actual running video decoder name (decoder init),
+    // null unknown.
     val activeDecoderName: StateFlow<String?>
 
     // Ready / FirstFrame / Ended / Error, once per load.
@@ -187,7 +175,7 @@ interface PlayerEngine {
     fun pause()
 
     // Plain target seek. Exact-vs-keyframe and far-seek
-    // coalescing are Exo-internal; MPV seeks plainly.
+    // coalescing are engine-internal.
     // A paused seek stays paused; seeking back from ENDED
     // resumes.
     fun seekTo(ms: Long)
@@ -212,35 +200,33 @@ interface PlayerEngine {
 
     // Embedded-subtitle delay in ms: positive delays the
     // subtitles (they appear later), negative shows them
-    // earlier. MPV applies it via the sub-delay property;
-    // Exo offsets its cue feed. External sidecar cues are
-    // offset by the UI layer instead, never both.
+    // earlier. The engine offsets its cue feed. External
+    // sidecar cues are offset by the UI layer instead,
+    // never both.
     fun setSubtitleDelayMs(delayMs: Long) {}
 
     fun setDecoderMode(mode: String)
     fun setAspectMode(mode: String)
 
     // Dialogue boost (level 0=off, 1=low, 2=medium,
-    // 3=high) + Night Mode DRC. Live-toggleable on both
-    // engines during playback.
+    // 3=high) + Night Mode DRC. Live-toggleable during
+    // playback.
     fun setAudioDsp(dialogueBoostLevel: Int, nightModeDrc: Boolean) {}
 
     // Playback buffer size setting (MB, default 50).
-    // Scales each engine's buffering around its proven
-    // default, which is the 50 MB position. MPV applies
-    // live; Exo reads it at player creation (next
-    // session), LoadControl is construction-time.
+    // Scales buffering around its proven default, which
+    // is the 50 MB position. Read at player creation
+    // (next session); LoadControl is construction-time.
     fun setBufferSizeMb(sizeMb: Int) {}
 
     // Audio passthrough setting (Dolby/DTS bitstream to
-    // a receiver). MPV applies live via audio-spdif; Exo
-    // reads it at player creation (next session). Only
+    // a receiver). Read at player creation (next
+    // session). Only
     // has an effect with HDMI/AVR output; the phone
     // speaker always gets decoded audio.
     fun setAudioPassthrough(enabled: Boolean) {}
 
     // Memory-pressure hook (ComponentCallbacks2 levels).
-    // MPV sheds its demuxer ceilings; Exo ignores it.
     fun onTrimMemory(level: Int) {}
 
     fun release()

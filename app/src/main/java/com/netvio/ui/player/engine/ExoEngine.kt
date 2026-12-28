@@ -71,14 +71,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
-// Second player engine: ExoPlayer (Media3) + NextLib
-// FFmpeg decoders, next to MPV which stays the default.
-// NextLib ships FFmpeg libs under the same names as
-// MPV's (libavcodec.so etc.), so the vendored AAR must be
-// the renamed build (libxvcodec.so, libxedia3ext.so, ...)
+// The player engine: ExoPlayer (Media3) + NextLib
+// FFmpeg decoders. The vendored NextLib AAR is the
+// renamed build (libxvcodec.so, libxedia3ext.so, ...)
 // with ELF DT_NEEDED/SONAME and the loadLibrary constant
-// patched to match -- the two FFmpeg builds can never
-// collide or load each other's libs.
+// patched to match.
 //
 // Seeking: the UI calls seekTo(targetMs) only. The
 // seek-during-playback fix rules live inside this engine:
@@ -121,7 +118,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     @Volatile private var player: ExoPlayer? = null
     private var surfaceView: SurfaceView? = null
     private var pendingSeekMs = -1L
-    // Seek hold (same guard MPV has): while a seek is in
+    // Seek hold: while a seek is in
     // flight, poll() must not publish the stale pre-seek
     // position over the target -- that was the seekbar
     // jump-back on scrub/double-tap, worst on far seeks
@@ -215,7 +212,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     @Volatile private var snapDurationMs = -1L
     @Volatile private var snapPlayWhenReady = false
 
-    // Seek-stable extractors: MPV/FFmpeg seeks almost
+    // Seek-stable extractors: FFmpeg seeks almost
     // anything because it estimates byte offsets when an
     // index is missing. Exo's defaults leave several
     // formats unseekable, so turn on every index/estimate
@@ -412,9 +409,8 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         }
     }
 
-    // Load retry like MPV (reconnect=1,
-    // reconnect_streamed=1, reconnect_delay_max=5, plus
-    // the 429 seek backoff 3s/6s/12s): a seek/resume range
+    // Load retry (reconnect with the 429 seek backoff
+    // 3s/6s/12s): a seek/resume range
     // request that hits 429/408/5xx or a dropped
     // connection retries in place with backoff instead of
     // failing the whole source at once. A definitive 4xx
@@ -489,7 +485,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
             // Hardware MediaCodec first, NextLib FFmpeg as
             // the fallback for codecs the phone cannot do
             // (AC3/DTS/TrueHD/AV1...). SW pick forces the
-            // FFmpeg decoders, like MPV's SW mode. This is
+            // FFmpeg decoders in SW mode. This is
             // read at player creation only: a decoder-mode
             // change after the player exists applies on the
             // next engine instance (session-scoped).
@@ -715,7 +711,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
             // Keyframe landing (backward far seek can land
             // after the target): READY, not buffering, aged
             // and moved toward the target means settled
-            // where it will land (MPV parity) instead of a
+            // where it will land instead of a
             // frozen thumb until the timeout.
             val movedToward = (holdTarget > seekHoldFromMs &&
                 actualPosMs > seekHoldFromMs) ||
@@ -863,7 +859,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
                 externalSubtitleConfigs(request.externalSubtitles),
             )
             .build()
-        // Subtitles OFF until a panel pick, same rule as MPV.
+        // Subtitles OFF until a panel pick.
         exo.trackSelectionParameters = exo.trackSelectionParameters
             .buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -1363,7 +1359,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
 
     // Manual pick sticks; otherwise Hindi auto-selects
     // (lang tag first, then title, more channels first);
-    // subtitles stay OFF with no pick. Same rules as MPV.
+    // subtitles stay OFF with no pick.
     private fun applyTrackChoices(
         audio: List<ExoTrackChoice>,
         subs: List<ExoTrackChoice>,
@@ -1552,7 +1548,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         return cachedHeightCap
     }
 
-    // Auto quality cap (display/1080p), same rule as MPV:
+    // Auto quality cap (display/1080p):
     // adaptive HLS/DASH must not pull 4K onto a 1080p
     // phone. A manual height pick overrides one track.
     private fun setAutoQualityCap(maxHeight: Int) {

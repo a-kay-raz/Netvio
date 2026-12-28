@@ -17,7 +17,6 @@ object ExternalPlaybackHelper {
         ExternalPlayerOption("vlc", "VLC for Android", "org.videolan.vlc"),
         ExternalPlayerOption("mx", "MX Player", "com.mxtech.videoplayer.ad"),
         ExternalPlayerOption("just", "Just Player", "com.brouken.player"),
-        ExternalPlayerOption("mpv", "MPV-Android", "is.xyz.mpv"),
         ExternalPlayerOption("nova", "Nova Video Player", "org.courville.nova"),
         ExternalPlayerOption("system", "System App Chooser", null)
     )
@@ -26,7 +25,7 @@ object ExternalPlaybackHelper {
      * Launches [streamSource] in an external player, carrying the current
      * [positionMs] and the selected [subtitleUrl] using each player's own
      * intent extras (MX: position Int ms + subs Uri[]; VLC: position Long ms
-     * + subtitles_location; mpv-android: position Int seconds). [onLaunched]
+     * + subtitles_location). [onLaunched]
      * fires after a successful start so the caller can pause local playback.
      */
     fun launchExternalPlayer(
@@ -85,10 +84,6 @@ object ExternalPlaybackHelper {
                     "vlc" -> {
                         if (positionMs > 0L) putExtra("position", positionMs)
                         if (subUri != null) putExtra("subtitles_location", subUri.toString())
-                    }
-                    "mpv" -> {
-                        if (positionMs > 0L) putExtra("position", (positionMs / 1000L).toInt())
-                        if (subUri != null) putExtra("subs", arrayOf(subUri))
                     }
                     else -> {
                         // Just Player / Nova / chooser: ms position + common sub keys.

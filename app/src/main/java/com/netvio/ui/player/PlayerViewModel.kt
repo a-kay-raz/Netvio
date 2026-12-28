@@ -205,7 +205,7 @@ data class PlayerUiState(
     val activeVideoDecoderName: String? = null,
     val activeAudioDecoderName: String? = null,
     val playerInstanceVersion: Int = 0,
-    val engineKind: EngineKind = EngineKind.MPV,
+    val engineKind: EngineKind = EngineKind.EXO,
     val controlsVisible: Boolean = true,
     val hasPrevEpisode: Boolean = false,
     val hasNextEpisode: Boolean = false,
@@ -304,9 +304,8 @@ class PlayerViewModel(
     private val _uiState = MutableStateFlow(PlayerUiState())
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
-    // The one live engine (MPV default, Exo opt-in or for
-    // DRM). Created lazily by ensureEngine(); the idle
-    // engine is never instantiated.
+    // The one live engine (Exo). Created lazily by
+    // ensureEngine().
     private var engine: PlayerEngine? = null
     private var engineJobs: List<Job> = emptyList()
     private var attachedSurface: SurfaceView? = null
@@ -845,74 +844,39 @@ class PlayerViewModel(
     }
 
     // ---- Engine layer wiring -------------------------------------------
-    // One live PlayerEngine: MPV by default, Exo when the
-    // Settings switch picks it or the source carries DRM.
-    // The idle engine is never instantiated.
+    // One live PlayerEngine: Exo for every source, DRM
+    // included.
 
-    private fun prefEngineKind(): EngineKind = try {
-        kotlinx.coroutines.runBlocking {
-            if (preferencesRepository.playerEngine.first() ==
-                PreferencesRepository.ENGINE_EXO
-            ) {
-                EngineKind.EXO
-            } else {
-                EngineKind.MPV
-            }
-        }
-    } catch (_: Throwable) {
-        EngineKind.MPV
-    }
+    private fun prefEngineKind(): EngineKind = EngineKind.EXO
 
     private fun decoderModeFor(kind: EngineKind): VideoDecoderMode = try {
         kotlinx.coroutines.runBlocking {
-            when (kind) {
-                EngineKind.MPV -> when (preferencesRepository.decoderModeMpv.first()) {
-                    PreferencesRepository.DECODER_HW_PLUS -> VideoDecoderMode.HARDWARE_PLUS
-                    PreferencesRepository.DECODER_HW -> VideoDecoderMode.HARDWARE
-                    PreferencesRepository.DECODER_SW -> VideoDecoderMode.SOFTWARE
-                    else -> VideoDecoderMode.AUTO
-                }
-                EngineKind.EXO -> {
-                    // Existing Netvio decoder pref mapping:
-                    // SOFTWARE (or HW acceleration off with no
-                    // explicit mode) is Exo SW, else Exo HW.
-                    val raw = preferencesRepository.playerDecoderMode.first()
-                    val hw = preferencesRepository.hardwareAccelerationEnabled.first()
-                    if (VideoDecoderMode.fromPreference(raw, hw) ==
-                        VideoDecoderMode.SOFTWARE
-                    ) {
-                        VideoDecoderMode.SOFTWARE
-                    } else {
-                        VideoDecoderMode.HARDWARE
-                    }
-                }
+            // Existing Netvio decoder pref mapping:
+            // SOFTWARE (or HW acceleration off with no
+            // explicit mode) is SW, else HW.
+            val raw = preferencesRepository.playerDecoderMode.first()
+            val hw = preferencesRepository.hardwareAccelerationEnabled.first()
+            if (VideoDecoderMode.fromPreference(raw, hw) ==
+                VideoDecoderMode.SOFTWARE
+            ) {
+                VideoDecoderMode.SOFTWARE
+            } else {
+                VideoDecoderMode.HARDWARE
             }
         }
     } catch (_: Throwable) {
-        if (kind == EngineKind.MPV) {
-            VideoDecoderMode.AUTO
-        } else {
-            VideoDecoderMode.HARDWARE
-        }
+        VideoDecoderMode.HARDWARE
     }
 
     private fun engineDecoderString(
         kind: EngineKind,
         mode: VideoDecoderMode
-    ): String = when (kind) {
-        EngineKind.MPV -> when (mode) {
-            VideoDecoderMode.HARDWARE_PLUS -> DecoderModes.HW_PLUS
-            VideoDecoderMode.HARDWARE -> DecoderModes.HW
-            VideoDecoderMode.SOFTWARE -> DecoderModes.SW
-            VideoDecoderMode.AUTO -> DecoderModes.AUTO
+    ): String =
+        if (mode == VideoDecoderMode.SOFTWARE) {
+            DecoderModes.SW
+        } else {
+            DecoderModes.HW
         }
-        EngineKind.EXO ->
-            if (mode == VideoDecoderMode.SOFTWARE) {
-                DecoderModes.SW
-            } else {
-                DecoderModes.HW
-            }
-    }
 
     private fun aspectModeString(mode: AspectRatioMode): String = when (mode) {
         AspectRatioMode.FIT -> AspectModes.ORIGINAL
@@ -1105,8 +1069,8 @@ class PlayerViewModel(
         created.setAspectMode(aspectModeString(_uiState.value.aspectRatioMode))
         created.setSpeed(_uiState.value.playbackSpeed.coerceIn(0.25f, 3.0f))
         // Settings wiring, before any load: buffer size
-        // and audio passthrough are construction-time on
-        // Exo (live on MPV), dialogue boost / Night DRC
+        // and audio passthrough are construction-time,
+        // dialogue boost / Night DRC
         // carry the current in-player toggle state onto
         // the new engine instance.
         try {
@@ -1319,7 +1283,7 @@ class PlayerViewModel(
                 }
             },
             viewModelScope.launch {
-                // Coalesce: MPV reports dwidth/dheight/rotate as
+                // Coalesce: size reports can arrive as
                 // separate events, so a source switch briefly
                 // published a mixed old/new aspect and the
                 // surface resized twice (zoom glitch). Publish
@@ -1978,9 +1942,9 @@ class PlayerViewModel(
         // progressive source that explicitly refuses seeking
         // (405/501, mid-stream out-of-range, non-transient seek
         // parser failure) is marked non-seekable cloud once and
-        // reloaded at the seek target on the same engine (MPV
-        // streams it; Exo direct-seeks or fails once more into
-        // normal failover). Transient drops / past-EOF 416
+        // reloaded at the seek target on the same engine
+        // (direct-seek or fail once more into normal
+        // failover). Transient drops / past-EOF 416
         // never poison a healthy server.
         val isSeekingPhase =
             resumeGuard.phase == ResumeGuardPhase.SEEKING_USER ||
@@ -2174,8 +2138,6 @@ class PlayerViewModel(
         val toastText = when (mode) {
             VideoDecoderMode.SOFTWARE -> "Switched to Software (SW) video decoder"
             VideoDecoderMode.HARDWARE -> "Switched to Hardware (HW) video decoder"
-            VideoDecoderMode.HARDWARE_PLUS ->
-                "Switched to Hardware+ (HW+) video decoder"
             VideoDecoderMode.AUTO -> "Video decoder set to Auto"
         }
         showToast(toastText)
@@ -2203,14 +2165,9 @@ class PlayerViewModel(
             // recreates the engine and reads the pref back.
             try {
                 kotlinx.coroutines.runBlocking {
-                    when (kind) {
-                        EngineKind.MPV -> preferencesRepository.setDecoderModeMpv(
-                            engineDecoderString(kind, mode)
-                        )
-                        EngineKind.EXO -> preferencesRepository.setPlayerDecoderMode(
-                            mode.prefValue
-                        )
-                    }
+                    preferencesRepository.setPlayerDecoderMode(
+                        mode.prefValue
+                    )
                 }
             } catch (_: Throwable) {}
         }
@@ -2222,48 +2179,39 @@ class PlayerViewModel(
                 errorMessage = null
             )
         }
-        when (kind) {
-            EngineKind.MPV -> {
-                // MPV applies decoder mode live (it reloads
-                // internally when the VO changes).
-                ensureEngine().setDecoderMode(engineDecoderString(kind, mode))
+        // Exo SW/HW is session-scoped: recreate the
+        // engine, set the mode before load, reload
+        // the same source at the resume position.
+        val savedSource = activePlaybackSource
+            ?: _uiState.value.selectedServer?.streamSource
+        val savedSubtitles = activePlaybackSubtitles
+        val savedOffline = activePlaybackIsOffline ||
+            _uiState.value.isOfflinePlayback
+        val savedPos = (resumePositionMs
+            ?: resolveResumePositionForSwitch()).coerceAtLeast(0L)
+        // The reload is a resume seek like a source
+        // switch: guard verifies the landing (and
+        // the end-clamp can pull a near-end position
+        // back) instead of treating an instant ENDED
+        // on the recreated engine as a finished title.
+        resumeGuard.prepareSourceSwitch(savedPos)
+        engine?.let { releaseEngine(it) }
+        val created = ensureEngine(forceKind = EngineKind.EXO)
+        created.setDecoderMode(engineDecoderString(kind, mode))
+        _uiState.update { it.copy(videoDecoderMode = mode) }
+        if (savedSource != null) {
+            _uiState.update {
+                it.copy(
+                    isLoading = true,
+                    isBuffering = playWhenReadyIntent
+                )
             }
-            EngineKind.EXO -> {
-                // Exo SW/HW is session-scoped: recreate the
-                // engine, set the mode before load, reload
-                // the same source at the resume position.
-                val savedSource = activePlaybackSource
-                    ?: _uiState.value.selectedServer?.streamSource
-                val savedSubtitles = activePlaybackSubtitles
-                val savedOffline = activePlaybackIsOffline ||
-                    _uiState.value.isOfflinePlayback
-                val savedPos = (resumePositionMs
-                    ?: resolveResumePositionForSwitch()).coerceAtLeast(0L)
-                // The reload is a resume seek like a source
-                // switch: guard verifies the landing (and
-                // the end-clamp can pull a near-end position
-                // back) instead of treating an instant ENDED
-                // on the recreated engine as a finished title.
-                resumeGuard.prepareSourceSwitch(savedPos)
-                engine?.let { releaseEngine(it) }
-                val created = ensureEngine(forceKind = EngineKind.EXO)
-                created.setDecoderMode(engineDecoderString(kind, mode))
-                _uiState.update { it.copy(videoDecoderMode = mode) }
-                if (savedSource != null) {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = true,
-                            isBuffering = playWhenReadyIntent
-                        )
-                    }
-                    playStreamSourceInternal(
-                        source = savedSource,
-                        subtitles = savedSubtitles,
-                        seekToPosition = savedPos.takeIf { it > 0L },
-                        isOffline = savedOffline
-                    )
-                }
-            }
+            playStreamSourceInternal(
+                source = savedSource,
+                subtitles = savedSubtitles,
+                seekToPosition = savedPos.takeIf { it > 0L },
+                isOffline = savedOffline
+            )
         }
     }
 
@@ -4296,27 +4244,7 @@ class PlayerViewModel(
         seekToPosition: Long? = null,
         isOffline: Boolean = false
     ) {
-        // Engine pick applies on this load: DRM sources
-        // always run on Exo; the next normal source/title
-        // returns to the Settings pick (a Settings change
-        // mid-playback applies on the next load, not by
-        // swapping the live engine under the user).
-        val wantedKind = if (source.drm != null) {
-            EngineKind.EXO
-        } else {
-            prefEngineKind()
-        }
-        val previousKind = engine?.kind
-        val live = ensureEngine(forceKind = wantedKind)
-        if (previousKind != null && previousKind != wantedKind) {
-            showToast(
-                if (wantedKind == EngineKind.EXO) {
-                    "Player engine: Exo"
-                } else {
-                    "Player engine: MPV"
-                }
-            )
-        }
+        val live = ensureEngine(forceKind = EngineKind.EXO)
         activePlaybackSource = source
         activePlaybackSubtitles = subtitles
         activePlaybackIsOffline = isOffline
@@ -6337,8 +6265,7 @@ class PlayerViewModel(
             // Exo coalesces far seeks inside the engine
             // (StremBox rule, 300ms last-target-only); a
             // second 300ms debounce here made far seeks
-            // land after 600ms. MPV keeps the UI debounce.
-            if (live.kind != EngineKind.EXO) delay(300L)
+            // land after 600ms.
             val seekTarget = pendingSeekTargetMs ?: newPos
             resumeGuard.onUserSeekRequested(seekTarget)
             awaitingReadySettle = true
@@ -7452,8 +7379,7 @@ class PlayerViewModel(
         showToast("Dialogue Boost: ${level.label}")
     }
 
-    // Live on both engines: Exo runs AudioDspManager on
-    // its audio session, MPV runs an af filter chain.
+    // Live: AudioDspManager runs on the audio session.
     private fun applyDialogueBoost(
         level: DialogueBoostLevel = _uiState.value.dialogueBoostLevel
     ) {

@@ -226,7 +226,7 @@ object NetvioLog {
      */
     private val playerTags = setOf(
         // This codebase
-        "netvioplayer", "playerviewmodel", "netviompv", "netvioexo",
+        "netvioplayer", "playerviewmodel", "netvioexo",
         "audiodspmanager", "externalplaybackhelper", "externalsubtitleengine",
         "subtitleparser", "asssubtitleparser", "p2pstreamingengine",
         "netviop2pdiag",
@@ -249,9 +249,9 @@ object NetvioLog {
     )
 
     // Unknown-tag fallback: library/framework player tags (media3,
-    // libmpv/ffmpeg, NextLib, MediaCodec, cast, surface, audio).
+    // ffmpeg, NextLib, MediaCodec, cast, surface, audio).
     private val playerTagHints = listOf(
-        "mpv", "player", "playback", "media3", "nextlib", "ffmpeg",
+        "player", "playback", "media3", "nextlib", "ffmpeg",
         "mediacodec", "acodec", "ccodec", "decoder", "surface", "subtitle",
         "torrent", "p2p", "audiodsp", "chromecast", "mediarouter",
         "dlna", "audiotrack", "watchdog", "failover"
@@ -271,7 +271,7 @@ object NetvioLog {
     }
 
     private val playerMessageHints = listOf(
-        "mpv", "libmpv", "exoplayer", "media3", "nextlib", "ffmpeg",
+        "exoplayer", "media3", "nextlib", "ffmpeg",
         "mediacodec", "decoder", "hwdec", "buffering", "rebuffer",
         "seek", "seeking", "subtitle", "opensubtitles", "torrent",
         "magnet:", "failover", "watchdog", "audio dsp", "audiodsp",
@@ -384,7 +384,7 @@ object NetvioLog {
         }
     }
 
-    // threadtime: "12-28 13:56:01.123  1234  5678 W NetvioMPV: message"
+    // threadtime: "12-28 13:56:01.123  1234  5678 W NetvioPlayer: message"
     private val logcatLine = Regex(
         """^\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d{3}\s+\d+\s+\d+\s+([VDIWEF])\s+([^:]+):\s?(.*)$"""
     )

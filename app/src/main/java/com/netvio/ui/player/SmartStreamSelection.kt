@@ -164,7 +164,7 @@ object SmartStreamSelection {
     /**
      * Single source of truth for treating a progressive HTTP
      * source as non-seekable (cloud marking + compatibility
-     * downgrade on the MPV/Exo engine layer) vs direct
+     * downgrade on the engine layer) vs direct
      * seekable playback. Name kept from upstream v1.9.10;
      * there is no sequential engine in Netvio.
      */

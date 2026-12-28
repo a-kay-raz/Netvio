@@ -129,7 +129,7 @@ fun PlayerScreen(
     var hudInteractionTick by remember { mutableIntStateOf(0) }
     val playerFocusRequester = remember { FocusRequester() }
 
-    // Decoded video size from the live engine (MPV or Exo).
+    // Decoded video size from the live engine.
     val engineVideoSize by viewModel.videoSize.collectAsState()
     val videoWidth = engineVideoSize?.width ?: 0
     val videoHeight = engineVideoSize?.height ?: 0
@@ -156,7 +156,6 @@ fun PlayerScreen(
         when {
             // Playing, or position advancing with a decoded
             // video size: a frame is definitely on screen.
-            // (MPV isPlaying alone was not reliable.)
             uiState.isPlaying && engineVideoSize != null ->
                 hasFirstFrame = true
             advancing && engineVideoSize != null ->
@@ -630,10 +629,8 @@ fun PlayerScreen(
         // Player glass is tint-only: no haze/blur pass over the video
         // surface (haze never captures the SurfaceView hole-punch).
         Box(modifier = Modifier.fillMaxSize()) {
-        // Layer 1: Engine video surface. Both engines render
-        // into a SurfaceView; aspect sizing is done here
-        // (HW+ mediacodec_embed and Exo need view sizing,
-        // MPV gpu also gets setAspectMode from the VM).
+        // Layer 1: Engine video surface. The engine renders
+        // into a SurfaceView; aspect sizing is done here.
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -660,14 +657,11 @@ fun PlayerScreen(
             } else {
                 maxHeight
             }
-            // Single crop path for Fill/pinch, both engines: the surface
+            // Single crop path for Fill/pinch: the surface
             // keeps the video aspect and is laid out larger than the
             // parent (overflow), centered, so the window clips the excess.
             // A plain width/height modifier is capped by the parent
-            // constraints and could never exceed the screen. Because the
-            // surface aspect stays equal to the video aspect, MPV panscan
-            // has nothing extra to crop (no double crop) and Exo, which
-            // does no letterboxing of its own, crops the same way.
+            // constraints and could never exceed the screen.
             // Never a graphicsLayer/clip on the SurfaceView itself: a
             // RenderNode layer around a raw SurfaceView breaks its
             // hole-punch on some devices (black video, audio playing).

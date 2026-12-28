@@ -38,9 +38,8 @@ class AudioFocusController(
     // listener each time. The system then delivered
     // AUDIOFOCUS_LOSS to the previous listener -- our own
     // onFocusChange -- which paused the engine: seek on
-    // Exo landed paused and never resumed. MPV keeps
-    // isPlaying true through seek buffering, so it never
-    // re-requested. Holding focus must be idempotent.
+    // Exo landed paused and never resumed.
+    // Holding focus must be idempotent.
     private var focusHeld = false
 
     fun requestFocus(): Boolean {

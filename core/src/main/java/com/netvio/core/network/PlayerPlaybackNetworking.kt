@@ -151,7 +151,7 @@ object PlayerPlaybackNetworking {
         }
     }
 
-    const val NATIVE_PLAYER_USER_AGENT = "libmpv"
+    const val NATIVE_PLAYER_USER_AGENT = "ExoPlayer"
     private val nativeUaPreferredHosts = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     @androidx.annotation.VisibleForTesting

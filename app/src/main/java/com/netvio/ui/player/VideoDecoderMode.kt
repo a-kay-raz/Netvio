@@ -1,13 +1,10 @@
 package com.netvio.ui.player
 
 /**
- * Video decoder preference for the Netvio player, shared by
- * both engines. MPV offers HW+ / HW / SW / Auto; Exo offers
- * HW / SW only (see the in-player decoder pill and panel).
- * - [AUTO]: MPV mediacodec-copy; Exo hardware first.
- * - [HARDWARE_PLUS]: MPV only, mediacodec_embed zero-copy.
- * - [HARDWARE]: MPV mediacodec-copy; Exo hardware.
- * - [SOFTWARE]: MPV hwdec off; Exo NextLib FFmpeg decoders.
+ * Video decoder preference for the Netvio player (Exo).
+ * - [AUTO]: hardware first with software fallback.
+ * - [HARDWARE]: hardware decoding.
+ * - [SOFTWARE]: NextLib FFmpeg decoders.
  */
 enum class VideoDecoderMode(
     val prefValue: String,
@@ -15,7 +12,6 @@ enum class VideoDecoderMode(
     val label: String
 ) {
     AUTO("AUTO", "Auto", "Auto"),
-    HARDWARE_PLUS("HWPLUS", "HW+", "Hardware+ (HW+)"),
     HARDWARE("HARDWARE", "HW", "Hardware (HW)"),
     SOFTWARE("SOFTWARE", "SW", "Software (SW)");
 
@@ -23,7 +19,7 @@ enum class VideoDecoderMode(
         fun fromPreference(value: String?, hardwareAccelFallback: Boolean = true): VideoDecoderMode {
             return when (value?.trim()?.uppercase()) {
                 "SOFTWARE", "SW" -> SOFTWARE
-                "HWPLUS", "HW+", "HW_PLUS" -> HARDWARE_PLUS
+                "HWPLUS", "HW+", "HW_PLUS" -> HARDWARE
                 "HARDWARE", "HW" -> HARDWARE
                 "AUTO" -> AUTO
                 else -> if (hardwareAccelFallback) AUTO else SOFTWARE
@@ -33,8 +29,8 @@ enum class VideoDecoderMode(
 }
 
 /**
- * Legacy audio decoder preference. Both engines now decode
- * audio internally (MPV libavcodec, Exo NextLib FFmpeg), so
+ * Legacy audio decoder preference. The engine decodes
+ * audio internally (NextLib FFmpeg), so
  * this is kept only for stored-preference/backup compat and
  * has no settings row anymore.
  */
@@ -216,7 +212,6 @@ object StreamDurationGuard {
 object VideoDecoderSelectorPolicy {
     fun isSoftwareCodecName(name: String): Boolean {
         val lower = name.trim().lowercase()
-        // MPV hwdec-current reports "no" for software.
         return lower == "no" ||
             lower.startsWith("c2.android.") ||
             lower.startsWith("omx.google.") ||
@@ -248,7 +243,6 @@ object VideoDecoderSelectorPolicy {
         val (sw, hw) = candidates.partition(isSoftware)
         return when (mode) {
             VideoDecoderMode.SOFTWARE -> sw + hw
-            VideoDecoderMode.HARDWARE_PLUS,
             VideoDecoderMode.HARDWARE, VideoDecoderMode.AUTO -> hw + sw
         }
     }

@@ -199,13 +199,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 
-    // MPV player (default engine): vendored libmpv AAR
-    // (dev.jdtech.mpv JNI), copied from StremBox.
-    implementation(files("libs/libmpv.aar"))
-
-    // Media3 ExoPlayer (second engine, Settings option)
-    // + NextLib FFmpeg decoders (vendored AAR, renamed
-    // native libs so they do not clash with MPV's).
+    // Media3 ExoPlayer (the player engine)
+    // + NextLib FFmpeg decoders (vendored AAR).
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.exoplayer.dash)

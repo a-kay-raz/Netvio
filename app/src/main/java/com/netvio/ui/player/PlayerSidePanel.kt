@@ -199,7 +199,7 @@ fun PlayerSidePanel(
     aspectRatioMode: AspectRatioMode = AspectRatioMode.FIT,
     onSelectAspectRatio: (AspectRatioMode) -> Unit = {},
     engineKind: com.netvio.ui.player.engine.EngineKind =
-        com.netvio.ui.player.engine.EngineKind.MPV,
+        com.netvio.ui.player.engine.EngineKind.EXO,
     videoDecoderMode: VideoDecoderMode = VideoDecoderMode.AUTO,
     activeVideoDecoderName: String? = null,
     onSelectVideoDecoderMode: (VideoDecoderMode) -> Unit = {},
@@ -1703,7 +1703,7 @@ private fun PlayerSettingsPanelContent(
             }
         }
 
-        // Video Decoder Mode (MPV: HW+ / HW / SW / Auto, Exo: SW / HW)
+        // Video Decoder Mode (SW / HW)
         item {
             Column(
                 modifier = Modifier
@@ -1719,7 +1719,6 @@ private fun PlayerSettingsPanelContent(
                 val decoderHint = when {
                     activeCodecLabel != null -> "Active: $activeCodecLabel"
                     videoDecoderMode == VideoDecoderMode.SOFTWARE -> "Software decoding (best compatibility for downloads)"
-                    videoDecoderMode == VideoDecoderMode.HARDWARE_PLUS -> "Hardware+ zero-copy decoding (lowest battery usage)"
                     videoDecoderMode == VideoDecoderMode.HARDWARE -> "Hardware acceleration (lower battery usage)"
                     else -> "Hardware preferred with automatic SW fallback"
                 }
@@ -1730,23 +1729,12 @@ private fun PlayerSettingsPanelContent(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(Dimens.spacing8))
-                // MPV: HW+ / HW / SW / Auto. Exo: SW / HW.
-                val decoderOptions = remember(engineKind) {
-                    if (engineKind ==
-                        com.netvio.ui.player.engine.EngineKind.EXO
-                    ) {
-                        listOf(
-                            com.netvio.ui.components.EuthopiarSegmentOption(VideoDecoderMode.SOFTWARE, "SW", contentDescription = VideoDecoderMode.SOFTWARE.label),
-                            com.netvio.ui.components.EuthopiarSegmentOption(VideoDecoderMode.HARDWARE, "HW", contentDescription = VideoDecoderMode.HARDWARE.label),
-                        )
-                    } else {
-                        listOf(
-                            com.netvio.ui.components.EuthopiarSegmentOption(VideoDecoderMode.HARDWARE_PLUS, "HW+", contentDescription = VideoDecoderMode.HARDWARE_PLUS.label),
-                            com.netvio.ui.components.EuthopiarSegmentOption(VideoDecoderMode.HARDWARE, "HW", contentDescription = VideoDecoderMode.HARDWARE.label),
-                            com.netvio.ui.components.EuthopiarSegmentOption(VideoDecoderMode.SOFTWARE, "SW", contentDescription = VideoDecoderMode.SOFTWARE.label),
-                            com.netvio.ui.components.EuthopiarSegmentOption(VideoDecoderMode.AUTO, "Auto", contentDescription = VideoDecoderMode.AUTO.label),
-                        )
-                    }
+                // SW / HW.
+                val decoderOptions = remember {
+                    listOf(
+                        com.netvio.ui.components.EuthopiarSegmentOption(VideoDecoderMode.SOFTWARE, "SW", contentDescription = VideoDecoderMode.SOFTWARE.label),
+                        com.netvio.ui.components.EuthopiarSegmentOption(VideoDecoderMode.HARDWARE, "HW", contentDescription = VideoDecoderMode.HARDWARE.label),
+                    )
                 }
                 com.netvio.ui.components.EuthopiarSegmentedControl(
                     options = decoderOptions,
