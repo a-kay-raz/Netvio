@@ -1,9 +1,10 @@
 package com.netvio.ui.details.downloads
 
 /**
- * User configuration for the Choose Stream sheet's Best match card
- * ([DownloadTokens.selectPlaybackBestMatch]), edited from
- * Settings > Playback > Streaming & Quality.
+ * User configuration for Choose Stream result ordering
+ * ([DownloadTokens.rankPlaybackStreams]), edited from
+ * Settings > Playback > Streaming & Quality. There is no Best match
+ * card; matching streams simply rank first in the results.
  *
  * The quality parameter is NOT a separate setting: [qualityHeight] comes
  * from the existing "Default stream quality" preference (Auto resolves to
@@ -13,7 +14,7 @@ package com.netvio.ui.details.downloads
  * torrents, smallest file wins.
  */
 
-/** Largest known file size Best match prefers; heavier links are only fallbacks. */
+/** Largest known file size ranked first; heavier links rank below. */
 enum class BestMatchMaxSize(
     val prefValue: String,
     /** Size cap in gigabytes, or null for no limit. */
@@ -30,7 +31,7 @@ enum class BestMatchMaxSize(
     }
 }
 
-/** Which link class Best match prefers first. */
+/** Which link class ranks first. */
 enum class BestMatchSourceType(val prefValue: String) {
     /** Direct or server-cached links first, peer torrents as fallback. */
     DIRECT_FIRST("direct"),
@@ -47,7 +48,7 @@ enum class BestMatchSourceType(val prefValue: String) {
     }
 }
 
-/** How Best match chooses within the preferred link class. */
+/** How results order within the preferred link class. */
 enum class BestMatchPick(val prefValue: String) {
     /**
      * Smallest file wins (unknown sizes last). Peer torrents are the one

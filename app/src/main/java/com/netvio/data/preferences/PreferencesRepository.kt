@@ -265,7 +265,7 @@ class PreferencesRepository private constructor(private val context: Context) {
         val LIQUID_GLASS_DEFAULT_V170_MIGRATED = booleanPreferencesKey("liquid_glass_default_v170_migrated")
         val SMART_FAILOVER_ENABLED = booleanPreferencesKey("smart_failover_enabled")
         val AUDIO_PASSTHROUGH_ENABLED = booleanPreferencesKey("audio_passthrough_enabled")
-        // Choose Stream Best match card configuration (defaults = original rule).
+        // Choose Stream results configuration (defaults = original rule).
         // Quality is not duplicated here: it reuses "Default stream quality".
         val BEST_MATCH_MAX_SIZE = stringPreferencesKey("best_match_max_size")
         val BEST_MATCH_SOURCE_TYPE = stringPreferencesKey("best_match_source_type")
@@ -1569,7 +1569,7 @@ class PreferencesRepository private constructor(private val context: Context) {
         }
     }
 
-    // Choose Stream Best match card configuration. Defaults reproduce the
+    // Choose Stream results configuration. Defaults reproduce the
     // original hardcoded best-match rule exactly (see BestMatchConfig).
     // Quality reuses the existing "Default stream quality" preference.
     val bestMatchMaxSize: Flow<BestMatchMaxSize> = context.preferencesDataStore.data
@@ -1617,7 +1617,7 @@ class PreferencesRepository private constructor(private val context: Context) {
         }
     }
 
-    /** Combined Best match configuration for the Choose Stream sheet hero. */
+    /** Combined stream-results configuration for Choose Stream ranking. */
     val bestMatchConfig: Flow<BestMatchConfig> = combine(
         defaultQuality,
         bestMatchMaxSize,

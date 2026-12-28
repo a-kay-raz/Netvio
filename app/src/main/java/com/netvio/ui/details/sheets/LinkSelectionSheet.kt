@@ -284,7 +284,7 @@ fun LinkSelectionContent(
     val hasStreams = groups.any { it.streams.isNotEmpty() }
 
     // Addon filter: null = "All" (every group); otherwise only that addon's
-    // links show (hero included). Session-only: nothing is persisted, so every
+    // links show. Session-only: nothing is persisted, so every
     // sheet open starts on "All". If the selected addon disappears (refresh),
     // the filter falls back to "All".
     var selectedAddonId by remember { mutableStateOf<String?>(null) }
@@ -332,41 +332,30 @@ fun LinkSelectionContent(
         }
     }
 
-    // Best match: fast, reliable, buffer-free playback — NOT highest quality
-    // by default. Link configuration comes from Settings > Playback
-    // (quality follows "Default stream quality"; size, source type and pick
-    // have their own Best match rows). The hero is lifted out of the grouped
-    // list and shown once as a card on top; the groups below keep their
-    // order, minus the hero. When an addon filter is active, the hero is
-    // that addon's best match.
+    // Results follow the Stream & Quality configuration (Settings >
+    // Playback > Streaming & Quality): quality follows "Default stream
+    // quality"; size, source type and pick have their own rows there.
+    // No Best match card: every stream stays listed in its addon group,
+    // matching streams rank first within the group, and groups order by
+    // their best-ranked stream. Filters above narrow the set first.
     val prefsRepo = remember(context) { PreferencesRepository.getInstance(context) }
     val bestMatchConfig by prefsRepo.bestMatchConfig.collectAsState(initial = BestMatchConfig())
-    val heroStream = remember(filteredGroups, bestMatchConfig) {
-        DownloadTokens.selectPlaybackBestMatch(
+    val displayGroups = remember(filteredGroups, bestMatchConfig) {
+        val ranked = DownloadTokens.rankPlaybackStreams(
             filteredGroups.flatMap { it.streams },
             bestMatchConfig
         )
-    }
-    val heroKey = remember(heroStream) {
-        heroStream?.let { stream ->
-            val id = stream.playableDirectUrl ?: stream.effectiveMagnetOrHash ?: stream.url
-                ?: "${stream.name}_${stream.title}_${stream.size}"
-            "${stream.addonId}_${id}_${stream.quality.orEmpty()}"
-        }
-    }
-    val displayGroups = remember(filteredGroups, heroKey) {
-        if (heroKey == null) {
-            filteredGroups
-        } else {
-            filteredGroups.mapNotNull { group ->
-                val rest = group.streams.filterNot { stream ->
-                    val id = stream.playableDirectUrl ?: stream.effectiveMagnetOrHash ?: stream.url
-                        ?: "${stream.name}_${stream.title}_${stream.size}"
-                    "${stream.addonId}_${id}_${stream.quality.orEmpty()}" == heroKey
-                }
-                if (rest.isEmpty()) null else group.copy(streams = rest)
+        val position = java.util.IdentityHashMap<StreamItem, Int>()
+        ranked.forEachIndexed { index, stream -> position[stream] = index }
+        filteredGroups
+            .map { group ->
+                group.copy(
+                    streams = group.streams.sortedBy { position[it] ?: Int.MAX_VALUE }
+                )
             }
-        }
+            .sortedBy { group ->
+                group.streams.minOfOrNull { position[it] ?: Int.MAX_VALUE } ?: Int.MAX_VALUE
+            }
     }
 
     Column(
@@ -449,9 +438,8 @@ fun LinkSelectionContent(
 
         // Single-row Sources filter bar (upstream redesign), pinned above the
         // list: quiet Addon / Audio / Quality dropdowns with counts, plus a
-        // Clear action while any filter is active. The best-match hero and
-        // the addon grouping below are unchanged; filters only narrow which
-        // streams feed them (hero = best match of the filtered set).
+        // Clear action while any filter is active. Filters only narrow
+        // which streams feed the configured ranking below.
         if (hasStreams && (groups.size > 1 || audioChips.size > 1 || qualityChips.size > 1)) {
             Row(
                 modifier = Modifier
@@ -689,7 +677,7 @@ fun LinkSelectionContent(
                     }
                 }
             }
-            heroStream == null && displayGroups.isEmpty() -> {
+            displayGroups.isEmpty() -> {
                 // Streams exist but the active filters match none of them.
                 Column(
                     modifier = Modifier
@@ -731,18 +719,6 @@ fun LinkSelectionContent(
             }
             else -> {
                 LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                    // Best match hero card on top, same as the Downloads sheet.
-                    if (heroStream != null) {
-                        item(key = "link_hero_slot") {
-                            LinkHeroCard(
-                                stream = heroStream,
-                                onPlayClick = { onStreamSelected(heroStream) },
-                                onLongClick = onLongClick?.let { { it(heroStream) } }
-                            )
-                            Spacer(modifier = Modifier.height(DownloadTokens.heroGapBottom))
-                        }
-                    }
-
                     // Every addon group shows its links, one group after another.
                     displayGroups.forEach { group ->
                         item(key = "link_group_section_${group.addonId}") {
@@ -970,229 +946,6 @@ private fun <T> SourcesFilterDropdown(
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Best-match hero card for the stream picker: the same white editorial card as
- * the Downloads sheet (same ranking rule, same tokens), but the black pill
- * plays the stream instead of downloading it. Long-press copies the link,
- * like the rows below.
- */
-@Composable
-private fun LinkHeroCard(
-    stream: StreamItem,
-    onPlayClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
-) {
-    val density = LocalDensity.current
-    val fontScale = density.fontScale
-    val sizeNumeralSp = if (fontScale > 1.15f) 42.sp else 58.sp
-    val seedsNumeralSp = if (fontScale > 1.15f) 22.sp else 28.sp
-
-    val parsedSize = remember(stream.size) {
-        DownloadTokens.parseStreamSize(stream.size)
-    }
-    val sourceLabel = stream.sourceName?.takeIf { it.isNotBlank() } ?: stream.addonName
-    val accessibilityLabel = "Best match: " + DownloadTokens.getStreamAccessibilityDescription(
-        stream = stream,
-        displaySize = "${parsedSize.formattedNumeral} ${parsedSize.unit}"
-    )
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(DownloadTokens.heroCornerRadius))
-            .background(DownloadTokens.heroSurface)
-            .padding(
-                horizontal = DownloadTokens.heroPaddingHorizontal,
-                vertical = DownloadTokens.heroPaddingVertical
-            )
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Top row: "Best match" & resolution (Direct) or source name (P2P)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Best match",
-                    style = TextStyle(
-                        fontFamily = AppFontFamily,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = 12.sp,
-                        color = DownloadTokens.onHero
-                    )
-                )
-                if (stream.isTorrentStream) {
-                    Text(
-                        text = sourceLabel,
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 12.sp,
-                            color = DownloadTokens.textMuted
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                } else {
-                    val res = DownloadTokens.extractResolution(stream.quality, stream.name ?: stream.title) ?: stream.quality
-                    if (!res.isNullOrBlank()) {
-                        Text(
-                            text = res,
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 12.sp,
-                                color = DownloadTokens.textMuted
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Middle row: size numeral + unit, and seeds count or "Direct"
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = parsedSize.formattedNumeral,
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = sizeNumeralSp,
-                            lineHeight = sizeNumeralSp,
-                            letterSpacing = (-0.04).em,
-                            fontFeatureSettings = "tnum",
-                            color = DownloadTokens.onHero
-                        ),
-                        modifier = Modifier.alignByBaseline()
-                    )
-                    Text(
-                        text = parsedSize.unit,
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 15.sp,
-                            color = DownloadTokens.textMuted
-                        ),
-                        modifier = Modifier
-                            .padding(start = 3.dp)
-                            .alignByBaseline()
-                    )
-                }
-
-                if (stream.isTorrentStream) {
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = (stream.seeders ?: 0).toString(),
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = seedsNumeralSp,
-                                lineHeight = seedsNumeralSp,
-                                letterSpacing = (-0.04).em,
-                                fontFeatureSettings = "tnum",
-                                color = DownloadTokens.accentCrimson
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "seeds",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 11.sp,
-                                color = DownloadTokens.textMuted
-                            )
-                        )
-                    }
-                } else {
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = "Direct",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = seedsNumeralSp,
-                                lineHeight = seedsNumeralSp,
-                                letterSpacing = (-0.04).em,
-                                fontFeatureSettings = "tnum",
-                                color = DownloadTokens.onHero
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = sourceLabel,
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 11.sp,
-                                color = DownloadTokens.textMuted
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // Play pill
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(DownloadTokens.pillHeight)
-                    .clip(RoundedCornerShape(DownloadTokens.pillCornerRadius))
-                    .background(DownloadTokens.onHero)
-                    .pressable(onClick = onPlayClick, onLongClick = onLongClick)
-                    .semantics {
-                        this.role = Role.Button
-                        this.contentDescription = accessibilityLabel
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.PlayArrow,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Play",
-                        style = TextStyle(
-                            fontFamily = AppFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 14.sp,
-                            color = Color.White
-                        ),
-                        maxLines = 1
-                    )
                 }
             }
         }

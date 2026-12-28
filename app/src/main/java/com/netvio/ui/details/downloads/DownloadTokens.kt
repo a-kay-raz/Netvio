@@ -103,8 +103,6 @@ object DownloadTokens {
 
     // Durations & Tuning Constants
     const val DIRECT_SOURCE_SEED_THRESHOLD = 100
-    /** Playback best match default size cap (Choose Stream sheet only); see BestMatchMaxSize. */
-    const val PLAYBACK_BEST_MATCH_MAX_SIZE_GB = 4.0
     const val DISMISS_DELAY_MS = 140L
     const val SHIMMER_DURATION_MS = 1200
     const val COUNT_UP_DURATION_MS = 240
@@ -255,47 +253,81 @@ object DownloadTokens {
         com.netvio.ui.player.streamHeightFromMetadata(stream.quality, stream.name, stream.title)
 
     /**
-     * Playback best match for the Choose Stream (long-press Play) sheet only.
-     * The Downloads sheet keeps [rankAndPartitionStreams] unchanged.
-     *
-     * This is deliberately NOT highest quality by default: the best match is
-     * the stream most likely to play fast, reliably and buffer-free. Every
-     * step is driven by [config] (Settings > Playback > Streaming & Quality);
-     * the default config reproduces the original hardcoded rule exactly:
-     * - Quality pool: streams at the "Default stream quality" height
-     *   ([BestMatchConfig.qualityHeight], Auto = 1080p, the quality sweet
-     *   spot) form the pool when any exist; otherwise the rule runs on the
-     *   full list.
-     * - Size cap: streams with a known size above the cap
-     *   ([BestMatchMaxSize], default [PLAYBACK_BEST_MATCH_MAX_SIZE_GB]) are
-     *   only fallbacks (heavy files buffer most); unknown sizes stay in the
-     *   preferred pool so a missing size never hides every stream. "No
-     *   limit" skips the cap step entirely.
+     * Ranks Choose Stream results by the user's Stream & Quality
+     * configuration ([config], Settings > Playback > Streaming & Quality).
+     * There is no Best match card: every stream stays listed, matching
+     * streams simply rank first. Stable sort, so equal streams keep their
+     * grouped order. Tiers, in order:
+     * - Quality: streams at the "Default stream quality" height
+     *   ([BestMatchConfig.qualityHeight], Auto = 1080p) first.
+     * - Size cap ([BestMatchMaxSize], default 4 GB): known sizes above the
+     *   cap rank below; unknown sizes stay in the preferred tier so a
+     *   missing size never buries a stream. "No limit" skips this tier.
      * - Source type ([BestMatchSourceType], default direct first): direct
-     *   streams start instantly with no peer wait, and server-cached
-     *   torrents ([StreamItem.isCached]) count as direct because the file is
-     *   already on a server. Torrent-first flips the class order; "any"
-     *   merges both classes into one pool.
-     * - Pick ([BestMatchPick], default smallest file): within the preferred
-     *   class the smallest known size wins (least buffering), unknown sizes
-     *   sort last. Peer torrents are the exception under "smallest": seed
-     *   health decides there, as in the original rule. "Highest seeds" and
+     *   and server-cached links ([StreamItem.isCached]) are the instant
+     *   class, uncached torrents the peer class. Torrent-first flips the
+     *   class order; "any" merges both classes into one.
+     * - Pick ([BestMatchPick], default smallest file): within the class,
+     *   smallest known size first (unknown sizes last); peer torrents are
+     *   the exception under "smallest", ordered by seeds, because the
+     *   smallest torrent is often the least playable. "Highest seeds" and
      *   "best quality" order by seeds / resolution instead, ties to the
      *   smaller file.
-     * - Fallbacks, in order: the other link class within the cap, then the
-     *   same steps ignoring the cap. Whenever streams exist, some stream is
-     *   always picked. The rows below the hero keep their own order; only
-     *   the hero pick changes.
+     * The first stream of the result is the same stream the old Best
+     * match card used to pick.
      */
-    fun selectPlaybackBestMatch(
+    fun rankPlaybackStreams(
         streams: List<StreamItem>,
         config: BestMatchConfig = BestMatchConfig()
-    ): StreamItem? {
-        if (streams.isEmpty()) return null
-        val qualityPool = streams
-            .filter { streamResolutionHeight(it) == config.qualityHeight }
-            .ifEmpty { streams }
-        return pickPlaybackBest(qualityPool, config) ?: qualityPool.first()
+    ): List<StreamItem> {
+        if (streams.size <= 1) return streams
+        val capGb = config.maxSize.maxSizeGb
+        fun isPeerTorrent(stream: StreamItem): Boolean =
+            stream.isTorrentStream && !stream.isCached
+        fun classRank(stream: StreamItem): Int = when (config.sourceType) {
+            BestMatchSourceType.DIRECT_FIRST -> if (isPeerTorrent(stream)) 1 else 0
+            BestMatchSourceType.TORRENT_FIRST -> if (isPeerTorrent(stream)) 0 else 1
+            BestMatchSourceType.ANY -> 0
+        }
+        val pickComparator = Comparator<StreamItem> { a, b ->
+            when (config.pick) {
+                BestMatchPick.SMALLEST ->
+                    if (config.sourceType != BestMatchSourceType.ANY &&
+                        isPeerTorrent(a) && isPeerTorrent(b)
+                    ) {
+                        (b.seeders ?: 0).compareTo(a.seeders ?: 0)
+                    } else {
+                        (playbackSizeInGb(a) ?: Double.MAX_VALUE)
+                            .compareTo(playbackSizeInGb(b) ?: Double.MAX_VALUE)
+                    }
+                BestMatchPick.HIGHEST_SEEDS -> {
+                    val bySeeds = (b.seeders ?: 0).compareTo(a.seeders ?: 0)
+                    if (bySeeds != 0) bySeeds else {
+                        (playbackSizeInGb(a) ?: Double.MAX_VALUE)
+                            .compareTo(playbackSizeInGb(b) ?: Double.MAX_VALUE)
+                    }
+                }
+                BestMatchPick.BEST_QUALITY -> {
+                    val byHeight = streamResolutionHeight(b).compareTo(streamResolutionHeight(a))
+                    if (byHeight != 0) byHeight else {
+                        val bySize = (playbackSizeInGb(a) ?: Double.MAX_VALUE)
+                            .compareTo(playbackSizeInGb(b) ?: Double.MAX_VALUE)
+                        if (bySize != 0) bySize else {
+                            (b.seeders ?: 0).compareTo(a.seeders ?: 0)
+                        }
+                    }
+                }
+            }
+        }
+        return streams.sortedWith(
+            compareBy<StreamItem> {
+                if (streamResolutionHeight(it) == config.qualityHeight) 0 else 1
+            }.thenBy { stream ->
+                val sizeGb = playbackSizeInGb(stream)
+                if (capGb == null || sizeGb == null || sizeGb <= capGb) 0 else 1
+            }.thenBy { classRank(it) }
+                .thenComparator(pickComparator)
+        )
     }
 
     /** Resolution height for [stream] (0 when unknown), via quality, else name/title. */
@@ -309,63 +341,6 @@ object DownloadTokens {
             "360p" -> 360
             else -> 0
         }
-
-    private fun pickPlaybackBest(pool: List<StreamItem>, config: BestMatchConfig): StreamItem? {
-        val capGb = config.maxSize.maxSizeGb
-            ?: return pickPlaybackBestFromPool(pool, config)
-        val (withinCap, overCap) = pool.partition { stream ->
-            val sizeGb = playbackSizeInGb(stream)
-            sizeGb == null || sizeGb <= capGb
-        }
-        return pickPlaybackBestFromPool(withinCap, config)
-            ?: pickPlaybackBestFromPool(overCap, config)
-    }
-
-    private fun pickPlaybackBestFromPool(
-        pool: List<StreamItem>,
-        config: BestMatchConfig
-    ): StreamItem? {
-        if (pool.isEmpty()) return null
-        val instant = pool.filter { !it.isTorrentStream || it.isCached }
-        val peerTorrents = pool.filter { it.isTorrentStream && !it.isCached }
-        return when (config.sourceType) {
-            BestMatchSourceType.DIRECT_FIRST ->
-                pickFromClass(instant, isPeerTorrentClass = false, config)
-                    ?: pickFromClass(peerTorrents, isPeerTorrentClass = true, config)
-            BestMatchSourceType.TORRENT_FIRST ->
-                pickFromClass(peerTorrents, isPeerTorrentClass = true, config)
-                    ?: pickFromClass(instant, isPeerTorrentClass = false, config)
-            BestMatchSourceType.ANY ->
-                pickFromClass(pool, isPeerTorrentClass = false, config)
-        }
-    }
-
-    private fun pickFromClass(
-        pool: List<StreamItem>,
-        isPeerTorrentClass: Boolean,
-        config: BestMatchConfig
-    ): StreamItem? {
-        if (pool.isEmpty()) return null
-        return when (config.pick) {
-            BestMatchPick.SMALLEST ->
-                if (isPeerTorrentClass) {
-                    pool.maxByOrNull { it.seeders ?: 0 }
-                } else {
-                    pool.minByOrNull { playbackSizeInGb(it) ?: Double.MAX_VALUE }
-                }
-            BestMatchPick.HIGHEST_SEEDS ->
-                pool.maxWithOrNull(
-                    compareBy<StreamItem> { it.seeders ?: 0 }
-                        .thenBy { -(playbackSizeInGb(it) ?: Double.MAX_VALUE) }
-                )
-            BestMatchPick.BEST_QUALITY ->
-                pool.maxWithOrNull(
-                    compareBy<StreamItem> { streamResolutionHeight(it) }
-                        .thenBy { -(playbackSizeInGb(it) ?: Double.MAX_VALUE) }
-                        .thenBy { it.seeders ?: 0 }
-                )
-        }
-    }
 
     /** Stream size in gigabytes, or null when the size is missing or unparseable. */
     private fun playbackSizeInGb(stream: StreamItem): Double? {

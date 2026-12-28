@@ -212,14 +212,14 @@ fun PlaybackSettingsPage(
 
     val bufferOptions = remember { listOf(25, 50, 75, 100) }
 
-    // Best match card configuration (Choose Stream sheet). Quality is not
-    // duplicated here: Best match follows "Default stream quality" above.
+    // Stream results configuration (Choose Stream ranking). Quality is
+    // not duplicated here: ranking follows "Default stream quality" above.
     val bestMatchMaxSizeOptions = remember {
         listOf(
             PopoverOption(BestMatchMaxSize.GB2, "2 GB", "Light files, least buffering"),
             PopoverOption(BestMatchMaxSize.GB4, "4 GB", "Balanced size limit (default)"),
             PopoverOption(BestMatchMaxSize.GB8, "8 GB", "Allow larger high-bitrate files"),
-            PopoverOption(BestMatchMaxSize.NO_LIMIT, "No limit", "Size never blocks Best match")
+            PopoverOption(BestMatchMaxSize.NO_LIMIT, "No limit", "No size limit on ranking")
         )
     }
 
@@ -233,9 +233,9 @@ fun PlaybackSettingsPage(
 
     val bestMatchPickOptions = remember {
         listOf(
-            PopoverOption(BestMatchPick.SMALLEST, "Smallest file", "Least buffering; torrents by seeds (default)"),
-            PopoverOption(BestMatchPick.HIGHEST_SEEDS, "Highest seeds", "Healthiest swarm wins"),
-            PopoverOption(BestMatchPick.BEST_QUALITY, "Best quality", "Highest resolution wins")
+            PopoverOption(BestMatchPick.SMALLEST, "Smallest file", "Smallest first; torrents by seeds (default)"),
+            PopoverOption(BestMatchPick.HIGHEST_SEEDS, "Highest seeds", "Healthiest swarm first"),
+            PopoverOption(BestMatchPick.BEST_QUALITY, "Best quality", "Highest resolution first")
         )
     }
 
@@ -298,12 +298,12 @@ fun PlaybackSettingsPage(
             }
         )
 
-        // 1b. Best Match Card Rows: link configuration for the Best match
-        // card in Choose Stream. Quality follows "Default stream quality"
-        // above (Auto = 1080p); these rows cover size, source and pick.
+        // 1b. Stream Results Rows: configuration for how Choose Stream
+        // results are ordered. Quality follows "Default stream quality"
+        // above (Auto = 1080p); these rows cover size, source and order.
         OpenSettingsRow(
-            title = "Best match max size",
-            subtitle = "Largest file size preferred for Best match",
+            title = "Stream results max size",
+            subtitle = "Largest file size ranked first in Choose Stream",
             trailingContent = {
                 FrostedGlassDropdown(
                     options = bestMatchMaxSizeOptions,
@@ -316,8 +316,8 @@ fun PlaybackSettingsPage(
         )
 
         OpenSettingsRow(
-            title = "Best match source type",
-            subtitle = "Which links Best match prefers first",
+            title = "Stream results source type",
+            subtitle = "Which links rank first in Choose Stream",
             trailingContent = {
                 FrostedGlassDropdown(
                     options = bestMatchSourceOptions,
@@ -330,8 +330,8 @@ fun PlaybackSettingsPage(
         )
 
         OpenSettingsRow(
-            title = "Best match pick",
-            subtitle = "How Best match chooses among preferred links",
+            title = "Stream results order",
+            subtitle = "How Choose Stream results are ordered",
             trailingContent = {
                 FrostedGlassDropdown(
                     options = bestMatchPickOptions,
