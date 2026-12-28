@@ -40,6 +40,7 @@ import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
 import com.netvio.ui.player.AudioDspManager
 import com.netvio.ui.player.DialogueBoostLevel
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
@@ -110,6 +111,8 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     override val cues: StateFlow<List<EngineCue>> = _cues
     private val _videoSize = MutableStateFlow<EngineVideoSize?>(null)
     override val videoSize: StateFlow<EngineVideoSize?> = _videoSize
+    private val _activeDecoderName = MutableStateFlow<String?>(null)
+    override val activeDecoderName: StateFlow<String?> = _activeDecoderName
     private val _events = MutableSharedFlow<EngineEvent>(extraBufferCapacity = 16)
     override val events: SharedFlow<EngineEvent> = _events
 
@@ -537,6 +540,19 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         exo.setHandleAudioBecomingNoisy(false)
         surfaceView?.let { exo.setVideoSurfaceView(it) }
         exo.addListener(playerListener)
+        exo.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long,
+            ) {
+                _activeDecoderName.value = decoderName
+                com.netvio.core.logs.NetvioLog.playerEvent(
+                    "Exo decoder $decoderName"
+                )
+            }
+        })
         player = exo
         // DSP attaches to the audio session (default
         // volume lift when boost and Night are off).

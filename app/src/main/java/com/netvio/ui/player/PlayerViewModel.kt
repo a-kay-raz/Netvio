@@ -1167,6 +1167,14 @@ class PlayerViewModel(
                 }
             },
             viewModelScope.launch {
+                live.activeDecoderName.collect { name ->
+                    if (engine !== live) return@collect
+                    _uiState.update {
+                        it.copy(activeVideoDecoderName = name)
+                    }
+                }
+            },
+            viewModelScope.launch {
                 live.isBuffering.collect { buffering ->
                     if (engine !== live) return@collect
                     if (buffering && awaitingReadySettle) {

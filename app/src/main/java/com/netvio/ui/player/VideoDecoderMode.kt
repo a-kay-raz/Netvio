@@ -216,7 +216,9 @@ object StreamDurationGuard {
 object VideoDecoderSelectorPolicy {
     fun isSoftwareCodecName(name: String): Boolean {
         val lower = name.trim().lowercase()
-        return lower.startsWith("c2.android.") ||
+        // MPV hwdec-current reports "no" for software.
+        return lower == "no" ||
+            lower.startsWith("c2.android.") ||
             lower.startsWith("omx.google.") ||
             lower.startsWith("c2.ffmpeg.") ||
             lower.contains(".sw.") ||

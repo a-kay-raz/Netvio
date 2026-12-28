@@ -1875,12 +1875,20 @@ fun PlayerBottomControls(
                     if (onSelectVideoDecoderMode != null) {
                         val isRunningSoftware = videoDecoderMode == VideoDecoderMode.SOFTWARE ||
                             (activeVideoDecoderName != null && VideoDecoderSelectorPolicy.isSoftwareCodecName(activeVideoDecoderName))
+                        // Pill shows the decoder actually
+                        // running when known; the selected
+                        // mode only labels it before that.
                         val decoderCollapsedLabel = when {
+                            activeVideoDecoderName != null &&
+                                isRunningSoftware -> "SW"
+                            activeVideoDecoderName != null &&
+                                videoDecoderMode ==
+                                VideoDecoderMode.HARDWARE_PLUS -> "HW+"
+                            activeVideoDecoderName != null -> "HW"
                             videoDecoderMode == VideoDecoderMode.SOFTWARE -> "SW"
                             videoDecoderMode == VideoDecoderMode.HARDWARE_PLUS -> "HW+"
                             videoDecoderMode == VideoDecoderMode.HARDWARE -> "HW"
                             videoDecoderMode == VideoDecoderMode.AUTO -> "Auto"
-                            isRunningSoftware -> "SW"
                             else -> "HW"
                         }
                         val decoderPressState = rememberLiquidPressState()

@@ -110,7 +110,8 @@ sealed interface EngineEvent {
 
 // Decoder mode strings, same values the settings layer
 // persists. MPV: hwplus = mediacodec + mediacodec_embed,
-// hw/auto = mediacodec-copy + gpu, sw = hwdec no + gpu.
+// hw = mediacodec-copy + gpu, auto = auto-copy + gpu
+// (mpv picks, falls back), sw = hwdec no + gpu.
 // Exo: sw = FFmpeg extension renderers (applied when the
 // player is created; see ExoEngine), others = hardware
 // first with FFmpeg fallback.
@@ -170,6 +171,9 @@ interface PlayerEngine {
     // Currently displayed caption cues (empty when none).
     val cues: StateFlow<List<EngineCue>>
     val videoSize: StateFlow<EngineVideoSize?>
+    // Actual running video decoder name (MPV
+    // hwdec-current, Exo decoder init), null unknown.
+    val activeDecoderName: StateFlow<String?>
 
     // Ready / FirstFrame / Ended / Error, once per load.
     val events: SharedFlow<EngineEvent>

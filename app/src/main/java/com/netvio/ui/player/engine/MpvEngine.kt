@@ -62,6 +62,8 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     override val cues: StateFlow<List<EngineCue>> = _cues
     private val _videoSize = MutableStateFlow<EngineVideoSize?>(null)
     override val videoSize: StateFlow<EngineVideoSize?> = _videoSize
+    private val _activeDecoderName = MutableStateFlow<String?>(null)
+    override val activeDecoderName: StateFlow<String?> = _activeDecoderName
     private val _events = MutableSharedFlow<EngineEvent>(extraBufferCapacity = 16)
     override val events: SharedFlow<EngineEvent> = _events
 
@@ -291,6 +293,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     private fun hwdecForMode(mode: String, vo: String): String = when {
         vo == "mediacodec_embed" -> "mediacodec"
         mode == DecoderModes.SW -> "no"
+        mode == DecoderModes.AUTO -> "auto-copy"
         else -> "mediacodec-copy"
     }
 
@@ -648,6 +651,8 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                         com.netvio.core.logs.NetvioLog.playerEvent("MPV decoder $value")
                     }
                     hwdecCurrent = value
+                    _activeDecoderName.value =
+                        value.takeIf { it.isNotBlank() }
                 }
             }
         }
@@ -832,6 +837,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         pendingSeekMs = if (request.startMs > 0L) request.startMs else -1L
         startTimeApplied = false
         hwdecCurrent = null
+        _activeDecoderName.value = null
         qualityAuto = true
         userPaused = !request.playWhenReady
         lastRequest = request
@@ -1427,6 +1433,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         val normalized = DecoderModes.normalize(mode)
         if (normalized == decoderMode && mpv != null) return
         val prevVo = mpvVo
+        val prevMode = decoderMode
         decoderMode = normalized
         if (mpv == null) {
             // Applied at init; nothing native exists yet.
@@ -1443,20 +1450,35 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
             }
             return
         }
-        if (nextVo != prevVo) {
-            // Switching between vo=gpu and
-            // vo=mediacodec_embed needs a clean VO +
-            // decoder reload at the same position.
+        // A hwdec property change alone does not switch
+        // the running decoder; mpv only applies it on the
+        // next file/VO reconfig. Reload at the same
+        // position whenever vo or hwdec value changes so
+        // the pick takes effect immediately.
+        val prevHwdec = hwdecForMode(
+            DecoderModes.normalize(
+                when (prevVo) {
+                    "mediacodec_embed" -> DecoderModes.HW_PLUS
+                    else -> prevMode
+                }
+            ),
+            prevVo,
+        )
+        if (nextVo != prevVo || nextHwdec != prevHwdec) {
             val pos = _positionMs.value
             mpvExec { m ->
                 runCatching { m.setPropertyString("vo", nextVo) }
                 runCatching { m.setPropertyString("hwdec", nextHwdec) }
             }
             lastRequest?.let { req ->
-                loadInternal(req.copy(startMs = pos), seekRecoveryReload = false)
+                loadInternal(
+                    req.copy(
+                        startMs = pos,
+                        playWhenReady = !userPaused,
+                    ),
+                    seekRecoveryReload = false,
+                )
             }
-        } else {
-            mpvExec { it.setPropertyString("hwdec", nextHwdec) }
         }
     }
 
