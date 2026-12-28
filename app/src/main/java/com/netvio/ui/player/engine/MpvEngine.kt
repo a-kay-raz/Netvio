@@ -127,6 +127,11 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     @Volatile private var seekPendingTargetMs = -1L
     @Volatile private var seekPendingFromMs = 0L
     @Volatile private var seekPendingAtMs = 0L
+    // seeking=false / PLAYBACK_RESTART only mark the seek
+    // settled; the hold itself clears on the next landed
+    // time-pos, so a stale pre-seek reading queued before
+    // the restart cannot jump the position back.
+    @Volatile private var seekSettled = false
     @Volatile private var playbackStartedAtMs = 0L
 
     // Seek-failure recovery: armed by a user seek and by
@@ -458,7 +463,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                     // Seek landed / first frame; a pending
                     // loadfile seek below re-arms if it
                     // still must apply.
-                    seekPendingTargetMs = -1L
+                    seekSettled = true
                     mpvExec { m ->
                         if (released || !active || gen != loadGeneration) {
                             return@mpvExec
@@ -583,7 +588,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                         _playbackState.value != EnginePlaybackState.ENDED
                 }
                 "seeking" -> if (!value && fileLoaded) {
-                    seekPendingTargetMs = -1L
+                    seekSettled = true
                     if (!userPaused) {
                         mpvExec { m ->
                             if (m.getPropertyBoolean("paused-for-cache") != true) {
@@ -674,11 +679,17 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
             lastHttpErrorAtMs >= lastUserSeekAtMs
         val pendingTarget = seekPendingTargetMs
         if (pendingTarget >= 0L && !endJumpSuspect) {
+            val movedToward = (pendingTarget > seekPendingFromMs &&
+                newPosMs > seekPendingFromMs) ||
+                (pendingTarget < seekPendingFromMs &&
+                    newPosMs < seekPendingFromMs)
             val landed = abs(newPosMs - pendingTarget) <= 2_000L ||
                 (pendingTarget > seekPendingFromMs && newPosMs > pendingTarget) ||
-                (pendingTarget < seekPendingFromMs && newPosMs < pendingTarget)
+                (pendingTarget < seekPendingFromMs && newPosMs < pendingTarget) ||
+                (seekSettled && movedToward)
             if (landed || nowMs - seekPendingAtMs > 20_000L) {
                 seekPendingTargetMs = -1L
+                seekSettled = false
             } else if (abs(newPosMs - pendingTarget) > 2_000L) {
                 return
             }
@@ -770,6 +781,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         seekPendingFromMs = 0L
         seekPendingTargetMs = if (request.startMs > 0L) request.startMs else -1L
         seekPendingAtMs = lastUserSeekAtMs
+        seekSettled = false
         playbackStartedAtMs = lastUserSeekAtMs
         loadGeneration++
         active = true
@@ -963,6 +975,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         seekPendingFromMs = curMs
         seekPendingTargetMs = target
         seekPendingAtMs = System.currentTimeMillis()
+        seekSettled = false
         _positionMs.value = target
         m.command(arrayOf("seek", (target / 1000.0).toString(), "absolute"))
         return true
@@ -1216,6 +1229,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         seekPendingFromMs = _positionMs.value
         seekPendingTargetMs = targetMs
         seekPendingAtMs = lastUserSeekAtMs
+        seekSettled = false
         _positionMs.value = targetMs
         val wasEnded = _playbackState.value == EnginePlaybackState.ENDED
         if (active && fileLoaded) {

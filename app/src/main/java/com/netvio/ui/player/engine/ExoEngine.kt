@@ -114,6 +114,14 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     @Volatile private var player: ExoPlayer? = null
     private var surfaceView: SurfaceView? = null
     private var pendingSeekMs = -1L
+    // Seek hold (same guard MPV has): while a seek is in
+    // flight, poll() must not publish the stale pre-seek
+    // position over the target -- that was the seekbar
+    // jump-back on scrub/double-tap, worst on far seeks
+    // coalesced 300ms before dispatch.
+    private var seekHoldTargetMs = -1L
+    private var seekHoldFromMs = 0L
+    private var seekHoldAtMs = 0L
     private var prepared = false
     private var released = false
     private var decoderMode = DecoderModes.AUTO
@@ -645,9 +653,25 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         val dur = exo.duration
         snapDurationMs = if (dur == C.TIME_UNSET) -1L else dur
         if (snapDurationMs > 0L) _durationMs.value = snapDurationMs
-        snapPosMs = exo.currentPosition.coerceAtLeast(0L)
+        val actualPosMs = exo.currentPosition.coerceAtLeast(0L)
         snapBufferedMs = exo.bufferedPosition.coerceAtLeast(0L)
         snapPlayWhenReady = exo.playWhenReady
+        val holdTarget = seekHoldTargetMs
+        if (holdTarget >= 0L) {
+            val ageMs = System.currentTimeMillis() - seekHoldAtMs
+            val landed = abs(actualPosMs - holdTarget) <= 2_500L ||
+                (holdTarget > seekHoldFromMs && actualPosMs > holdTarget) ||
+                (holdTarget < seekHoldFromMs && actualPosMs < holdTarget) ||
+                ageMs > 20_000L
+            if (landed) {
+                seekHoldTargetMs = -1L
+                snapPosMs = actualPosMs
+            } else {
+                snapPosMs = holdTarget
+            }
+        } else {
+            snapPosMs = actualPosMs
+        }
         _positionMs.value = snapPosMs
         _bufferedMs.value = snapBufferedMs
         _isPlaying.value = exo.isPlaying
@@ -683,6 +707,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         // startPlayback / episode switch).
         pendingFarSeek?.let { handler.removeCallbacks(it) }
         pendingFarSeek = null
+        seekHoldTargetMs = -1L
         estimateSeekActive = false
         readyEmitted = false
         firstFrameEmitted = false
@@ -700,6 +725,12 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
             max(0L, pendingSeekMs)
         }
         _positionMs.value = startMs
+        snapPosMs = startMs
+        if (startMs > 0L) {
+            seekHoldFromMs = 0L
+            seekHoldTargetMs = startMs
+            seekHoldAtMs = System.currentTimeMillis()
+        }
         _bufferedMs.value = 0L
         _isBuffering.value = true
         _playbackState.value = EnginePlaybackState.LOADING
@@ -998,6 +1029,10 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         val hadPendingFarSeek = pendingFarSeek != null
         pendingFarSeek?.let { handler.removeCallbacks(it) }
         pendingFarSeek = null
+        if (seekHoldTargetMs < 0L) seekHoldFromMs = posMs
+        seekHoldTargetMs = targetMs
+        seekHoldAtMs = System.currentTimeMillis()
+        snapPosMs = targetMs
         _positionMs.value = targetMs
         if (farSeek || (!inBuffer && hadPendingFarSeek)) {
             val runnable = Runnable {
@@ -1360,6 +1395,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     fun stop() {
         pendingFarSeek?.let { handler.removeCallbacks(it) }
         pendingFarSeek = null
+        seekHoldTargetMs = -1L
         cancelPrefetch()
         val exo = player ?: return
         exo.stop()

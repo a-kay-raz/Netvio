@@ -400,7 +400,52 @@ class PlayerViewModel(
     private val inFlightLatencyUrls = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private var hasManualAudioTrackSelection: Boolean = false
     private var pendingSeekTargetMs: Long? = null
+    private var pendingSeekFromMs: Long = 0L
+    private var pendingSeekAtMs: Long = 0L
     private var seekDebounceJob: Job? = null
+
+    // Seek hold: from the moment a seek/start position is
+    // requested until the engine position actually lands
+    // there, the UI shows the target. Engine position
+    // readings in between are the stale pre-seek position;
+    // publishing them made the seekbar jump back to the
+    // old spot and then forward again (scrub release,
+    // double-tap, resume start).
+    private fun armSeekHold(targetMs: Long, fromMs: Long) {
+        if (pendingSeekTargetMs == null) {
+            pendingSeekFromMs = fromMs
+        }
+        pendingSeekTargetMs = targetMs
+        pendingSeekAtMs = System.currentTimeMillis()
+    }
+
+    private fun clearSeekHold() {
+        pendingSeekTargetMs = null
+        pendingSeekAtMs = 0L
+    }
+
+    private fun seekHoldLanded(
+        posMs: Long,
+        state: EnginePlaybackState,
+        buffering: Boolean
+    ): Boolean {
+        val target = pendingSeekTargetMs ?: return true
+        val ageMs = System.currentTimeMillis() - pendingSeekAtMs
+        if (ageMs > 20_000L) return true
+        if (kotlin.math.abs(posMs - target) <= 2_500L) return true
+        val passed = (target > pendingSeekFromMs && posMs > target) ||
+            (target < pendingSeekFromMs && posMs < target)
+        if (passed) return true
+        // Keyframe landing can sit a few seconds off the
+        // target; once the engine is READY and not
+        // buffering and the position moved toward the
+        // target, the seek has landed where it will land.
+        val movedToward = (target > pendingSeekFromMs &&
+            posMs > pendingSeekFromMs) ||
+            (target < pendingSeekFromMs && posMs < pendingSeekFromMs)
+        return state == EnginePlaybackState.READY && !buffering &&
+            ageMs >= 1_000L && movedToward
+    }
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     private data class VideoTrackCandidate(
@@ -3733,12 +3778,17 @@ class PlayerViewModel(
         } else {
             (seekToPosition ?: 0L).coerceAtLeast(0L)
         }
+        clearSeekHold()
         if (startMs > 0L) {
             awaitingReadySettle = true
             readySettleElapsedMs = 0L
             resumeGuard.onSeekDispatched()
+            armSeekHold(startMs, 0L)
             _uiState.update { it.copy(currentPositionMs = startMs) }
             updatePlaybackProgressState(positionMs = startMs)
+        } else {
+            _uiState.update { it.copy(currentPositionMs = 0L) }
+            updatePlaybackProgressState(positionMs = 0L)
         }
 
         live.setAspectMode(aspectModeString(_uiState.value.aspectRatioMode))
@@ -5317,7 +5367,8 @@ class PlayerViewModel(
     fun restartFromBeginning() {
         val live = engine ?: return
         seekDebounceJob?.cancel()
-        pendingSeekTargetMs = null
+        clearSeekHold()
+        armSeekHold(0L, live.positionMs.value.coerceAtLeast(0L))
         pendingDeferredSeekMs = null
         awaitingReadySettle = false
         readySettleElapsedMs = 0L
@@ -5347,7 +5398,7 @@ class PlayerViewModel(
     fun seekTo(positionMs: Long) {
         val live = engine ?: return
         seekDebounceJob?.cancel()
-        pendingSeekTargetMs = null
+        clearSeekHold()
         pendingDeferredSeekMs = null
         unseekableNoticeShown = false
         val effectiveDuration = live.durationMs.value.takeIf { it > 0L }
@@ -5361,6 +5412,7 @@ class PlayerViewModel(
         resumeGuard.onUserSeekRequested(clamped)
         awaitingReadySettle = true
         readySettleElapsedMs = 0L
+        armSeekHold(clamped, live.positionMs.value.coerceAtLeast(0L))
         // Plain engine seek: exact/keyframe rules live
         // inside the engines, never in the UI.
         resumeGuard.onSeekDispatched()
@@ -5389,7 +5441,7 @@ class PlayerViewModel(
         } else {
             target.coerceAtLeast(0L)
         }
-        pendingSeekTargetMs = newPos
+        armSeekHold(newPos, playerPos)
         updatePlaybackProgressState(
             positionMs = newPos,
             durationMs = effectiveDuration
@@ -5412,10 +5464,11 @@ class PlayerViewModel(
             resumeGuard.onSeekDispatched()
             live.seekTo(seekTarget)
             playbackSyncCoordinator.onPlaybackSeeked()
-            delay(200L)
-            if (pendingSeekTargetMs == seekTarget) {
-                pendingSeekTargetMs = null
-            }
+            // The hold clears in the ticker once the engine
+            // position lands; clearing it on a timer let
+            // stale pre-seek positions jump the UI back and
+            // made the next double-tap accumulate from the
+            // old position.
             savePlaybackProgress(notifyCloud = false, triggerScrobble = false)
         }
     }
@@ -6138,12 +6191,17 @@ class PlayerViewModel(
                     }
 
                     val deferred = pendingDeferredSeekMs
-                    if (!_uiState.value.isScrubbing &&
-                        pendingSeekTargetMs == null &&
-                        (state == EnginePlaybackState.READY || playing ||
-                            deferred != null)
+                    if (pendingSeekTargetMs != null &&
+                        seekHoldLanded(pos, state, isBuffering)
                     ) {
-                        val effectivePos = deferred ?: pos
+                        clearSeekHold()
+                    }
+                    val seekHold = pendingSeekTargetMs
+                    if (!_uiState.value.isScrubbing &&
+                        (state == EnginePlaybackState.READY || playing ||
+                            deferred != null || seekHold != null)
+                    ) {
+                        val effectivePos = seekHold ?: deferred ?: pos
                         val currentState = _uiState.value
                         val prevProgress = _playbackProgress.value
                         val resolvedDurationMs = when {
@@ -6200,7 +6258,7 @@ class PlayerViewModel(
                                 0L
                             }
                             lastTickerWallMs = tickNow
-                            if (deferred == null &&
+                            if (deferred == null && seekHold == null &&
                                 state == EnginePlaybackState.READY
                             ) {
                                 val isRemoteProgressive = !activePlaybackIsOffline && !currentState.isOfflinePlayback &&
@@ -6256,23 +6314,27 @@ class PlayerViewModel(
                                     showToast(msg, durationMs = 4000L)
                                 }
                             }
-                            if (resumeGuard.canTriggerUpNextOrAutoAdvance()) {
-                                checkAndTriggerUpNext(
+                            if (seekHold == null) {
+                                if (resumeGuard.canTriggerUpNextOrAutoAdvance()) {
+                                    checkAndTriggerUpNext(
+                                        effectivePos,
+                                        resolvedDurationMs
+                                    )
+                                }
+                                preloadNextEpisodeIfNeeded(
+                                    effectivePos,
+                                    resolvedDurationMs
+                                )
+                                checkSkipIntroAndOutro(
                                     effectivePos,
                                     resolvedDurationMs
                                 )
                             }
-                            preloadNextEpisodeIfNeeded(
-                                effectivePos,
-                                resolvedDurationMs
-                            )
-                            checkSkipIntroAndOutro(
-                                effectivePos,
-                                resolvedDurationMs
-                            )
                         }
                     }
-                    updateSubtitleForPosition(deferred ?: pos)
+                    updateSubtitleForPosition(
+                        pendingSeekTargetMs ?: deferred ?: pos
+                    )
 
                     val now = System.currentTimeMillis()
                     if (now - lastProgressSaveTimestamp >= 5_000L &&
@@ -7086,7 +7148,7 @@ class PlayerViewModel(
         val saveJob = savePlaybackProgress(notifyCloud = false, triggerScrobble = true)
         playbackSyncCoordinator.onPlaybackEndedOrExited(saveJob)
         seekDebounceJob?.cancel()
-        pendingSeekTargetMs = null
+        clearSeekHold()
         pendingDeferredSeekMs = null
         unregisterNetworkCallback()
         sourcePrepJob?.cancel()

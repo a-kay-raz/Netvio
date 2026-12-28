@@ -1161,9 +1161,12 @@ fun PlayerScrubber(
                             currentOnScrubProgress(currentTarget)
                         }
 
-                        isDragging = false
+                        // Commit first: clearing isDragging
+                        // first snapped the thumb back to the
+                        // pre-seek position for a frame.
                         val finalTarget = (dragFraction * currentEffectiveDuration).toLong()
                         currentOnScrubEnd(finalTarget)
+                        isDragging = false
                     }
                 }
         ) {
