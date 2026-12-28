@@ -258,8 +258,11 @@ fun PlaybackSettingsPage(
             hazeState = hazeState
         )
 
-        // Section 1: Streaming & Quality
-        OpenSettingsSectionHeader(title = "Streaming & Quality")
+        // Section: Player
+        OpenSettingsSectionHeader(
+            title = "Player",
+            description = "Which player engine plays your streams"
+        )
 
         // 0. Player Engine Row: MPV default, Exo (NextLib) opt-in
         OpenSettingsToggleRow(
@@ -282,6 +285,42 @@ fun PlaybackSettingsPage(
                 }
             },
             hazeState = hazeState
+        )
+
+        // 3. Hardware Video Acceleration Row (Exo only: it
+        // feeds the Exo SW/HW mapping; MPV uses its own
+        // in-player HW+ / HW / SW / Auto decoder pick)
+        if (playerEngine ==
+            com.netvio.data.preferences.PreferencesRepository.ENGINE_EXO
+        ) {
+        OpenSettingsToggleRow(
+            title = "Hardware video acceleration",
+            titleBadge = {
+                SettingsMetadataChip(
+                    text = "Restart required",
+                    hazeState = hazeState
+                )
+            },
+            subtitle = "Enables GPU surface decoding for 4K & HEVC",
+            checked = hardwareAccel,
+            onCheckedChange = { viewModel.setHardwareAcceleration(it) },
+            hazeState = hazeState
+        )
+        }
+
+        // 4b. Background Audio Row
+        OpenSettingsToggleRow(
+            title = "Background audio",
+            subtitle = "Keep playing audio when you leave the app",
+            checked = backgroundAudio,
+            onCheckedChange = { viewModel.setBackgroundAudio(it) },
+            hazeState = hazeState
+        )
+
+        // Section: Stream selection
+        OpenSettingsSectionHeader(
+            title = "Stream selection",
+            description = "Rules for Choose Stream order and Play auto-pick"
         )
 
         // 1. Default Stream Quality Row
@@ -344,6 +383,30 @@ fun PlaybackSettingsPage(
             }
         )
 
+        // 4. Smart Stream Failover Row
+        OpenSettingsToggleRow(
+            title = "Smart stream failover",
+            subtitle = "Switch to backup streams on stalls or dead links",
+            checked = smartFailover,
+            onCheckedChange = { viewModel.setSmartFailover(it) },
+            hazeState = hazeState
+        )
+
+        // 6. Allow P2P Torrent Streams Row
+        OpenSettingsToggleRow(
+            title = "Allow P2P torrent streams",
+            subtitle = "Include BitTorrent and magnet sources",
+            checked = p2pStreamsEnabled,
+            onCheckedChange = { viewModel.setP2pStreamsEnabled(it) },
+            hazeState = hazeState
+        )
+
+        // Section: Buffer & audio
+        OpenSettingsSectionHeader(
+            title = "Buffer & audio",
+            description = "Pre-loading, receiver audio and preferred language"
+        )
+
         // 2. Video Buffer Size Row
         Column(
             modifier = Modifier
@@ -403,45 +466,6 @@ fun PlaybackSettingsPage(
             )
         }
 
-        // 3. Hardware Video Acceleration Row (Exo only: it
-        // feeds the Exo SW/HW mapping; MPV uses its own
-        // in-player HW+ / HW / SW / Auto decoder pick)
-        if (playerEngine ==
-            com.netvio.data.preferences.PreferencesRepository.ENGINE_EXO
-        ) {
-        OpenSettingsToggleRow(
-            title = "Hardware video acceleration",
-            titleBadge = {
-                SettingsMetadataChip(
-                    text = "Restart required",
-                    hazeState = hazeState
-                )
-            },
-            subtitle = "Enables GPU surface decoding for 4K & HEVC",
-            checked = hardwareAccel,
-            onCheckedChange = { viewModel.setHardwareAcceleration(it) },
-            hazeState = hazeState
-        )
-        }
-
-        // 4. Smart Stream Failover Row
-        OpenSettingsToggleRow(
-            title = "Smart stream failover",
-            subtitle = "Switch to backup streams on stalls or dead links",
-            checked = smartFailover,
-            onCheckedChange = { viewModel.setSmartFailover(it) },
-            hazeState = hazeState
-        )
-
-        // 4b. Background Audio Row
-        OpenSettingsToggleRow(
-            title = "Background audio",
-            subtitle = "Keep playing audio when you leave the app",
-            checked = backgroundAudio,
-            onCheckedChange = { viewModel.setBackgroundAudio(it) },
-            hazeState = hazeState
-        )
-
         // 5. Audio Passthrough Row
         OpenSettingsToggleRow(
             title = "Audio passthrough",
@@ -466,17 +490,11 @@ fun PlaybackSettingsPage(
             }
         )
 
-        // 6. Allow P2P Torrent Streams Row
-        OpenSettingsToggleRow(
-            title = "Allow P2P torrent streams",
-            subtitle = "Include BitTorrent and magnet sources",
-            checked = p2pStreamsEnabled,
-            onCheckedChange = { viewModel.setP2pStreamsEnabled(it) },
-            hazeState = hazeState
+        // Section: Controls & auto-skip
+        OpenSettingsSectionHeader(
+            title = "Controls & auto-skip",
+            description = "Seek step, next episode and intro/outro skipping"
         )
-
-        // Section 2: Controls & Automations
-        OpenSettingsSectionHeader(title = "Controls & Automations")
 
         // 1. Seek Interval Row
         OpenSettingsRow(
@@ -574,7 +592,10 @@ fun PlaybackSettingsPage(
         }
 
         // Section 3: Subtitles & Captions
-        OpenSettingsSectionHeader(title = "Subtitles & Captions")
+        OpenSettingsSectionHeader(
+            title = "Caption look",
+            description = "How subtitle text looks on screen"
+        )
 
         // 0. Quick 1-Tap Presets Strip
         val matchedPreset = remember(captionStyle) { SubtitlePreset.matchingPreset(captionStyle) }
@@ -881,6 +902,12 @@ fun PlaybackSettingsPage(
                 )
             }
         }
+
+        // Section: Subtitle sources & language
+        OpenSettingsSectionHeader(
+            title = "Subtitle sources & language",
+            description = "Online subtitle download and preferred language"
+        )
 
         // 9. External Online Subtitles Row
         OpenSettingsToggleRow(

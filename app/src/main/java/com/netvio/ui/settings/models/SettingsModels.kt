@@ -16,19 +16,19 @@ enum class SettingsCategory(
         description = "Switch active profile and manage account details"
     ),
     General(
-        title = "General",
+        title = "Look, playback & home",
         icon = androidx.compose.material.icons.Icons.Outlined.Settings,
-        description = "Playback controls, subtitles, and appearance"
+        description = "Appearance, player, subtitles and Home rows"
     ),
     Ecosystem(
-        title = "Ecosystem & Addons",
+        title = "Addons, accounts & TV",
         icon = androidx.compose.material.icons.Icons.Outlined.Extension,
-        description = "CS3 providers, stream addons, and sync integrations"
+        description = "CS3 plugins, Stremio addons, Debrid, Trakt, Simkl and TV"
     ),
     Advanced(
-        title = "Advanced",
+        title = "Storage & backup",
         icon = androidx.compose.material.icons.Icons.Outlined.Storage,
-        description = "Storage management, cache clearance, and backup"
+        description = "Cache, downloads and configuration backup"
     )
 }
 
@@ -42,49 +42,49 @@ enum class SettingsPage(
     Playback(
         route = "settings/playback",
         title = "Playback",
-        subtitle = "Quality, auto-skip, buffer and captions",
+        subtitle = "Player, stream quality, subtitles & auto-skip",
         category = SettingsCategory.General,
         icon = androidx.compose.material.icons.Icons.Outlined.PlayArrow
     ),
     Appearance(
         route = "settings/appearance",
         title = "Appearance",
-        subtitle = "Card scale, top 10 look, long-press sheets",
+        subtitle = "Poster size, fonts, glass effects & app icon",
         category = SettingsCategory.General,
         icon = androidx.compose.material.icons.Icons.Outlined.Tune
     ),
     Catalogs(
         route = "settings/catalogs",
         title = "Catalog Manager",
-        subtitle = "Home rows order, visibility and names",
+        subtitle = "Home rows: order, show/hide & names",
         category = SettingsCategory.General,
         icon = androidx.compose.material.icons.Icons.Outlined.List
     ),
     Integrations(
         route = "settings/integrations",
         title = "Integrations",
-        subtitle = "Trakt, Simkl, Real-Debrid, AllDebrid",
+        subtitle = "Debrid, Trakt, Simkl & AI recommendations",
         category = SettingsCategory.Ecosystem,
         icon = androidx.compose.material.icons.Icons.Outlined.Cable
     ),
     Plugins(
         route = "settings/plugins",
         title = "CS3 & Addons",
-        subtitle = "CS3 providers and Stremio addons",
+        subtitle = "Install CS3 plugins & Stremio addons",
         category = SettingsCategory.Ecosystem,
         icon = androidx.compose.material.icons.Icons.Outlined.Extension
     ),
     TvCompanion(
         route = "settings/tv_companion",
         title = "TV Companion",
-        subtitle = "Pair TV, playback remote & setup push",
+        subtitle = "Pair a TV & use phone as remote",
         category = SettingsCategory.Ecosystem,
         icon = androidx.compose.material.icons.Icons.Outlined.Tv
     ),
     Storage(
         route = "settings/storage",
         title = "Storage & cache",
-        subtitle = "Caches, downloads and config backup",
+        subtitle = "Cache, downloads & config backup",
         category = SettingsCategory.Advanced,
         icon = androidx.compose.material.icons.Icons.Outlined.Storage
     );

@@ -139,8 +139,11 @@ fun AppearanceSettingsPage(
             hazeState = hazeState
         )
 
-        // Section 1: Home Catalog & Scaling
-        OpenSettingsSectionHeader(title = stringResource(R.string.settings_appearance_section_catalog))
+        // Section: Fonts & text
+        OpenSettingsSectionHeader(
+            title = stringResource(R.string.settings_appearance_section_fonts),
+            description = stringResource(R.string.settings_appearance_section_fonts_desc)
+        )
 
         val typoContext = androidx.compose.ui.platform.LocalContext.current
         val typoPrefs = remember(typoContext) { com.netvio.data.preferences.PreferencesRepository.getInstance(typoContext) }
@@ -176,6 +179,12 @@ fun AppearanceSettingsPage(
                     )
                 }
             }
+        )
+
+        // Section: Home & details layout
+        OpenSettingsSectionHeader(
+            title = stringResource(R.string.settings_appearance_section_home),
+            description = stringResource(R.string.settings_appearance_section_home_desc)
         )
 
         // 1. Poster Card Scale Row
@@ -455,6 +464,12 @@ fun AppearanceSettingsPage(
             }
         }
 
+        // Section: App icon
+        OpenSettingsSectionHeader(
+            title = stringResource(R.string.settings_appearance_section_icon),
+            description = stringResource(R.string.settings_appearance_section_icon_desc)
+        )
+
         // App Icon Picker (3 free liquid-glass icons)
         Column(
             modifier = Modifier
@@ -585,10 +600,19 @@ fun AppearanceSettingsPage(
             }
         }
 
-        // Section 2: Cards & Micro-Interactions
+        // Section: Stream badges
+        OpenSettingsSectionHeader(
+            title = stringResource(R.string.settings_appearance_section_badges),
+            description = stringResource(R.string.settings_appearance_section_badges_desc)
+        )
+
         StreamBadgesSettingsSection()
 
-        OpenSettingsSectionHeader(title = stringResource(R.string.settings_appearance_section_cards))
+        // Section: Glass & cards
+        OpenSettingsSectionHeader(
+            title = stringResource(R.string.settings_appearance_section_cards),
+            description = stringResource(R.string.settings_appearance_section_cards_desc)
+        )
 
         // Glass material selector: Classic Frosted vs Apple Liquid Glass
         Column(
@@ -689,22 +713,6 @@ fun AppearanceSettingsPage(
         }
 
         OpenSettingsToggleRow(
-            title = stringResource(R.string.settings_reduce_motion_title),
-            subtitle = stringResource(R.string.settings_reduce_motion_appearance_subtitle),
-            checked = reduceMotion,
-            onCheckedChange = { viewModel.setReduceMotion(it) },
-            hazeState = hazeState
-        )
-
-        OpenSettingsToggleRow(
-            title = stringResource(R.string.settings_haptic_feedback_title),
-            subtitle = stringResource(R.string.settings_haptic_feedback_subtitle),
-            checked = hapticFeedbackEnabled,
-            onCheckedChange = { viewModel.setHapticFeedbackEnabled(it) },
-            hazeState = hazeState
-        )
-
-        OpenSettingsToggleRow(
             title = stringResource(R.string.settings_glass_blur_title),
             subtitle = stringResource(R.string.settings_glass_blur_subtitle),
             checked = uiBlurEnabled,
@@ -725,6 +733,28 @@ fun AppearanceSettingsPage(
             subtitle = stringResource(R.string.settings_progressive_blur_subtitle),
             checked = progressiveTopBlur,
             onCheckedChange = { viewModel.setProgressiveTopBlur(it) },
+            hazeState = hazeState
+        )
+
+        // Section: Motion, touch & display
+        OpenSettingsSectionHeader(
+            title = stringResource(R.string.settings_appearance_section_motion),
+            description = stringResource(R.string.settings_appearance_section_motion_desc)
+        )
+
+        OpenSettingsToggleRow(
+            title = stringResource(R.string.settings_reduce_motion_title),
+            subtitle = stringResource(R.string.settings_reduce_motion_appearance_subtitle),
+            checked = reduceMotion,
+            onCheckedChange = { viewModel.setReduceMotion(it) },
+            hazeState = hazeState
+        )
+
+        OpenSettingsToggleRow(
+            title = stringResource(R.string.settings_haptic_feedback_title),
+            subtitle = stringResource(R.string.settings_haptic_feedback_subtitle),
+            checked = hapticFeedbackEnabled,
+            onCheckedChange = { viewModel.setHapticFeedbackEnabled(it) },
             hazeState = hazeState
         )
 

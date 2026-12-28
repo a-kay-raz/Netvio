@@ -479,7 +479,8 @@ fun SettingsScaffold(
 @Composable
 fun OpenSettingsSectionHeader(
     title: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    description: String? = null
 ) {
     Column(
         modifier = modifier
@@ -492,9 +493,17 @@ fun OpenSettingsSectionHeader(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .padding(bottom = Dimens.spacing8)
+                .padding(bottom = if (description != null) Dimens.spacing4 else Dimens.spacing8)
                 .semantics { heading() }
         )
+
+        if (description != null) {
+            Text(
+                text = description,
+                style = AppGlassTypography.caption,
+                modifier = Modifier.padding(bottom = Dimens.spacing8)
+            )
+        }
 
         HorizontalDivider(
             thickness = SettingsTokens.HairlineWidth,

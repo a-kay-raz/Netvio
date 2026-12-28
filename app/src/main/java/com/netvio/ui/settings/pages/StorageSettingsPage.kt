@@ -285,7 +285,7 @@ fun StorageSettingsPage(
         ) {
             // Section label: "Local disk usage"
             Text(
-                text = "Local disk usage",
+                text = "Storage overview",
                 style = AppGlassTypography.sectionLabel.copy(color = NetvioColors.TextWhite45)
             )
 
@@ -472,7 +472,10 @@ fun StorageSettingsPage(
         val cacheLimitOptions = remember { listOf(250, 500, 1024, 2048) }
 
         // Section 1: Smart Auto-Cleanup & Cache Maintenance
-        OpenSettingsSectionHeader(title = "Cache Maintenance")
+        OpenSettingsSectionHeader(
+            title = "Cache cleanup",
+            description = "Automatic and manual cache clearing"
+        )
 
         OpenSettingsToggleRow(
             title = "Automatic cache cleanup",
@@ -596,7 +599,10 @@ fun StorageSettingsPage(
         )
 
         // Section 1B: Cache Breakdown by User Category
-        OpenSettingsSectionHeader(title = "Cache Breakdown")
+        OpenSettingsSectionHeader(
+            title = "What's using space",
+            description = "Size of each cache type on this device"
+        )
 
         val categoryEntries = remember {
             listOf(
@@ -632,7 +638,10 @@ fun StorageSettingsPage(
         }
 
         // Section 2: Downloads & Offline Storage
-        OpenSettingsSectionHeader(title = "Downloads & Offline Storage")
+        OpenSettingsSectionHeader(
+            title = "Downloads",
+            description = "Offline download rules and folder"
+        )
 
         OpenSettingsToggleRow(
             title = "Download over Wi-Fi only",
@@ -678,7 +687,10 @@ fun StorageSettingsPage(
         )
 
         // Section 3: Configuration Backup
-        OpenSettingsSectionHeader(title = "Configuration Backup")
+        OpenSettingsSectionHeader(
+            title = "Backup & restore",
+            description = "Export or import all settings and profiles as JSON"
+        )
 
         OpenSettingsRow(
             title = "Export configuration",

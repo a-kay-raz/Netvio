@@ -826,10 +826,14 @@ private fun Cs3Tab(
             item(key = "installed-header") {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Installed (${installedPlugins.size})",
+                    text = "Installed CS3 plugins (${installedPlugins.size})",
                     style = AppGlassTypography.sectionLabel.copy(
                         color = NetvioColors.TextWhite45
                     ).tabularNumbers()
+                )
+                Text(
+                    text = "On this device — tap a plugin for settings and providers",
+                    style = AppGlassTypography.caption
                 )
             }
             cs3PluginItems(
@@ -852,7 +856,7 @@ private fun Cs3Tab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Repositories (${repos.size})",
+                    text = "CS3 repositories (${repos.size})",
                     style = AppGlassTypography.sectionLabel.copy(
                         color = NetvioColors.TextWhite45
                     ).tabularNumbers()
@@ -1016,10 +1020,14 @@ private fun Cs3Tab(
         item {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Available plugins (${availablePlugins.size})",
+                text = "Available CS3 plugins (${availablePlugins.size})",
                 style = AppGlassTypography.sectionLabel.copy(
                     color = NetvioColors.TextWhite45
                 ).tabularNumbers()
+            )
+            Text(
+                text = "From your repositories — install to use them",
+                style = AppGlassTypography.caption
             )
         }
 
@@ -1548,7 +1556,7 @@ private fun AddonsTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Installed (${addons.size})",
+                    text = "Installed Stremio addons (${addons.size})",
                     style = AppGlassTypography.sectionLabel.copy(
                         color = NetvioColors.TextWhite45
                     ).tabularNumbers()

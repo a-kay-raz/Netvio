@@ -82,7 +82,7 @@ fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
     ),
     SettingsSearchEntry(
         id = "subtitles",
-        title = "Subtitles & Captions Styling",
+        title = "Caption look",
         description = "Customize caption presets, font, color, edge outline, backdrop, animation, and placement",
         category = SettingsCategory.General,
         page = SettingsPage.Playback,
@@ -151,7 +151,7 @@ fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
     ),
     SettingsSearchEntry(
         id = "card_scale",
-        title = "Card Scale Size",
+        title = "Poster size",
         description = "Adjust home catalog poster card dimensions (Compact, Balanced, Large)",
         category = SettingsCategory.General,
         page = SettingsPage.Appearance,
@@ -253,7 +253,7 @@ fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
     ),
     SettingsSearchEntry(
         id = "debrid",
-        title = "Debrid Cloud Services",
+        title = "Debrid (cloud torrent cache)",
         description = "Configure Real-Debrid, AllDebrid and TorBox for high-speed streaming",
         category = SettingsCategory.Ecosystem,
         page = SettingsPage.Integrations,

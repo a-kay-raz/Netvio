@@ -176,7 +176,10 @@ fun TypographySettingsPage(
 
         TypographyLiveStageCard(state = state)
 
-        OpenSettingsSectionHeader(title = "Built-in library")
+        OpenSettingsSectionHeader(
+            title = "App font",
+            description = "Pick a built-in font for the whole app"
+        )
 
         Column(
             modifier = Modifier
@@ -225,7 +228,10 @@ fun TypographySettingsPage(
         }
 
         Spacer(modifier = Modifier.height(6.dp))
-        OpenSettingsSectionHeader(title = "Pairing & scale")
+        OpenSettingsSectionHeader(
+            title = "Text size & pairing",
+            description = "Metadata font, text scaling and where custom fonts apply"
+        )
 
         // Condensed metadata font toggle (Oswald)
         TypographySwitchRow(
@@ -278,7 +284,10 @@ fun TypographySettingsPage(
         )
 
         Spacer(modifier = Modifier.height(6.dp))
-        OpenSettingsSectionHeader(title = "Custom font file")
+        OpenSettingsSectionHeader(
+            title = "Import your own font",
+            description = "Use a .ttf or .otf file from your device"
+        )
 
         // Upload dropzone button
         val zoneShape = RoundedCornerShape(16.dp)

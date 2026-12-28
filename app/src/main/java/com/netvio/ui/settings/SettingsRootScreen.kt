@@ -411,7 +411,7 @@ fun SettingsRootScreen(
 
                 // Group 1: General
                 item(key = "group_general_header") {
-                    SettingsSectionHeader(title = SettingsCategory.General.title)
+                    SettingsSectionHeader(title = SettingsCategory.General.title, description = SettingsCategory.General.description)
                 }
 
                 item(key = "row_appearance") {
@@ -472,7 +472,7 @@ fun SettingsRootScreen(
                 // Group 2: Ecosystem & Addons (Hidden for Kids)
                 if (SettingsPage.Plugins.isVisibleFor(activeProfile)) {
                     item(key = "group_ecosystem_header") {
-                        SettingsSectionHeader(title = SettingsCategory.Ecosystem.title)
+                        SettingsSectionHeader(title = SettingsCategory.Ecosystem.title, description = SettingsCategory.Ecosystem.description)
                     }
 
                     item(key = "row_plugins") {
@@ -547,7 +547,7 @@ fun SettingsRootScreen(
 
                 // Group 3: Advanced
                 item(key = "group_advanced_header") {
-                    SettingsSectionHeader(title = SettingsCategory.Advanced.title)
+                    SettingsSectionHeader(title = SettingsCategory.Advanced.title, description = SettingsCategory.Advanced.description)
                 }
 
                 item(key = "row_storage") {
@@ -623,7 +623,8 @@ fun SettingsRootScreen(
 @Composable
 private fun SettingsSectionHeader(
     title: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    description: String? = null
 ) {
     Column(
         modifier = modifier
@@ -637,6 +638,14 @@ private fun SettingsSectionHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.semantics { heading() }
         )
+
+        if (description != null) {
+            Spacer(modifier = Modifier.height(Dimens.spacing4))
+            Text(
+                text = description,
+                style = AppGlassTypography.caption
+            )
+        }
 
         Spacer(modifier = Modifier.height(Dimens.spacing8))
 

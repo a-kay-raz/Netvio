@@ -22,7 +22,10 @@ fun TvCompanionSettingsPage(
         onBack = onBack,
         modifier = modifier
     ) { _ ->
-        OpenSettingsSectionHeader(title = "TV Companion & Remote")
+        OpenSettingsSectionHeader(
+            title = "Pair & control your TV",
+            description = "Connect a TV, control playback and push setup"
+        )
 
         Spacer(modifier = Modifier.height(Dimens.spacing12))
 

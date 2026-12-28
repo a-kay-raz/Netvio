@@ -198,7 +198,10 @@ fun IntegrationsSettingsPage(
     ) { hazeState ->
 
         // Section 1: Debrid Cloud Services
-        OpenSettingsSectionHeader(title = "Debrid Cloud Services")
+        OpenSettingsSectionHeader(
+            title = "Debrid (cloud torrent cache)",
+            description = "Real-Debrid, AllDebrid & TorBox keys for cached torrent streams"
+        )
 
         OpenSettingsToggleRow(
             title = "Enable Debrid services",
@@ -443,7 +446,10 @@ fun IntegrationsSettingsPage(
         }
 
         // Section 2: Simkl Watchlist & History (Primary Tracker)
-        OpenSettingsSectionHeader(title = "Simkl Watchlist & History")
+        OpenSettingsSectionHeader(
+            title = "Simkl (watchlist & history)",
+            description = "Sync watched, watchlist and history with Simkl"
+        )
 
         val isSimklConnected = simklToken.isNotBlank()
         val simklSyncTelemetry = remember(isSimklConnected, isSimklSyncing, simklStatusMessage, simklLastSyncTimestamp) {
@@ -518,7 +524,10 @@ fun IntegrationsSettingsPage(
         }
 
         // Section 3: Trakt.tv Tracking
-        OpenSettingsSectionHeader(title = "Trakt.tv Tracking")
+        OpenSettingsSectionHeader(
+            title = "Trakt (watch tracking)",
+            description = "Sync watched, watchlist and resume points with Trakt"
+        )
 
         val isTraktConnected = traktToken.isNotBlank() || traktUsername.isNotBlank()
         val displayTraktUsername = traktUsername.ifBlank { "Trakt User" }
@@ -619,7 +628,10 @@ fun IntegrationsSettingsPage(
         val geminiBanner by viewModel.geminiBanner.collectAsState()
         var showGeminiKeySheet by remember { mutableStateOf(false) }
 
-        OpenSettingsSectionHeader(title = "Google AI Studio")
+        OpenSettingsSectionHeader(
+            title = "AI recommendations",
+            description = "Google AI Studio key for AI Discover recommendations"
+        )
 
         OpenSettingsRow(
             title = "API key for recommendations",
