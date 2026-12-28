@@ -13,11 +13,45 @@
 -keep class io.github.anilbeesetti.** { *; }
 -dontwarn io.github.anilbeesetti.**
 
-# AndroidX kept whole (same as StremBox): plugin/runtime
-# class lookup by name must keep resolving under R8.
--keep class androidx.** { *; }
--keep interface androidx.** { *; }
+# AndroidX: plugin-visible packages kept whole (CS3 plugin
+# dex looks host classes up by name); app-only packages
+# (media3, navigation, room, datastore, palette, material
+# icons) shrink/obfuscate normally for APK size.
+-keep class androidx.core.** { *; }
+-keep class androidx.lifecycle.** { *; }
+-keep class androidx.activity.** { *; }
+-keep class androidx.fragment.** { *; }
+-keep class androidx.appcompat.** { *; }
+-keep class androidx.savedstate.** { *; }
+-keep class androidx.collection.** { *; }
+-keep class androidx.annotation.** { *; }
+-keep class androidx.arch.core.** { *; }
+-keep class androidx.compose.runtime.** { *; }
+-keep class androidx.compose.ui.** { *; }
+-keep class androidx.compose.foundation.** { *; }
+-keep class androidx.compose.animation.** { *; }
+-keep class androidx.compose.material3.** { *; }
+-keep class androidx.recyclerview.** { *; }
+-keep class androidx.viewpager2.** { *; }
+-keep class androidx.coordinatorlayout.** { *; }
+-keep class androidx.customview.** { *; }
+-keep class androidx.drawerlayout.** { *; }
+-keep class androidx.slidingpanelayout.** { *; }
+-keep class androidx.emoji2.** { *; }
+-keep class androidx.vectordrawable.** { *; }
+-keep class androidx.transition.** { *; }
+-keep class androidx.cursoradapter.** { *; }
+-keep class androidx.loader.** { *; }
+-keep interface androidx.core.** { *; }
+-keep interface androidx.lifecycle.** { *; }
+-keep interface androidx.fragment.** { *; }
+-keep interface androidx.compose.runtime.** { *; }
+-keep interface androidx.compose.ui.** { *; }
+-keep interface androidx.compose.foundation.** { *; }
+-keep interface androidx.compose.animation.** { *; }
+-keep interface androidx.compose.material3.** { *; }
 -dontwarn androidx.**
+-dontwarn androidx.compose.ui.tooling.**
 
 # Kotlinx Serialization (@Serializable models across app & core)
 -keepattributes RuntimeVisibleAnnotations, AnnotationDefault
@@ -98,8 +132,6 @@
 -keep class me.xdrop.** { *; }
 -keep class com.uwetrottmann.** { *; }
 -keep class org.conscrypt.** { *; }
--keep class androidx.** { *; }
--keep interface androidx.** { *; }
 # Plugin UI classes extend Material widgets and look them up
 # by name; keeping only part of Material shrank the switches,
 # buttons, text fields and dialogs plugin settings build with.
