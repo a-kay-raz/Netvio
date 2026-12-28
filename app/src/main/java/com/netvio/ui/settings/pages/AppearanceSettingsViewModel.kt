@@ -14,7 +14,7 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
 
     private val prefs = PreferencesRepository.getInstance(application)
 
-    private val _cardScaleMode = kotlinx.coroutines.flow.MutableStateFlow(CardScaleMode.FLAGSHIP)
+    private val _cardScaleMode = kotlinx.coroutines.flow.MutableStateFlow(CardScaleMode.BALANCED)
     val cardScaleMode: StateFlow<CardScaleMode> = _cardScaleMode
 
     private val _navbarStyle = kotlinx.coroutines.flow.MutableStateFlow(NavbarStyle.FLOATING)
@@ -208,7 +208,7 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
 
     fun resetDefaults() {
         setNavbarStyle(NavbarStyle.FLOATING)
-        setCardScaleMode(CardScaleMode.FLAGSHIP)
+        setCardScaleMode(CardScaleMode.BALANCED)
         setSectionLabelStyle(SectionLabelStyle.AccentBar)
         setTop10Style(Top10Style.PosterTinted)
         setLongPressStyle(LongPressSheetStyle.GLASS_MENU)
