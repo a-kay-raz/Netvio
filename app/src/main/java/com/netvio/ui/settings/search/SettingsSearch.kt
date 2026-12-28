@@ -36,6 +36,15 @@ import com.netvio.ui.theme.*
 fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
     // Playback
     SettingsSearchEntry(
+        id = "player_engine",
+        title = "Player engine",
+        description = "Choose MPV or Exo (NextLib) player",
+        category = SettingsCategory.General,
+        page = SettingsPage.Playback,
+        keywords = listOf("player", "engine", "mpv", "exo", "nextlib"),
+        icon = Icons.Outlined.PlayCircleOutline
+    ),
+    SettingsSearchEntry(
         id = "stream_quality",
         title = "Default Stream Quality",
         description = "Set preferred resolution (Auto, 1080p, 720p, 480p)",

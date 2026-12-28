@@ -264,28 +264,65 @@ fun PlaybackSettingsPage(
             description = "Which player engine plays your streams"
         )
 
-        // 0. Player Engine Row: MPV default, Exo (NextLib) opt-in
-        OpenSettingsToggleRow(
-            title = "Exo player (NextLib)",
-            subtitle = if (playerEngine == com.netvio.data.preferences.PreferencesRepository.ENGINE_EXO) {
-                "Player \u00B7 Exo"
-            } else {
-                "Player \u00B7 MPV (default)"
-            },
-            checked = playerEngine == com.netvio.data.preferences.PreferencesRepository.ENGINE_EXO,
-            onCheckedChange = { useExo ->
-                settingsScope.launch {
-                    prefsRepo.setPlayerEngine(
-                        if (useExo) {
-                            com.netvio.data.preferences.PreferencesRepository.ENGINE_EXO
-                        } else {
-                            com.netvio.data.preferences.PreferencesRepository.ENGINE_MPV
-                        }
+        // 0. Player Engine selection: MPV default, Exo (NextLib) second engine
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    drawLine(
+                        color = SettingsTokens.HairlineDivider,
+                        start = Offset(0f, size.height),
+                        end = Offset(size.width, size.height),
+                        strokeWidth = SettingsTokens.HairlineWidth.toPx()
                     )
                 }
-            },
-            hazeState = hazeState
-        )
+                .padding(vertical = 15.dp)
+        ) {
+            Text(
+                text = "Player engine",
+                style = TextStyle(
+                    fontFamily = AppFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                    lineHeight = 19.sp,
+                    color = SettingsTokens.TextWhite96
+                )
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Choose which player plays your streams",
+                style = TextStyle(
+                    fontFamily = AppFontFamily,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = SettingsTokens.TextWhite54
+                )
+            )
+
+            MonochromeSegmentedPillRow(
+                options = listOf(
+                    com.netvio.data.preferences.PreferencesRepository.ENGINE_MPV,
+                    com.netvio.data.preferences.PreferencesRepository.ENGINE_EXO
+                ),
+                selected = playerEngine,
+                onSelected = { engine ->
+                    settingsScope.launch {
+                        prefsRepo.setPlayerEngine(engine)
+                    }
+                },
+                hazeState = hazeState,
+                labelProvider = { engine ->
+                    if (engine ==
+                        com.netvio.data.preferences.PreferencesRepository.ENGINE_EXO
+                    ) {
+                        "Exo (NextLib)"
+                    } else {
+                        "MPV"
+                    }
+                }
+            )
+        }
 
         // 3. Hardware Video Acceleration Row (Exo only: it
         // feeds the Exo SW/HW mapping; MPV uses its own
