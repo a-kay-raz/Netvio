@@ -378,9 +378,94 @@ object NetvioLog {
         }
 
         app("I", "Netvio", "App started, log capture on")
+        // Why did the previous process die? Our own logs cannot say:
+        // a low-memory / native kill leaves no line behind. The
+        // system records it (API 30+); read the latest exit once
+        // per start so the next kill is named, not guessed.
+        Thread({ logPreviousExit(context) }, "netvio-exit-reason").apply {
+            isDaemon = true
+            start()
+        }
         Thread({ readLogcat() }, "netvio-logcat").apply {
             isDaemon = true
             start()
+        }
+    }
+
+    /**
+     * Latest historical process exit (API 30+), logged to app logs
+     * once per distinct exit: the same timestamp is not re-logged
+     * on later starts. Runs off the main thread (binder call).
+     */
+    private fun logPreviousExit(context: Context) {
+        if (android.os.Build.VERSION.SDK_INT < 30) return
+        runCatching {
+            val am = context.getSystemService(
+                android.app.ActivityManager::class.java
+            ) ?: return
+            val exit = am.getHistoricalProcessExitReasons(
+                context.packageName, 0, 1
+            ).firstOrNull() ?: return
+            val prefs = context.getSharedPreferences(
+                "netvio_log_state", Context.MODE_PRIVATE
+            )
+            if (prefs.getLong("last_exit_ts", 0L) == exit.timestamp) return
+            prefs.edit().putLong("last_exit_ts", exit.timestamp).apply()
+
+            val reason = when (exit.reason) {
+                android.app.ApplicationExitInfo.REASON_UNKNOWN -> "UNKNOWN"
+                android.app.ApplicationExitInfo.REASON_EXIT_SELF -> "EXIT_SELF"
+                android.app.ApplicationExitInfo.REASON_SIGNALED -> "SIGNALED"
+                android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW_MEMORY"
+                android.app.ApplicationExitInfo.REASON_CRASH -> "CRASH"
+                android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "CRASH_NATIVE"
+                android.app.ApplicationExitInfo.REASON_ANR -> "ANR"
+                android.app.ApplicationExitInfo.REASON_INITIALIZATION_FAILURE ->
+                    "INITIALIZATION_FAILURE"
+                android.app.ApplicationExitInfo.REASON_PERMISSION_CHANGE ->
+                    "PERMISSION_CHANGE"
+                android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE ->
+                    "EXCESSIVE_RESOURCE_USAGE"
+                android.app.ApplicationExitInfo.REASON_USER_REQUESTED -> "USER_REQUESTED"
+                android.app.ApplicationExitInfo.REASON_USER_STOPPED -> "USER_STOPPED"
+                android.app.ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "DEPENDENCY_DIED"
+                android.app.ApplicationExitInfo.REASON_OTHER -> "OTHER"
+                else -> "REASON_${exit.reason}"
+            }
+            val importance = when (exit.importance) {
+                android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND ->
+                    "FOREGROUND"
+                android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE ->
+                    "FOREGROUND_SERVICE"
+                android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE ->
+                    "VISIBLE"
+                android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_PERCEPTIBLE ->
+                    "PERCEPTIBLE"
+                android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE ->
+                    "SERVICE"
+                android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED ->
+                    "CACHED"
+                android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_GONE ->
+                    "GONE"
+                else -> "IMPORTANCE_${exit.importance}"
+            }
+            val at = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+                .format(Date(exit.timestamp))
+            val level = when (exit.reason) {
+                android.app.ApplicationExitInfo.REASON_LOW_MEMORY,
+                android.app.ApplicationExitInfo.REASON_CRASH,
+                android.app.ApplicationExitInfo.REASON_CRASH_NATIVE,
+                android.app.ApplicationExitInfo.REASON_ANR,
+                android.app.ApplicationExitInfo.REASON_SIGNALED -> "W"
+                else -> "I"
+            }
+            app(
+                level, "Netvio",
+                "Previous exit reason=$reason importance=${exit.importance}($importance) " +
+                    "pssMb=${exit.pss / 1024} rssMb=${exit.rss / 1024} " +
+                    "status=${exit.status} at=$at " +
+                    "process=${exit.processName} desc=${exit.description ?: "-"}"
+            )
         }
     }
 
