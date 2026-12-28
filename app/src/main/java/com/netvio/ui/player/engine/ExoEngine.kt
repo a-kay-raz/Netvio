@@ -1121,10 +1121,13 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
             prefetchEndByte = 0L
         }
         val wasEnded = exo.playbackState == Player.STATE_ENDED
+        // Preserve the play intent across the seek itself:
+        // seek while playing resumes, seek while paused
+        // stays paused showing the landed frame.
+        val wasPlayWhenReady = exo.playWhenReady
         exo.seekTo(clamped)
-        if (wasEnded && clamped < duration) {
-            exo.playWhenReady = true
-        }
+        exo.playWhenReady = wasPlayWhenReady ||
+            (wasEnded && clamped < duration)
         poll()
     }
 

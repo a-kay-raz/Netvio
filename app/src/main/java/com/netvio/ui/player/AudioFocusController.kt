@@ -31,9 +31,22 @@ class AudioFocusController(
     private var pausedByTransientLoss = false
     private var ducked = false
 
+    // True while we hold focus. requestFocus() is called on
+    // every isPlaying false->true edge, and Exo toggles
+    // isPlaying around every seek's buffering phase, so a
+    // seek re-requested focus with a brand-new request and
+    // listener each time. The system then delivered
+    // AUDIOFOCUS_LOSS to the previous listener -- our own
+    // onFocusChange -- which paused the engine: seek on
+    // Exo landed paused and never resumed. MPV keeps
+    // isPlaying true through seek buffering, so it never
+    // re-requested. Holding focus must be idempotent.
+    private var focusHeld = false
+
     fun requestFocus(): Boolean {
+        if (focusHeld) return true
         val am = audioManager() ?: return false
-        return try {
+        val granted = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val attrs = AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -57,6 +70,8 @@ class AudioFocusController(
         } catch (_: Throwable) {
             false
         }
+        focusHeld = granted
+        return granted
     }
 
     fun abandonFocus() {
@@ -68,6 +83,7 @@ class AudioFocusController(
         } catch (_: Throwable) {
         }
         focusRequest = null
+        focusHeld = false
         pausedByTransientLoss = false
         if (ducked) {
             ducked = false
@@ -99,6 +115,9 @@ class AudioFocusController(
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS -> {
+                // Permanent loss: the next play must
+                // re-request instead of assuming we hold it.
+                focusHeld = false
                 if (ducked) {
                     ducked = false
                     onDuckVolume(1f)
