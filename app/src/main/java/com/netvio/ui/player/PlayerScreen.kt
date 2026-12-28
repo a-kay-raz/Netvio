@@ -957,7 +957,6 @@ fun PlayerScreen(
                 seasonNumber = uiState.seasonNumber,
                 episodeNumber = uiState.episodeNumber,
                 serverName = uiState.selectedServer?.serverName,
-                logoUrl = uiState.logoUrl,
                 genres = uiState.genres,
                 rating = uiState.rating,
                 contentRating = uiState.contentRating,
@@ -986,15 +985,6 @@ fun PlayerScreen(
                 onOpenAudio = { viewModel.openSidePanel(PlayerSidePanelType.AUDIO) },
                 onOpenSubtitles = { viewModel.openSidePanel(PlayerSidePanelType.SUBTITLES) },
                 onOpenQuality = { viewModel.openSidePanel(PlayerSidePanelType.VIDEO_QUALITY) },
-                onEnterPip = {
-                    if (isPipSupported) {
-                        try {
-                            PipController.onRequestPip?.invoke() ?: (activity as? MainActivity)?.enterPipMode()
-                        } catch (_: Exception) {}
-                    }
-                },
-                onOpenCast = { showCastPickerSheet = true },
-                onOpenExternalPlayer = { showCastPickerSheet = true },
                 onCycleAspectRatio = { viewModel.cycleAspectRatio() },
                 onSelectAspectRatio = { mode -> viewModel.setAspectRatio(mode) },
                 onSelectVideoDecoderMode = { mode -> viewModel.setVideoDecoderMode(mode) },
@@ -1003,6 +993,7 @@ fun PlayerScreen(
                 onNextEpisode = { viewModel.playNextEpisode() },
                 subtitlesActive = uiState.selectedSubtitle.id != "off" && !uiState.selectedSubtitle.label.equals("Off", ignoreCase = true),
                 hideRightQuickPills = rightOverlayActive,
+                onInteraction = { viewModel.resetAutoHideTimer() },
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
 
@@ -1641,7 +1632,6 @@ private fun PlayerBottomControlsWithProgress(
     seasonNumber: Int?,
     episodeNumber: Int?,
     serverName: String?,
-    logoUrl: String?,
     genres: List<String>,
     rating: String?,
     contentRating: String?,
@@ -1667,9 +1657,6 @@ private fun PlayerBottomControlsWithProgress(
     onOpenAudio: () -> Unit,
     onOpenSubtitles: () -> Unit,
     onOpenQuality: () -> Unit,
-    onEnterPip: () -> Unit,
-    onOpenCast: () -> Unit,
-    onOpenExternalPlayer: () -> Unit,
     onCycleAspectRatio: () -> Unit,
     onSelectAspectRatio: (AspectRatioMode) -> Unit,
     onSelectVideoDecoderMode: (VideoDecoderMode) -> Unit,
@@ -1678,6 +1665,7 @@ private fun PlayerBottomControlsWithProgress(
     onNextEpisode: () -> Unit,
     subtitlesActive: Boolean,
     hideRightQuickPills: Boolean,
+    onInteraction: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     // Only subscribe to the 20-50Hz progress stream while HUD is visible (or during scrubbing)
@@ -1702,7 +1690,6 @@ private fun PlayerBottomControlsWithProgress(
         seasonNumber = seasonNumber,
         episodeNumber = episodeNumber,
         serverName = serverName,
-        logoUrl = logoUrl,
         genres = genres,
         rating = rating,
         contentRating = contentRating,
@@ -1728,9 +1715,6 @@ private fun PlayerBottomControlsWithProgress(
         onOpenAudio = onOpenAudio,
         onOpenSubtitles = onOpenSubtitles,
         onOpenQuality = onOpenQuality,
-        onEnterPip = onEnterPip,
-        onOpenCast = onOpenCast,
-        onOpenExternalPlayer = onOpenExternalPlayer,
         onCycleAspectRatio = onCycleAspectRatio,
         onSelectAspectRatio = onSelectAspectRatio,
         onSelectVideoDecoderMode = onSelectVideoDecoderMode,
@@ -1739,6 +1723,7 @@ private fun PlayerBottomControlsWithProgress(
         onNextEpisode = onNextEpisode,
         subtitlesActive = subtitlesActive,
         hideRightQuickPills = hideRightQuickPills,
+        onInteraction = onInteraction,
         modifier = modifier
     )
 }

@@ -16,12 +16,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -58,7 +56,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.Forward10
 import androidx.compose.material.icons.outlined.Forward30
@@ -1277,30 +1274,19 @@ fun PlayerActionDock(
     onOpenSources: () -> Unit,
     onOpenAudio: () -> Unit = {},
     onOpenSubtitles: () -> Unit = {},
-    onOpenAudioSubtitles: (() -> Unit)? = null,
     onOpenQuality: (() -> Unit)? = null,
     selectedQuality: VideoQualityOption? = null,
     onOpenTuning: () -> Unit,
-    onOpenPip: (() -> Unit)? = null,
-    onOpenCast: (() -> Unit)? = null,
-    onOpenExternalPlayer: (() -> Unit)? = null,
-    onOpenInfo: (() -> Unit)? = null,
+    // PiP / cast / external-player live in the top bar only;
+    // the dock must not duplicate them.
+    onInteraction: () -> Unit = {},
     sleepTimerRemainingSeconds: Int? = null,
     currentPositionMs: Long = 0L,
     durationMs: Long = 0L,
     subtitlesActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    var isExpanded by remember { mutableStateOf(false) }
     var showRemainingTime by remember { mutableStateOf(false) }
-    val reduceMotion = LocalReduceMotion.current
-
-    // Chevron rotation 180 degrees via fluid rotational spring
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.80f, stiffness = 420f),
-        label = "dockChevronRotate"
-    )
 
     // Timecode format: elapsed / total or elapsed / -remaining
     val effectiveDuration = durationMs.coerceAtLeast(1L)
@@ -1326,10 +1312,7 @@ fun PlayerActionDock(
                 iconRes = R.drawable.ic_player_audio,
                 contentDescription = stringResource(R.string.player_audio_tracks_desc),
                 hasDot = activeSidePanel == PlayerSidePanelType.AUDIO,
-                onClick = {
-                    isExpanded = false
-                    if (onOpenAudioSubtitles != null) onOpenAudioSubtitles() else onOpenAudio()
-                }
+                onClick = onOpenAudio
             )
 
             // 2. Subtitles Button
@@ -1337,10 +1320,7 @@ fun PlayerActionDock(
                 iconRes = R.drawable.ic_player_subtitles,
                 contentDescription = stringResource(R.string.player_subtitles_desc),
                 hasDot = activeSidePanel == PlayerSidePanelType.SUBTITLES || subtitlesActive,
-                onClick = {
-                    isExpanded = false
-                    if (onOpenAudioSubtitles != null) onOpenAudioSubtitles() else onOpenSubtitles()
-                }
+                onClick = onOpenSubtitles
             )
 
             // Video Quality Button
@@ -1351,8 +1331,7 @@ fun PlayerActionDock(
                     contentDescription = stringResource(R.string.player_video_quality_desc),
                     hasDot = activeSidePanel == PlayerSidePanelType.VIDEO_QUALITY,
                     onClick = {
-                        isExpanded = false
-                        onOpenQuality()
+                            onOpenQuality()
                     }
                 )
             }
@@ -1363,7 +1342,6 @@ fun PlayerActionDock(
                 contentDescription = stringResource(R.string.player_stream_sources_desc),
                 hasDot = activeSidePanel == PlayerSidePanelType.SOURCES,
                 onClick = {
-                    isExpanded = false
                     onOpenSources()
                 }
             )
@@ -1375,8 +1353,7 @@ fun PlayerActionDock(
                     contentDescription = stringResource(R.string.player_episodes),
                     hasDot = isEpisodeSelectorOpen,
                     onClick = {
-                        isExpanded = false
-                        onOpenEpisodes()
+                            onOpenEpisodes()
                     }
                 )
             }
@@ -1388,114 +1365,9 @@ fun PlayerActionDock(
                 hasDot = activeSidePanel == PlayerSidePanelType.SETTINGS ||
                         activeSidePanel == PlayerSidePanelType.SLEEP_TIMER,
                 onClick = {
-                    isExpanded = false
                     onOpenTuning()
                 }
             )
-
-            // Expanded items with crisp asymmetric animation
-            AnimatedVisibility(
-                visible = isExpanded,
-                enter = if (reduceMotion) {
-                    fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
-                } else {
-                    expandHorizontally(
-                        animationSpec = tween(PlayerTokens.DockExpandDurationMs, easing = PlayerTokens.EaseOut)
-                    ) + fadeIn(tween(PlayerTokens.DockExpandDurationMs, easing = PlayerTokens.EaseOut))
-                },
-                exit = if (reduceMotion) {
-                    fadeOut(tween(PlayerTokens.ReduceMotionFadeOutMs))
-                } else {
-                    shrinkHorizontally(
-                        animationSpec = tween(PlayerTokens.DockCollapseDurationMs, easing = PlayerTokens.EaseIn)
-                    ) + fadeOut(tween(PlayerTokens.DockCollapseDurationMs, easing = PlayerTokens.EaseIn))
-                }
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing2)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = Dimens.spacing4)
-                            .width(HairlineWidth)
-                            .height(Dimens.spacing20)
-                            .background(NetvioColors.HairlineBorder)
-                    )
-
-                    if (onOpenPip != null) {
-                        DockBareIcon(
-                            iconRes = R.drawable.ic_player_pip,
-                            contentDescription = stringResource(R.string.player_pip_desc),
-                            hasDot = false,
-                            onClick = onOpenPip
-                        )
-                    }
-
-                    if (onOpenExternalPlayer != null) {
-                        DockBareIcon(
-                            iconRes = R.drawable.ic_player_external,
-                            contentDescription = stringResource(R.string.player_open_external_desc),
-                            hasDot = false,
-                            onClick = onOpenExternalPlayer
-                        )
-                    }
-
-                    if (onOpenCast != null) {
-                        DockBareIcon(
-                            iconRes = R.drawable.ic_player_cast,
-                            contentDescription = stringResource(R.string.player_cast_device_desc),
-                            hasDot = false,
-                            onClick = onOpenCast
-                        )
-                    }
-
-                    if (onOpenInfo != null) {
-                        DockBareIcon(
-                            icon = Icons.Outlined.Info,
-                            contentDescription = stringResource(R.string.player_info_desc),
-                            hasDot = false,
-                            onClick = onOpenInfo
-                        )
-                    }
-                }
-            }
-
-            // Expander Chevron inside 32 dp Video-Overlay Glass circle in 48 dp touch target
-            val expanderPressState = rememberLiquidPressState()
-            val expanderPressProgress = animateLiquidPressProgress(expanderPressState.isPressed)
-            Box(
-                modifier = Modifier
-                    .size(PlayerTokens.TouchTargetMin)
-                    .playerPressable(
-                        pressState = expanderPressState,
-                        liquidSwellScale = NetvioMotionTokens.LiquidButtonSwellScaleCircle,
-                        role = Role.Button,
-                        onClickLabel = if (isExpanded) "Collapse dock" else "Expand dock",
-                        onClick = { isExpanded = !isExpanded }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(PlayerTokens.SizeExpanderCircle)
-                        .videoOverlayGlass(
-                            shape = PlayerTokens.RadiusCircle,
-                            pressState = expanderPressState,
-                            pressProgress = expanderPressProgress
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ChevronRight,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier
-                            .size(Dimens.iconM)
-                            .graphicsLayer { rotationZ = chevronRotation }
-                    )
-                }
-            }
         }
 
         Spacer(modifier = Modifier.width(Dimens.spacing8))
@@ -1507,7 +1379,10 @@ fun PlayerActionDock(
                 .playerPressable(
                     role = Role.Button,
                     onClickLabel = "Toggle elapsed / remaining time",
-                    onClick = { showRemainingTime = !showRemainingTime }
+                    onClick = {
+                        showRemainingTime = !showRemainingTime
+                        onInteraction()
+                    }
                 ),
             contentAlignment = Alignment.CenterEnd
         ) {
@@ -1649,7 +1524,6 @@ fun PlayerBottomControls(
     seasonNumber: Int? = null,
     episodeNumber: Int? = null,
     serverName: String? = null,
-    logoUrl: String? = null,
     genres: List<String> = emptyList(),
     rating: String? = null,
     contentRating: String? = null,
@@ -1676,9 +1550,6 @@ fun PlayerBottomControls(
     onOpenQuality: (() -> Unit)? = null,
     onOpenAudio: (() -> Unit)? = null,
     onOpenSubtitles: (() -> Unit)? = null,
-    onOpenExternalPlayer: (() -> Unit)? = null,
-    onEnterPip: (() -> Unit)? = null,
-    onOpenCast: (() -> Unit)? = null,
     onCycleAspectRatio: (() -> Unit)? = null,
     onSelectAspectRatio: ((AspectRatioMode) -> Unit)? = null,
     onSelectVideoDecoderMode: ((VideoDecoderMode) -> Unit)? = null,
@@ -1687,6 +1558,9 @@ fun PlayerBottomControls(
     onNextEpisode: () -> Unit,
     subtitlesActive: Boolean = false,
     hideRightQuickPills: Boolean = false,
+    // HUD interaction (pill expand, timecode toggle) resets
+    // the auto-hide timer in the ViewModel.
+    onInteraction: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -1752,7 +1626,8 @@ fun PlayerBottomControls(
                 val hasContentRating = !contentRating.isNullOrBlank()
                 val topGenres = genres.filter { it.isNotBlank() }.take(2)
                 val hasGenres = topGenres.isNotEmpty()
-                val hasLogo = !logoUrl.isNullOrBlank()
+                // No title logo here: it lives in the top bar
+                // while loading only, never in two places.
 
                 Row(
                     modifier = Modifier
@@ -1762,18 +1637,6 @@ fun PlayerBottomControls(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
                 ) {
-                    if (hasLogo) {
-                        AsyncImage(
-                            model = logoUrl,
-                            contentDescription = mediaTitle,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .heightIn(min = 18.dp, max = 26.dp)
-                                .widthIn(max = 132.dp),
-                            alignment = Alignment.CenterStart
-                        )
-                    }
-
                     if (hasContentRating) {
                         Box(
                             modifier = Modifier
@@ -1825,7 +1688,7 @@ fun PlayerBottomControls(
                         }
                     }
 
-                    if (!hasLogo && hasGenres) {
+                    if (hasGenres) {
                         if (hasContentRating || hasRating) {
                             Dot()
                         }
@@ -1882,6 +1745,7 @@ fun PlayerBottomControls(
                                             isSpeedExpanded = false
                                             isDecoderExpanded = false
                                             isAspectExpanded = true
+                                            onInteraction()
                                         } else {
                                             onCycleAspectRatio?.invoke()
                                         }
@@ -2011,6 +1875,7 @@ fun PlayerBottomControls(
                                             isAspectExpanded = false
                                             isDecoderExpanded = false
                                             isSpeedExpanded = true
+                                            onInteraction()
                                         } else {
                                             onOpenSpeed()
                                         }
@@ -2144,6 +2009,7 @@ fun PlayerBottomControls(
                                             isAspectExpanded = false
                                             isSpeedExpanded = false
                                             isDecoderExpanded = true
+                                            onInteraction()
                                         }
                                     )
                                 ),
@@ -2312,9 +2178,7 @@ fun PlayerBottomControls(
                 onOpenAudio = { onOpenAudio?.invoke() ?: onOpenAudioSubtitles() },
                 onOpenSubtitles = { onOpenSubtitles?.invoke() ?: onOpenAudioSubtitles() },
                 onOpenTuning = onOpenSettings,
-                onOpenPip = onEnterPip,
-                onOpenCast = onOpenCast,
-                onOpenExternalPlayer = onOpenExternalPlayer,
+                onInteraction = onInteraction,
                 sleepTimerRemainingSeconds = sleepTimerRemainingSeconds,
                 currentPositionMs = currentPositionMs,
                 durationMs = durationMs,
