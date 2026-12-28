@@ -650,10 +650,10 @@ fun PlayerCenterCluster(
                 if (!isLiveStream) {
                     if (hasPreviousEpisode) {
                         val prevPressState = rememberLiquidPressState()
-                        val prevPressProgress = animateLiquidPressProgress(prevPressState.isPressed, enabled = !isSpinning)
+                        val prevPressProgress = animateLiquidPressProgress(prevPressState.isPressed, enabled = true)
                         val prevEpDesc = stringResource(R.string.player_prev_episode_desc)
                         val prevAlpha by animateFloatAsState(
-                            targetValue = if (isSpinning) 0.40f else 0.85f,
+                            targetValue = 0.85f,
                             animationSpec = if (reduceMotion) snap() else tween(PlayerTokens.ReduceMotionFadeInMs),
                             label = "prevEpAlpha"
                         )
@@ -662,7 +662,7 @@ fun PlayerCenterCluster(
                                 .size(episodeNavSize)
                                 .graphicsLayer { alpha = prevAlpha }
                                 .playerPressable(
-                                    enabled = !isSpinning,
+                                    enabled = true,
                                     pressState = prevPressState,
                                     liquidSwellScale = NetvioMotionTokens.LiquidButtonSwellScaleCircle,
                                     role = Role.Button,
@@ -723,7 +723,9 @@ fun PlayerCenterCluster(
                         modifier = Modifier
                             .size(playSize)
                             .playerPressable(
-                                enabled = !showBufferingSpinner,
+                                // Live while loading: tap flips
+                                // the pause intent (ViewModel).
+                                enabled = true,
                                 isWhiteElement = true,
                                 role = Role.Button,
                                 onClickLabel = playPauseLabel,
@@ -775,10 +777,10 @@ fun PlayerCenterCluster(
                     if (hasNextEpisode) {
                         Spacer(modifier = Modifier.width(epNavGap))
                         val nextPressState = rememberLiquidPressState()
-                        val nextPressProgress = animateLiquidPressProgress(nextPressState.isPressed, enabled = !isSpinning)
+                        val nextPressProgress = animateLiquidPressProgress(nextPressState.isPressed, enabled = true)
                         val nextEpDesc = stringResource(R.string.player_next_episode_desc)
                         val nextAlpha by animateFloatAsState(
-                            targetValue = if (isSpinning) 0.40f else 0.85f,
+                            targetValue = 0.85f,
                             animationSpec = if (reduceMotion) snap() else tween(PlayerTokens.ReduceMotionFadeInMs),
                             label = "nextEpAlpha"
                         )
@@ -787,7 +789,7 @@ fun PlayerCenterCluster(
                                 .size(episodeNavSize)
                                 .graphicsLayer { alpha = nextAlpha }
                                 .playerPressable(
-                                    enabled = !isSpinning,
+                                    enabled = true,
                                     pressState = nextPressState,
                                     liquidSwellScale = NetvioMotionTokens.LiquidButtonSwellScaleCircle,
                                     role = Role.Button,
@@ -864,7 +866,7 @@ private fun SeekIntervalButton(
     val shortLabel = if (isForward) "Forward ${intervalSeconds}s" else "Rewind ${intervalSeconds}s"
 
     val seekPressState = rememberLiquidPressState()
-    val seekPressProgress = animateLiquidPressProgress(seekPressState.isPressed, enabled = !dimmed)
+    val seekPressProgress = animateLiquidPressProgress(seekPressState.isPressed, enabled = true)
 
     Box(
         modifier = Modifier
@@ -874,7 +876,9 @@ private fun SeekIntervalButton(
                 this.alpha = alpha
             }
             .playerPressable(
-                enabled = !dimmed,
+                // Dimmed while buffering, but still tappable:
+                // the seek is queued by the engine/ViewModel.
+                enabled = true,
                 pressState = seekPressState,
                 liquidSwellScale = NetvioMotionTokens.LiquidButtonSwellScaleCircle,
                 role = Role.Button,

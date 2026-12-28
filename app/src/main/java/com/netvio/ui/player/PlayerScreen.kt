@@ -553,7 +553,13 @@ fun PlayerScreen(
             }
         }
 
-        // Video backdrop + TextureView source captured by LocalPlayerHazeState ONLY when an overlay needs live video glass
+        // The haze source wraps ONLY the startup backdrop.
+        // It must never wrap the engine SurfaceView: a
+        // SurfaceView inside a recorded haze layer loses its
+        // hole-punch and the video area renders black while
+        // audio/loading state keep moving. SurfaceView
+        // content is never captured by haze anyway.
+        Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -577,6 +583,7 @@ fun PlayerScreen(
             )
         }
 
+        }
         // Layer 1: Engine video surface. Both engines render
         // into a SurfaceView; aspect sizing is done here
         // (HW+ mediacodec_embed and Exo need view sizing,

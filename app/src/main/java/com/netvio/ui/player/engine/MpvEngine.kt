@@ -861,11 +861,26 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                 if (released || !active || gen != loadGeneration) return@execute
                 try {
                     val m = ensureMpvLocked()
-                    if (!surfaceAttached && surface.isValid) {
-                        m.attachSurface(surface)
+                    // The surface captured at call time can be
+                    // dead by the time this runs; fall back to
+                    // the holder's current surface so a pending
+                    // load is never silently stranded.
+                    val liveSurface = if (surface.isValid) {
+                        surface
+                    } else {
+                        surfaceView?.holder?.surface
+                    }
+                    if (!surfaceAttached && liveSurface?.isValid == true) {
+                        m.attachSurface(liveSurface)
                         surfaceAttached = true
                         m.setPropertyString("force-window", "yes")
                         m.setPropertyString("vo", mpvVo)
+                    } else if (!surfaceAttached) {
+                        android.util.Log.w(
+                            TAG,
+                            "Surface not valid yet; pending load " +
+                                "kept for surfaceCreated"
+                        )
                     }
                     if (surfaceAttached) {
                         if (w > 0 && h > 0 && lastSurfaceSize != "${w}x${h}") {

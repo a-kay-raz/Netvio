@@ -410,6 +410,14 @@ class PlayerViewModel(
     )
     private var activeRefreshableSource: com.netvio.core.streams.RefreshableSource? = null
     private var bufferingStallStartTime: Long? = null
+    // Unconditional startup watchdog: loading/buffering with
+    // no READY and no buffered/position growth must end in
+    // failover or the error screen, never a forever spinner.
+    // Independent of the smart-failover setting.
+    private var startupStallStartMs: Long? = null
+    private var startupStallBufferedMs: Long = 0L
+    private var startupStallPosMs: Long = 0L
+    private var loadingPauseIntent: Boolean = false
     private var transientIoRetryCount: Int = 0
     private var userExplicitServerSelection: Boolean = false
     // "addonId|url" key of the stream picked in the long-press stream picker, if any.
@@ -833,9 +841,14 @@ class PlayerViewModel(
     }
 
     fun attachSurface(view: SurfaceView) {
+        val previousView = attachedSurface
         attachedSurface = view
         val live = ensureEngine()
-        if (surfaceAttachedTo !== live) {
+        // Re-attach when the engine OR the SurfaceView
+        // instance changed: after activity recreate the
+        // remembered view is a new instance and the engine
+        // must not stay bound to the dead one.
+        if (surfaceAttachedTo !== live || previousView !== view) {
             live.attachSurface(view)
             surfaceAttachedTo = live
         }
@@ -3585,6 +3598,8 @@ class PlayerViewModel(
         activePlaybackSubtitles = subtitles
         activePlaybackIsOffline = isOffline
         suppressPauseSave = false
+        loadingPauseIntent = false
+        startupStallStartMs = null
         videoFrameRendered = false
         continuousPlayTimeMs = 0L
         failedAudioTrackIds.clear()
@@ -5269,8 +5284,15 @@ class PlayerViewModel(
     fun togglePlayPause() {
         val live = engine ?: return
         if (live.isPlaying.value) {
+            loadingPauseIntent = false
             live.pause()
+        } else if (_uiState.value.isLoading || _uiState.value.isBuffering) {
+            // Still loading: the tap flips the pause intent
+            // instead of being a dead button.
+            loadingPauseIntent = !loadingPauseIntent
+            if (loadingPauseIntent) live.pause() else live.play()
         } else {
+            loadingPauseIntent = false
             live.play()
         }
         resetAutoHideTimer()
@@ -5378,7 +5400,11 @@ class PlayerViewModel(
 
         seekDebounceJob?.cancel()
         seekDebounceJob = viewModelScope.launch {
-            delay(300L)
+            // Exo coalesces far seeks inside the engine
+            // (StremBox rule, 300ms last-target-only); a
+            // second 300ms debounce here made far seeks
+            // land after 600ms. MPV keeps the UI debounce.
+            if (live.kind != EngineKind.EXO) delay(300L)
             val seekTarget = pendingSeekTargetMs ?: newPos
             resumeGuard.onUserSeekRequested(seekTarget)
             awaitingReadySettle = true
@@ -5870,6 +5896,52 @@ class PlayerViewModel(
                         lastBufferedGrowthMs = nowMs
                     }
 
+                    // Unconditional startup watchdog (not gated
+                    // by smart failover): no READY and no
+                    // buffered/position growth for 45s (60s
+                    // while sources are still resolving) ends
+                    // in failover or the error screen instead
+                    // of a forever spinner with dead controls.
+                    val startupStalled = (isBuffering ||
+                        _uiState.value.isLoading) && !playing &&
+                        state != EnginePlaybackState.READY &&
+                        _uiState.value.userError == null &&
+                        !loadingPauseIntent
+                    if (startupStalled) {
+                        val stallStart = startupStallStartMs
+                        if (stallStart == null ||
+                            buffered > startupStallBufferedMs ||
+                            pos > startupStallPosMs
+                        ) {
+                            startupStallStartMs = nowMs
+                            startupStallBufferedMs = buffered
+                            startupStallPosMs = pos
+                        } else {
+                            val limitMs = if (
+                                _uiState.value.selectedServer == null
+                            ) {
+                                60_000L
+                            } else {
+                                45_000L
+                            }
+                            if (nowMs - stallStart >= limitMs) {
+                                startupStallStartMs = null
+                                android.util.Log.w(
+                                    "PlayerViewModel",
+                                    "Startup watchdog: no READY for " +
+                                        "${nowMs - stallStart}ms, " +
+                                        "buffered=${buffered}ms pos=${pos}ms"
+                                )
+                                fallbackToNextServer(
+                                    _uiState.value.selectedServer,
+                                    "Source did not start"
+                                )
+                            }
+                        }
+                    } else {
+                        startupStallStartMs = null
+                    }
+
                     // Smart failover stall watchdog. Progress
                     // signal is buffered-range growth (the
                     // engines own IO; no byte counters here).
@@ -6023,8 +6095,9 @@ class PlayerViewModel(
 
                     // Black screen recovery: playing past 2.5s
                     // with a video track but no first frame.
-                    if (_uiState.value.smartFailoverEnabled && playing &&
-                        pos > 2_500L && !videoFrameRendered
+                    if (playing && pos > 2_500L &&
+                        !videoFrameRendered &&
+                        _uiState.value.userError == null
                     ) {
                         val hasVideoTrack = lastEngineTracks.any {
                             it.kind == TrackKind.VIDEO

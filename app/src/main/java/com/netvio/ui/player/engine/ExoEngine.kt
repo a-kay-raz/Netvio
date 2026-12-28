@@ -678,12 +678,22 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     // the right byte range, no play-from-0-then-seek flash.
     override fun load(request: EngineLoadRequest) {
         if (released) return
+        // A coalesced far seek from the previous source must
+        // never land on the new one (StremBox cancels on
+        // startPlayback / episode switch).
+        pendingFarSeek?.let { handler.removeCallbacks(it) }
+        pendingFarSeek = null
         estimateSeekActive = false
         readyEmitted = false
         firstFrameEmitted = false
         qualityAuto = true
         _error.value = null
         _cues.value = emptyList()
+        // No stale duration/tracks/video size from the
+        // previous source on a black/failed load.
+        _durationMs.value = 0L
+        _tracks.value = emptyList()
+        _videoSize.value = null
         val startMs = if (request.startMs > 0L) {
             request.startMs
         } else {
