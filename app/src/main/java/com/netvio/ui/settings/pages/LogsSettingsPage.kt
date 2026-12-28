@@ -36,6 +36,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.netvio.core.logs.NetvioLog
 import com.netvio.ui.components.LocalSnackbarController
 import com.netvio.ui.settings.components.OpenSettingsSectionHeader
@@ -45,9 +50,9 @@ import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.ShapeM
 
-private enum class LogTab(val title: String) {
-    Player("Player logs"),
-    App("App logs")
+private enum class LogTab(val title: String, val filePrefix: String) {
+    Player("Player logs", "netvio-player-logs"),
+    App("App logs", "netvio-app-logs")
 }
 
 @Composable
@@ -121,10 +126,19 @@ fun LogsSettingsPage(
             }
             LogActionButton("Share") {
                 val text = if (tab == LogTab.Player) NetvioLog.playerText() else NetvioLog.appText()
+                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+                val fileName = "${tab.filePrefix}-$stamp.txt"
+                val dir = File(context.cacheDir, "logs").apply { mkdirs() }
+                val file = File(dir, fileName).apply { writeText(text) }
+                val uri = FileProvider.getUriForFile(
+                    context, "${context.packageName}.fileprovider", file
+                )
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "Netvio ${tab.title}")
-                    putExtra(Intent.EXTRA_TEXT, text)
+                    putExtra(Intent.EXTRA_SUBJECT, "Netvio ${tab.title} $stamp")
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_TEXT, fileName)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 context.startActivity(Intent.createChooser(intent, "Share ${tab.title}"))
             }

@@ -52,8 +52,10 @@
 
 ## 🎬 What is Netvio?
 
-> **Netvio** is a modern, open-source Android app for discovering, organizing, and **tracking movies, TV series, and anime**.
-> Built with Kotlin & Jetpack Compose with **Liquid & Frosted Obsidian Glass**, smooth spring motion, and zero clutter — with **17 Indian TMDB catalogs** front and center.
+> **Netvio** is a modern, open-source Android app for discovering, organizing, tracking, and **playing movies, TV series, and anime**.
+> Built with Kotlin & Jetpack Compose with **Liquid & Frosted Obsidian Glass**, smooth spring motion, and zero clutter — **Indian-first Home rows** (Top 10 Today, Popular Indian Web Series, Top Rated Indian Cinema, plus anime rows) out of the box, and every row under your control in the **Catalog Manager**.
+>
+> Two playback engines (**MPV** and **Exo**), **CS3 providers + Stremio addons** you install yourself, stream results ordered by **your own Stream selection rules**, and a built-in **Diagnostics** page with separate Player and App logs. English only, no donation prompts, no in-app updater — just the app.
 >
 > Netvio is an **unofficial fork** of the open-source [Euthopiar](https://github.com/TheARCreactorGUY/Euthopiar) project by **TheARCreactorGUY** — see [Disclaimer](#-disclaimer) and [Credits](#-credits).
 
@@ -89,16 +91,16 @@
 <td width="50%" valign="top">
 
 ### ▶️ Dual Player Engines — MPV + Exo
-Two full playback engines in one app: **MPV** (default) and **ExoPlayer with NextLib** FFmpeg extension. Switch anytime from **Settings → Playback**. Hardware/software decoding, audio & subtitle track selection, speed control, Picture-in-Picture, and offline download playback on both engines.
+Two full playback engines in one app: **MPV** (default, plain default settings) and **Exo**. Pick your engine in **Settings → Playback → Player** — a clear selection, not a toggle. Per-engine decoder choice (MPV Auto/HW/HW+/SW, Exo hardware acceleration), dialogue boost, Night mode, default volume lift, audio & subtitle track selection, speed control, Picture-in-Picture, and offline download playback on both engines. Source switches keep your exact position.
 
-### 🎯 Choose Stream with Sources Filter
-Long-press Play to open the **Choose Stream** sheet — every source grouped by provider with a **best-match hero card** and a single-row **Sources filter bar** (provider / audio / quality) to narrow links instantly.
+### 🎯 Choose Stream, Your Rules
+Long-press Play to open the **Choose Stream** sheet — every source grouped by provider with a **CS3 / Addon chip** on each group and a filter bar (provider / audio / quality). Results are ordered by your **Stream selection** configuration (max size, source type, order, quality), and the Play button auto-picks by the same rules. Wrong-title, wrong-episode, trailer/sample, and duplicate links are filtered out before they reach you.
 
 ### 🏠 Editorial Home & Top 10
-Full-bleed **Hero Carousel** with vertical rail indicators, live **Continue Watching** progress rows, **Indian TMDB catalogs**, and **Top 10 Today** highlights.
+Full-bleed **Hero Carousel** with vertical rail indicators, live **Continue Watching** progress rows, **Indian TMDB catalogs**, and **Top 10 Today** highlights. Poster sizes are Compact by default — Large and Balanced are one tap away in Appearance.
 
 ### 🇮🇳 Indian Catalogs & Catalog Manager
-**17 Indian TMDB catalogs** — Bollywood, Tollywood, Kollywood, Mollywood, Sandalwood, Indian web series, TV serials and more — plus a dedicated **Anime tab**. The **Catalog Manager** lets you reorder, rename, hide, or show every Home row.
+**17 Indian TMDB catalogs** — Bollywood, Tollywood, Kollywood, Mollywood, Sandalwood, Indian web series, TV serials and more — plus a dedicated **Anime tab**. Only a few rows are on Home by default; the **Catalog Manager** lets you reorder, rename, hide, or add every row, including rows from your installed CS3 providers.
 
 ### ✨ AI Discover
 Mood-based recommendations powered by **Gemini** with your own Google AI Studio API key — describe what you feel like watching and get picks in seconds.
@@ -125,7 +127,10 @@ Organize your library into personal collections with multi-profile support, PIN 
 Pair with your Android TV over local Wi-Fi for remote navigation, phone keyboard input, and synced tracking lists.
 
 ### 🎨 Personalization & Glass UI
-Switch between liquid and frosted glass styles, customize launcher icons, tune motion preferences, and tailor your library layout.
+Switch between liquid and frosted glass styles, customize launcher icons, tune motion preferences, and tailor your library layout. Player buttons, panels, and the Choose Stream sheet share the same neutral glass look as the navigation bar.
+
+### 🩺 Diagnostics
+**Settings → Diagnostics** keeps **Player logs** and **App logs** in separate tabs — copy, share (each tab saves under its own file name), or clear them. Secrets are removed before anything is stored.
 
 </td>
 </tr>
@@ -141,7 +146,7 @@ Switch between liquid and frosted glass styles, customize launcher icons, tune m
 
 Netvio ships with **no built-in content sources**. Add your own from **Settings → CS3 & Addons**:
 
-- **CS3 providers** — CloudStream `.cs3` providers from any repository you add, with full catalog, search, details, and stream support
+- **CS3 providers** — CloudStream `.cs3` providers from any repository you add (including `cloudstreamrepo://` links), with full catalog, search, details, stream, and plugin-settings support. Installed plugins get their own section, separate from available ones
 - **Stremio addons** — install any addon by its manifest URL
 
 </div>
@@ -214,9 +219,9 @@ cd Netvio
 ## 🗺️ Roadmap
 
 - [x] 🏠 Editorial home with vertical Hero rail, Top 10 & Indian TMDB catalogs
-- [x] ▶️ Dual player engines — MPV + ExoPlayer (NextLib) with in-settings switch
+- [x] ▶️ Dual player engines — MPV + Exo with in-settings selection
 - [x] 🔌 CS3 provider support + Stremio addon support
-- [x] 🎯 Choose Stream sheet with Sources filter bar
+- [x] 🎯 Choose Stream sheet ordered by your Stream selection rules, wrong links filtered
 - [x] 💬 Caption studio with external subtitle search
 - [x] ✨ AI Discover (Gemini, bring your own key)
 - [x] 🎨 Liquid & Frosted Obsidian Glass UI with custom launcher icons
