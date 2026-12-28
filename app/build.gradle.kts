@@ -162,6 +162,32 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.haze)
 
+    // CS3 plugin settings are Compose screens compiled against a
+    // newer Material3 than the app compiles with: IStreamFlare
+    // calls darkColorScheme-_VG5OTI$default (material3 1.4.0
+    // signature), absent from the BOM 2024.11 material3 1.3.1,
+    // so its settings dialog died with NoSuchMethodError on open.
+    // Align the runtime Compose stack with the StremBox host
+    // (BOM 2026.06.01: ui/foundation/animation/runtime 1.11.4,
+    // material3 1.4.0). runtimeOnly keeps app compilation on the
+    // proven BOM; conflict resolution puts the newer stack in
+    // the APK, and Compose libraries are binary compatible for
+    // code compiled against older versions.
+    runtimeOnly(platform("androidx.compose:compose-bom:2026.06.01"))
+    runtimeOnly("androidx.compose.runtime:runtime:1.11.4")
+    runtimeOnly("androidx.compose.runtime:runtime-saveable:1.11.4")
+    runtimeOnly("androidx.compose.ui:ui:1.11.4")
+    runtimeOnly("androidx.compose.ui:ui-graphics:1.11.4")
+    runtimeOnly("androidx.compose.ui:ui-text:1.11.4")
+    runtimeOnly("androidx.compose.foundation:foundation:1.11.4")
+    runtimeOnly("androidx.compose.foundation:foundation-layout:1.11.4")
+    runtimeOnly("androidx.compose.animation:animation:1.11.4")
+    runtimeOnly("androidx.compose.animation:animation-core:1.11.4")
+    runtimeOnly("androidx.compose.material3:material3:1.4.0")
+    // Compose 1.11 runtime classes are built with Kotlin 2.3;
+    // ship its stdlib so no 2.3-only stdlib call can miss.
+    runtimeOnly("org.jetbrains.kotlin:kotlin-stdlib:2.3.0")
+
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 

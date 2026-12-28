@@ -25,6 +25,13 @@
 # tradeoff accepted: a settings crash is worse.
 -keep class androidx.** { *; }
 -keep interface androidx.** { *; }
+# Explicit: plugin Compose settings call Material3 $default
+# synthetics by exact signature (darkColorScheme-_VG5OTI$default);
+# never strip or rename them.
+-keep class androidx.compose.material3.** { *; }
+-keepclassmembers class androidx.compose.material3.** {
+    *** *$default(...);
+}
 # Coil3: plugin Compose settings may build AsyncImage against
 # the host Coil; obfuscating it breaks that resolution.
 -keep class coil3.** { *; }
