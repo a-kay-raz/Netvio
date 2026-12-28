@@ -1792,7 +1792,8 @@ fun MediaDetailsScreen(
                 },
                 onStreamSelected = { stream ->
                     handlePlayWithStream(detail, linkSheetEpisode, stream)
-                }
+                },
+                hazeState = detailsHazeState
             )
         }
 

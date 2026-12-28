@@ -10,16 +10,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -34,9 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -86,9 +81,10 @@ import com.netvio.ui.player.PlayerTokens
 import com.netvio.ui.player.SmartStreamSelection
 import com.netvio.ui.player.sheetGlass
 import com.netvio.ui.player.videoOverlayGlass
-import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.pressable
+import com.netvio.ui.components.EuthopiarSlideUpSheet
+import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -96,8 +92,8 @@ import kotlinx.coroutines.withContext
  * Stream picker sheet, opened by long-pressing the Play button (or an episode's
  * play control). Loads the same streams the player would auto-pick, grouped by
  * addon, and hands the tapped stream back so the player plays that exact stream
- * instead of auto-picking one. Follows the DownloadSourcesSheet ModalBottomSheet
- * styling (shape, background, scrim, drag handle).
+ * instead of auto-picking one. In-window slide-up sheet with haze backdrop
+ * blur over the details poster.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,7 +102,8 @@ fun LinkSelectionSheet(
     episode: EpisodeItem? = null,
     onDismiss: () -> Unit,
     onStreamSelected: (StreamItem) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hazeState: HazeState? = null
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -198,8 +195,6 @@ fun LinkSelectionSheet(
         }
     }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val isAmoled = LocalAmoledMode.current
 
     val onRetry = {
         StreamsRepository.load(
@@ -223,40 +218,14 @@ fun LinkSelectionSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(
-            topStart = DownloadTokens.sheetCornerRadius,
-            topEnd = DownloadTokens.sheetCornerRadius
-        ),
-        containerColor = if (isAmoled) {
-            PlayerTokens.PlayerPanelGlazeAmoled
-        } else {
-            PlayerTokens.PlayerPanelGlazeDark
-        },
-        scrimColor = DownloadTokens.scrimColor,
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(
-                            width = DownloadTokens.dragHandleWidth,
-                            height = DownloadTokens.dragHandleHeight
-                        )
-                        .background(
-                            color = DownloadTokens.dragHandleColor,
-                            shape = RoundedCornerShape(2.dp)
-                        )
-                )
-            }
-        },
-        modifier = modifier
+    // In-window slide-up sheet (not a separate ModalBottomSheet window) so
+    // haze can sample the details poster behind it: real backdrop blur.
+    EuthopiarSlideUpSheet(
+        onDismiss = onDismiss,
+        modifier = modifier,
+        heightRatio = DownloadTokens.sheetMaxHeightRatio,
+        hazeState = hazeState,
+        paneTitleText = "Choose Stream"
     ) {
         LinkSelectionContent(
             title = subtitleText,
@@ -393,7 +362,6 @@ fun LinkSelectionContent(
                 top = DownloadTokens.contentPaddingTop,
                 bottom = DownloadTokens.contentPaddingBottom
             )
-            .windowInsetsPadding(WindowInsets.navigationBars)
     ) {
         // Pinned Header: Line 1 (title · episode), Line 2 ("Choose Stream" 30sp Medium)
         Column(modifier = Modifier.fillMaxWidth()) {

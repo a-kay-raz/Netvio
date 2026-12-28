@@ -99,10 +99,10 @@ object EuthopiarLiquidGlassTokens {
     const val ProminentLightPressedTintAlpha: Float = 0.92f
 
     // Optical Glaze Tints (clear dark water-crystal transmission matching iPadOS Liquid Glass)
-    val GlazeDark: Color = Color(0xFF14161D).copy(alpha = 0.24f)
-    val GlazeAmoled: Color = Color(0xFF0A0C12).copy(alpha = 0.30f)
-    val BackdropBaseDark: Color = Color(0xFF101218)
-    val BackdropBaseAmoled: Color = Color(0xFF06070B)
+    val GlazeDark: Color = Color(0xFF181818).copy(alpha = 0.24f)
+    val GlazeAmoled: Color = Color(0xFF0D0D0D).copy(alpha = 0.30f)
+    val BackdropBaseDark: Color = Color(0xFF131313)
+    val BackdropBaseAmoled: Color = Color(0xFF080808)
 
     // Crystal optical transmission for inline non-nested buttons (zero Frosted Haze grain in Liquid mode)
     val CrystalBlurRadius: Dp = 2.8.dp
@@ -113,7 +113,7 @@ object EuthopiarLiquidGlassTokens {
     val DialogCrystalBlurRadius: Dp = 20.dp
     const val DialogCrystalNoiseFactor: Float = 0f
     const val DialogScrimAlpha: Float = 0.44f
-    val DialogScrimTint: Color = Color(0xFF04060B)
+    val DialogScrimTint: Color = Color(0xFF070707)
     const val DialogOverlayLiftAlpha: Float = 0.12f
     const val DialogBodyGlazeDarkAlpha: Float = 0.52f
     const val DialogBodyGlazeAmoledAlpha: Float = 0.58f
@@ -134,7 +134,7 @@ object EuthopiarLiquidGlassTokens {
     const val DialogDomeTopAlpha: Float = 0.05f
 
     // API 31–32 / Disabled Fallback Haze (preserves Apple clarity when AGSL unavailable)
-    val FallbackHazeTint: Color = Color(0xFF0E1016).copy(alpha = 0.38f)
+    val FallbackHazeTint: Color = Color(0xFF111111).copy(alpha = 0.38f)
     val FallbackHazeBlur: Dp = 20.dp
     const val FallbackHazeNoise: Float = 0.018f
 
@@ -157,14 +157,14 @@ object EuthopiarLiquidGlassTokens {
             )
             LiquidGlassVariant.DARK_CRYSTAL -> listOf(
                 HazeTint(
-                    color = Color(0xFFC4CEE2).copy(alpha = 0.24f + 0.14f * t),
+                    color = Color(0xFFD1D1D1).copy(alpha = 0.24f + 0.14f * t),
                     blendMode = androidx.compose.ui.graphics.BlendMode.Overlay
                 ),
                 HazeTint(
                     color = if (isAmoled) {
-                        Color(0xFF0B0E16).copy(alpha = (0.28f - 0.08f * t).coerceAtLeast(0.14f))
+                        Color(0xFF101010).copy(alpha = (0.28f - 0.08f * t).coerceAtLeast(0.14f))
                     } else {
-                        Color(0xFF121622).copy(alpha = (ButtonCrystalBlurRadiusAlphaTint - 0.06f * t).coerceAtLeast(0.12f))
+                        Color(0xFF191919).copy(alpha = (ButtonCrystalBlurRadiusAlphaTint - 0.06f * t).coerceAtLeast(0.12f))
                     }
                 )
             )
@@ -179,14 +179,14 @@ object EuthopiarLiquidGlassTokens {
     fun dialogHazeTints(isAmoled: Boolean, overlayDepth: Int = 0): List<HazeTint> {
         val scrimAlpha = if (overlayDepth > 0) DialogScrimAlpha * NestedScrimMultiplier else DialogScrimAlpha
         val bodyColor = if (isAmoled) {
-            Color(0xFF0A0E16).copy(alpha = DialogBodyGlazeAmoledAlpha)
+            Color(0xFF0F0F0F).copy(alpha = DialogBodyGlazeAmoledAlpha)
         } else {
-            Color(0xFF141822).copy(alpha = DialogBodyGlazeDarkAlpha)
+            Color(0xFF1A1A1A).copy(alpha = DialogBodyGlazeDarkAlpha)
         }
         return listOf(
             HazeTint(color = DialogScrimTint.copy(alpha = scrimAlpha)),
             HazeTint(
-                color = Color(0xFFC4CEE2).copy(alpha = DialogOverlayLiftAlpha),
+                color = Color(0xFFD1D1D1).copy(alpha = DialogOverlayLiftAlpha),
                 blendMode = androidx.compose.ui.graphics.BlendMode.Overlay
             ),
             HazeTint(color = bodyColor)
@@ -200,14 +200,14 @@ object EuthopiarLiquidGlassTokens {
     fun sheetHazeTints(isAmoled: Boolean, overlayDepth: Int = 0): List<HazeTint> {
         val scrimAlpha = if (overlayDepth > 0) DialogScrimAlpha * NestedScrimMultiplier else DialogScrimAlpha
         val bodyColor = if (isAmoled) {
-            Color(0xFF0A0E16).copy(alpha = SheetBodyGlazeAmoledAlpha)
+            Color(0xFF0F0F0F).copy(alpha = SheetBodyGlazeAmoledAlpha)
         } else {
-            Color(0xFF121620).copy(alpha = SheetBodyGlazeDarkAlpha)
+            Color(0xFF181818).copy(alpha = SheetBodyGlazeDarkAlpha)
         }
         return listOf(
             HazeTint(color = DialogScrimTint.copy(alpha = scrimAlpha)),
             HazeTint(
-                color = Color(0xFFC4CEE2).copy(alpha = SheetOverlayLiftAlpha),
+                color = Color(0xFFD1D1D1).copy(alpha = SheetOverlayLiftAlpha),
                 blendMode = androidx.compose.ui.graphics.BlendMode.Overlay
             ),
             HazeTint(color = bodyColor)
@@ -216,20 +216,20 @@ object EuthopiarLiquidGlassTokens {
 
     fun sheetWindowFill(isAmoled: Boolean, blurEnabled: Boolean): Color =
         if (blurEnabled) {
-            if (isAmoled) Color(0xFF0A0E16).copy(alpha = SheetWindowFillAmoledAlpha)
-            else Color(0xFF121620).copy(alpha = SheetWindowFillDarkAlpha)
+            if (isAmoled) Color(0xFF0F0F0F).copy(alpha = SheetWindowFillAmoledAlpha)
+            else Color(0xFF181818).copy(alpha = SheetWindowFillDarkAlpha)
         } else {
-            if (isAmoled) Color(0xFF0B0D12).copy(alpha = 0.96f)
-            else Color(0xFF161A24).copy(alpha = 0.96f)
+            if (isAmoled) Color(0xFF0E0E0E).copy(alpha = 0.96f)
+            else Color(0xFF1C1C1C).copy(alpha = 0.96f)
         }
 
     fun dialogWindowFill(isAmoled: Boolean, blurEnabled: Boolean): Color =
         if (blurEnabled) {
-            if (isAmoled) Color(0xFF0A0E16).copy(alpha = DialogWindowFillAmoledAlpha)
-            else Color(0xFF141822).copy(alpha = DialogWindowFillDarkAlpha)
+            if (isAmoled) Color(0xFF0F0F0F).copy(alpha = DialogWindowFillAmoledAlpha)
+            else Color(0xFF1A1A1A).copy(alpha = DialogWindowFillDarkAlpha)
         } else {
-            if (isAmoled) Color(0xFF0B0D12).copy(alpha = 0.94f)
-            else Color(0xFF161A24).copy(alpha = 0.94f)
+            if (isAmoled) Color(0xFF0E0E0E).copy(alpha = 0.94f)
+            else Color(0xFF1C1C1C).copy(alpha = 0.94f)
         }
 
     fun glazeFill(
@@ -319,12 +319,12 @@ typealias NetvioLiquidGlassTokens = EuthopiarLiquidGlassTokens
  */
 object EuthopiarHeaderLiquidTokens {
     val Preset: LiquidGlassPreset = LiquidGlassPreset.HEADER_BAR
-    val GlazeDark: Color = Color(0xFF161922).copy(alpha = 0.26f)
-    val GlazeAmoled: Color = Color(0xFF0D0F16).copy(alpha = 0.32f)
-    val BackdropBaseDark: Color = Color(0xFF101218)
-    val BackdropBaseAmoled: Color = Color(0xFF06070B)
-    val RimColor: Color = Color(0xFFB4BCCB)
-    val BottomSheenColor: Color = Color(0xFF9EA6B6).copy(alpha = 0.05f)
+    val GlazeDark: Color = Color(0xFF1B1B1B).copy(alpha = 0.26f)
+    val GlazeAmoled: Color = Color(0xFF111111).copy(alpha = 0.32f)
+    val BackdropBaseDark: Color = Color(0xFF131313)
+    val BackdropBaseAmoled: Color = Color(0xFF080808)
+    val RimColor: Color = Color(0xFFBEBEBE)
+    val BottomSheenColor: Color = Color(0xFFA9A9A9).copy(alpha = 0.05f)
     const val BottomRimAlphaDark: Float = 0.38f
     const val BottomRimAlphaAmoled: Float = 0.32f
     const val BottomRimFalloff: Float = 1.65f

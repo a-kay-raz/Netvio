@@ -89,7 +89,7 @@ object PlayerTokens {
     /** Video-Overlay Glass: nav-bar glaze hue, denser than nav (less bleed), hairline */
     val VideoOverlayGlassBase = Color.Black.copy(alpha = 0.36f)
     // Combined single composite color for fast rendering without multi-pass over video
-    val VideoOverlayGlassFill = Color(0x6A121216)
+    val VideoOverlayGlassFill = Color(0x6A131313)
     val VideoOverlayGlassBorder = NetvioColors.HairlineBorder
 
     // Nav-bar glass reference (FloatingNavbar LiquidGlassBackdropLayer,
@@ -103,10 +103,10 @@ object PlayerTokens {
     const val PlayerGlassRimHighlightAlpha: Float = 0.36f
     const val PlayerGlassInnerRimBleed: Float = 0.14f
     const val PlayerGlassSheenTopAlpha: Float = 0.022f
-    val PlayerGlassGlazeDark = Color(0xFF14161D).copy(alpha = 0.50f)
-    val PlayerGlassGlazeAmoled = Color(0xFF0A0C12).copy(alpha = 0.56f)
-    val PlayerPanelGlazeDark = Color(0xFF121620).copy(alpha = 0.76f)
-    val PlayerPanelGlazeAmoled = Color(0xFF0A0E16).copy(alpha = 0.80f)
+    val PlayerGlassGlazeDark = Color(0xFF181818).copy(alpha = 0.58f)
+    val PlayerGlassGlazeAmoled = Color(0xFF0D0D0D).copy(alpha = 0.62f)
+    val PlayerPanelGlazeDark = Color(0xFF181818).copy(alpha = 0.76f)
+    val PlayerPanelGlazeAmoled = Color(0xFF0F0F0F).copy(alpha = 0.80f)
     const val PlayerPanelOverlayLiftAlpha: Float = 0.08f
     const val PlayerPanelRimHighlightAlpha: Float = 0.30f
 
@@ -398,7 +398,7 @@ fun Context.isLowEndDevice(): Boolean = isLowEndHardware()
 
 /**
  * Nav-bar style layered glass for player surfaces, drawn without any
- * backdrop capture: glaze fill, cool overlay lift, top sheen and a
+ * backdrop capture: glaze fill, neutral overlay lift, top sheen and a
  * specular rim stroke (nav values scaled by [PlayerTokens.NavGlassBleedScale]
  * for slightly less bleed). True backdrop blur is impossible over the
  * SurfaceView hole-punch (haze/AGSL never see the video frame, and
@@ -431,11 +431,11 @@ private fun Modifier.playerNavGlass(
         .drawBehind {
             drawRect(fill)
             if (rich) {
-                // Cool overlay lift (nav crystalHazeTints Overlay layer, weaker).
+                // Neutral overlay lift (nav crystalHazeTints Overlay layer, weaker, no color cast).
                 drawRect(
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            Color(0xFFC4CEE2).copy(alpha = overlayLiftAlpha + press * 0.06f),
+                            Color(0xFFD1D1D1).copy(alpha = overlayLiftAlpha + press * 0.06f),
                             Color.Transparent
                         ),
                         start = Offset(0f, 0f),
@@ -470,7 +470,7 @@ private fun Modifier.playerNavGlass(
                     drawPath(path, rimBrush, style = Stroke(width = 0.9.dp.toPx()))
                     drawPath(
                         path,
-                        Color(0xFFC4CEE2).copy(alpha = PlayerTokens.PlayerGlassInnerRimBleed),
+                        Color(0xFFD1D1D1).copy(alpha = PlayerTokens.PlayerGlassInnerRimBleed),
                         style = Stroke(width = 1.9.dp.toPx())
                     )
                 }

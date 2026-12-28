@@ -144,24 +144,24 @@ object NetvioGlassTokens {
         isAmoled: Boolean = false
     ): Color = when (material) {
         AppleHazeMaterial.ULTRA_THIN -> if (isAmoled) {
-            Color(0xFF0E1017).copy(alpha = 0.24f)
+            Color(0xFF121212).copy(alpha = 0.24f)
         } else {
-            Color(0xFF141824).copy(alpha = 0.18f)
+            Color(0xFF1B1B1B).copy(alpha = 0.18f)
         }
         AppleHazeMaterial.THIN -> if (isAmoled) {
-            Color(0xFF0E1017).copy(alpha = 0.36f)
+            Color(0xFF121212).copy(alpha = 0.36f)
         } else {
-            Color(0xFF151924).copy(alpha = 0.28f)
+            Color(0xFF1B1B1B).copy(alpha = 0.28f)
         }
         AppleHazeMaterial.REGULAR -> if (isAmoled) {
-            Color(0xFF0C0E14).copy(alpha = 0.66f)
+            Color(0xFF0F0F0F).copy(alpha = 0.66f)
         } else {
-            Color(0xFF141720).copy(alpha = 0.56f)
+            Color(0xFF191919).copy(alpha = 0.56f)
         }
         AppleHazeMaterial.THICK -> if (isAmoled) {
-            Color(0xFF090B10).copy(alpha = 0.82f)
+            Color(0xFF0C0C0C).copy(alpha = 0.82f)
         } else {
-            Color(0xFF11131B).copy(alpha = 0.74f)
+            Color(0xFF151515).copy(alpha = 0.74f)
         }
     }
 
@@ -171,10 +171,10 @@ object NetvioGlassTokens {
         customFill: Color? = null
     ): List<HazeTint> {
         val overlayColor = when (material) {
-            AppleHazeMaterial.ULTRA_THIN -> Color(0xFFC8D2E8).copy(alpha = 0.18f)
-            AppleHazeMaterial.THIN -> Color(0xFFC4CEE2).copy(alpha = 0.20f)
-            AppleHazeMaterial.REGULAR -> Color(0xFFB4BED2).copy(alpha = 0.20f)
-            AppleHazeMaterial.THICK -> Color(0xFFA2ACC0).copy(alpha = 0.16f)
+            AppleHazeMaterial.ULTRA_THIN -> Color(0xFFD6D6D6).copy(alpha = 0.18f)
+            AppleHazeMaterial.THIN -> Color(0xFFD1D1D1).copy(alpha = 0.20f)
+            AppleHazeMaterial.REGULAR -> Color(0xFFC1C1C1).copy(alpha = 0.20f)
+            AppleHazeMaterial.THICK -> Color(0xFFAFAFAF).copy(alpha = 0.16f)
         }
         val fillColor = customFill ?: appleDarkFillColor(material, isAmoled)
         return listOf(
@@ -372,14 +372,14 @@ object EuthopiarHeaderHazeTokens {
 
     fun tints(isAmoled: Boolean): List<HazeTint> = listOf(
         HazeTint(
-            color = Color(0xFFA6AEBF).copy(alpha = 0.16f),
+            color = Color(0xFFB1B1B1).copy(alpha = 0.16f),
             blendMode = androidx.compose.ui.graphics.BlendMode.Overlay
         ),
         HazeTint(
             color = if (isAmoled) {
-                Color(0xFF0C0E14).copy(alpha = 0.56f)
+                Color(0xFF0F0F0F).copy(alpha = 0.56f)
             } else {
-                Color(0xFF151822).copy(alpha = 0.48f)
+                Color(0xFF1A1A1A).copy(alpha = 0.48f)
             }
         )
     )
