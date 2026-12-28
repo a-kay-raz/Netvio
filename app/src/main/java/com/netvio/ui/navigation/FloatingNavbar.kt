@@ -1623,7 +1623,7 @@ fun FrostedNavigationRail(
                 ) {
                     if (style == NavbarStyle.DOCKED && !isCompactHeight) {
                         Text(
-                            text = "N",
+                            text = "E",
                             style = AppTypography.titleLarge,
                             fontWeight = FontWeight.Black,
                             color = NetvioColors.TextWhite88,
