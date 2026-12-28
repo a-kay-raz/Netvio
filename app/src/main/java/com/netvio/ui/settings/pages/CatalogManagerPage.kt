@@ -2,19 +2,23 @@ package com.netvio.ui.settings.pages
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
@@ -31,10 +36,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.netvio.ui.components.NetvioGlassDialog
+import com.netvio.ui.components.NuvioLoadingIndicator
 import com.netvio.ui.settings.components.OpenSettingsSectionHeader
 import com.netvio.ui.settings.components.SettingsResetPill
 import com.netvio.ui.settings.components.SettingsScaffold
+import com.netvio.ui.settings.components.settingsPressable
 import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.AppHeadingFontFamily
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
+import com.netvio.ui.theme.ShapeL
+import com.netvio.ui.theme.ShapeM
 
 private enum class CatalogManagerTab {
     ON_HOME,
@@ -42,7 +54,7 @@ private enum class CatalogManagerTab {
 }
 
 /**
- * Catalog Manager (Settings -> Reorder Catalogs), Nuvio-style.
+ * Catalog Manager (Settings -> Catalog Manager).
  *
  * On Home: the catalog rows shown on Home, in the order Home draws them.
  * Move them with the arrow buttons, hide a row with the eye button, or
@@ -84,110 +96,167 @@ fun CatalogManagerPage(
     }
 
     SettingsScaffold(
-        title = "Reorder Catalogs",
+        title = "Catalog Manager",
         onBack = onBack,
         modifier = modifier
     ) { hazeState ->
 
-        Text(
-            text = "Choose which catalog rows appear on Home, put them in order, " +
-                "or rename them. Hidden rows stay searchable and their addons stay installed.",
-            style = TextStyle(
-                fontFamily = AppFontFamily,
-                fontWeight = FontWeight.Normal,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                color = Color.White.copy(alpha = 0.6f)
-            ),
+        // Summary card: live counts + what this page does.
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 16.dp)
-        )
-
-        // Find & Edit search field
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color.White.copy(alpha = 0.06f))
-                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .clip(ShapeL)
+                .background(NetvioColors.SurfaceLow)
+                .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeL)
+                .padding(Dimens.spacing20),
+            verticalArrangement = Arrangement.spacedBy(Dimens.spacing16)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Outlined.Search,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.5f),
-                    modifier = Modifier.size(18.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+            ) {
+                CatalogManagerStat(
+                    value = onHomeItems.size.toString(),
+                    label = "On Home",
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.width(10.dp))
-                Box(modifier = Modifier.weight(1f)) {
-                    if (searchQuery.isEmpty()) {
-                        Text(
-                            text = "Find a catalog",
-                            style = TextStyle(
-                                fontFamily = AppFontFamily,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 14.sp,
-                                color = Color.White.copy(alpha = 0.5f)
-                            )
-                        )
-                    }
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        singleLine = true,
-                        textStyle = TextStyle(
+                CatalogManagerStat(
+                    value = notOnHomeItems.size.toString(),
+                    label = "Hidden",
+                    modifier = Modifier.weight(1f)
+                )
+                CatalogManagerStat(
+                    value = (onHomeItems.size + notOnHomeItems.size).toString(),
+                    label = "Total rows",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Text(
+                text = "Choose which catalog rows appear on Home, put them in order, " +
+                    "or rename them. Hidden rows stay searchable and their addons stay installed.",
+                style = TextStyle(
+                    fontFamily = AppFontFamily,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = NetvioColors.TextWhite54
+                )
+            )
+        }
+
+        Spacer(modifier = Modifier.height(Dimens.spacing16))
+
+        // Search pill
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(999.dp))
+                .background(NetvioColors.SurfaceSubtle)
+                .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, RoundedCornerShape(999.dp))
+                .padding(horizontal = Dimens.spacing16, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Search,
+                contentDescription = null,
+                tint = NetvioColors.TextWhite45,
+                modifier = Modifier.size(Dimens.iconM)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Box(modifier = Modifier.weight(1f)) {
+                if (searchQuery.isEmpty()) {
+                    Text(
+                        text = "Find a catalog",
+                        style = TextStyle(
                             fontFamily = AppFontFamily,
                             fontWeight = FontWeight.Normal,
                             fontSize = 14.sp,
-                            color = Color.White
-                        ),
-                        cursorBrush = SolidColor(Color.White),
-                        modifier = Modifier.fillMaxWidth()
+                            color = NetvioColors.TextWhite45
+                        )
+                    )
+                }
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 14.sp,
+                        color = NetvioColors.TextWhite96
+                    ),
+                    cursorBrush = SolidColor(Color.White),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (searchQuery.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(NetvioColors.SurfaceElevated)
+                        .settingsPressable { searchQuery = "" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Clear search",
+                        tint = NetvioColors.TextWhite72,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(Dimens.spacing16))
 
-        // On Home / Not on Home tabs
+        // On Home / Not on Home segmented control
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color.White.copy(alpha = 0.06f))
+                .clip(RoundedCornerShape(999.dp))
+                .background(NetvioColors.SurfaceSubtle)
+                .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, RoundedCornerShape(999.dp))
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             CatalogManagerTabButton(
-                text = "On Home (${onHomeItems.size})",
+                text = "On Home",
+                count = onHomeItems.size,
                 selected = selectedTab == CatalogManagerTab.ON_HOME,
                 onClick = { selectedTab = CatalogManagerTab.ON_HOME },
                 modifier = Modifier.weight(1f)
             )
             CatalogManagerTabButton(
-                text = "Not on Home (${notOnHomeItems.size})",
+                text = "Not on Home",
+                count = notOnHomeItems.size,
                 selected = selectedTab == CatalogManagerTab.NOT_ON_HOME,
                 onClick = { selectedTab = CatalogManagerTab.NOT_ON_HOME },
                 modifier = Modifier.weight(1f)
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(Dimens.spacing16))
 
         if (isLoading && onHomeItems.isEmpty() && notOnHomeItems.isEmpty()) {
-            Text(
-                text = "Loading catalogs...",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 14.sp,
-                    color = Color.White.copy(alpha = 0.6f)
-                ),
-                modifier = Modifier.padding(vertical = 32.dp)
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = Dimens.spacing40),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(Dimens.spacing16)
+            ) {
+                NuvioLoadingIndicator(size = 36.dp)
+                Text(
+                    text = "Loading catalogs...",
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 14.sp,
+                        color = NetvioColors.TextWhite54
+                    )
+                )
+            }
         } else if (selectedTab == CatalogManagerTab.ON_HOME) {
             // Bulk actions
             Row(
@@ -195,7 +264,8 @@ fun CatalogManagerPage(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 CatalogManagerActionButton(
-                    text = "Hide all from Home",
+                    text = "Hide all",
+                    icon = Icons.Outlined.VisibilityOff,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         viewModel.hideAllFromHome()
@@ -203,7 +273,8 @@ fun CatalogManagerPage(
                     modifier = Modifier.weight(1f)
                 )
                 CatalogManagerActionButton(
-                    text = "Refresh everything",
+                    text = "Refresh",
+                    icon = Icons.Outlined.Sync,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         viewModel.refreshCatalogs()
@@ -212,7 +283,7 @@ fun CatalogManagerPage(
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing16))
 
             if (filteredOnHome.isEmpty()) {
                 CatalogManagerEmptyState(
@@ -223,33 +294,38 @@ fun CatalogManagerPage(
                     }
                 )
             } else {
-                filteredOnHome.forEachIndexed { index, item ->
-                    CatalogManagerRow(
-                        item = item,
-                        showMoveUp = index > 0 && query.isBlank(),
-                        showMoveDown = index < filteredOnHome.size - 1 && query.isBlank(),
-                        onMoveUp = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            viewModel.moveCatalog(item.definition.key, -1)
-                        },
-                        onMoveDown = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            viewModel.moveCatalog(item.definition.key, 1)
-                        },
-                        onRename = {
-                            renameTarget = item
-                            renameText = item.displayTitle
-                        },
-                        onToggleVisibility = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            viewModel.setCatalogOnHome(item.definition.key, false)
-                        }
-                    )
+                CatalogManagerCard {
+                    filteredOnHome.forEachIndexed { index, item ->
+                        if (index > 0) CatalogManagerDivider()
+                        CatalogManagerRow(
+                            item = item,
+                            position = index + 1,
+                            showMoveUp = index > 0 && query.isBlank(),
+                            showMoveDown = index < filteredOnHome.size - 1 && query.isBlank(),
+                            onMoveUp = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                viewModel.moveCatalog(item.definition.key, -1)
+                            },
+                            onMoveDown = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                viewModel.moveCatalog(item.definition.key, 1)
+                            },
+                            onRename = {
+                                renameTarget = item
+                                renameText = item.displayTitle
+                            },
+                            onToggleVisibility = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                viewModel.setCatalogOnHome(item.definition.key, false)
+                            }
+                        )
+                    }
                 }
             }
         } else {
             CatalogManagerActionButton(
                 text = "Show all on Home",
+                icon = Icons.Outlined.Visibility,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     viewModel.showAllOnHome()
@@ -257,9 +333,8 @@ fun CatalogManagerPage(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
-
             if (filteredNotOnHome.isEmpty()) {
+                Spacer(modifier = Modifier.height(Dimens.spacing16))
                 CatalogManagerEmptyState(
                     text = if (query.isBlank()) {
                         "All catalogs are on Home."
@@ -271,26 +346,31 @@ fun CatalogManagerPage(
                 val grouped = filteredNotOnHome.groupBy { it.definition.addonName }
                 grouped.keys.sorted().forEach { addonName ->
                     OpenSettingsSectionHeader(title = addonName)
-                    grouped.getValue(addonName).forEach { item ->
-                        CatalogManagerRow(
-                            item = item,
-                            showMoveUp = false,
-                            showMoveDown = false,
-                            onMoveUp = {},
-                            onMoveDown = {},
-                            onRename = {
-                                renameTarget = item
-                                renameText = item.displayTitle
-                            },
-                            onToggleVisibility = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                viewModel.setCatalogOnHome(item.definition.key, true)
-                            },
-                            onAdd = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                viewModel.setCatalogOnHome(item.definition.key, true)
-                            }
-                        )
+                    Spacer(modifier = Modifier.height(Dimens.spacing12))
+                    CatalogManagerCard {
+                        grouped.getValue(addonName).forEachIndexed { index, item ->
+                            if (index > 0) CatalogManagerDivider()
+                            CatalogManagerRow(
+                                item = item,
+                                position = null,
+                                showMoveUp = false,
+                                showMoveDown = false,
+                                onMoveUp = {},
+                                onMoveDown = {},
+                                onRename = {
+                                    renameTarget = item
+                                    renameText = item.displayTitle
+                                },
+                                onToggleVisibility = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    viewModel.setCatalogOnHome(item.definition.key, true)
+                                },
+                                onAdd = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    viewModel.setCatalogOnHome(item.definition.key, true)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -327,10 +407,10 @@ fun CatalogManagerPage(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.White.copy(alpha = 0.06f))
-                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .clip(ShapeM)
+                        .background(NetvioColors.SurfaceSubtle)
+                        .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeM)
+                        .padding(horizontal = Dimens.spacing16, vertical = 14.dp)
                 ) {
                     BasicTextField(
                         value = renameText,
@@ -340,7 +420,7 @@ fun CatalogManagerPage(
                             fontFamily = AppFontFamily,
                             fontWeight = FontWeight.Normal,
                             fontSize = 15.sp,
-                            color = Color.White
+                            color = NetvioColors.TextWhite96
                         ),
                         cursorBrush = SolidColor(Color.White),
                         modifier = Modifier.fillMaxWidth()
@@ -357,56 +437,127 @@ fun CatalogManagerPage(
 }
 
 @Composable
+private fun CatalogManagerStat(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(ShapeM)
+            .background(NetvioColors.SurfaceSubtle)
+            .border(Dimens.HairlineWidth, NetvioColors.HairlineDivider, ShapeM)
+            .padding(vertical = Dimens.spacing12),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = value,
+            style = TextStyle(
+                fontFamily = AppHeadingFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 20.sp,
+                color = NetvioColors.TextWhite96
+            ),
+            maxLines = 1
+        )
+        Text(
+            text = label,
+            style = TextStyle(
+                fontFamily = AppFontFamily,
+                fontWeight = FontWeight.Normal,
+                fontSize = 11.sp,
+                color = NetvioColors.TextWhite54
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 private fun CatalogManagerTabButton(
     text: String,
+    count: Int,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(
+    Row(
         modifier = modifier
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (selected) Color.White else Color.Transparent)
+            .settingsPressable(onClick = onClick)
+            .padding(vertical = 11.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = text,
             style = TextStyle(
                 fontFamily = AppFontFamily,
-                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 fontSize = 13.sp,
-                color = if (selected) Color.White else Color.White.copy(alpha = 0.6f)
+                color = if (selected) Color.Black else NetvioColors.TextWhite72
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        Spacer(modifier = Modifier.width(6.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(
+                    if (selected) Color.Black.copy(alpha = 0.10f)
+                    else NetvioColors.SurfaceElevated
+                )
+                .padding(horizontal = 7.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = count.toString(),
+                style = TextStyle(
+                    fontFamily = AppFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp,
+                    color = if (selected) Color.Black else NetvioColors.TextWhite72
+                ),
+                maxLines = 1
+            )
+        }
     }
 }
 
 @Composable
 private fun CatalogManagerActionButton(
     text: String,
+    icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(
+    Row(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clip(RoundedCornerShape(999.dp))
+            .background(NetvioColors.SurfaceSubtle)
+            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, RoundedCornerShape(999.dp))
+            .settingsPressable(onClick = onClick)
             .padding(vertical = 12.dp),
-        contentAlignment = Alignment.Center
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = NetvioColors.TextWhite88,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = text,
             style = TextStyle(
                 fontFamily = AppFontFamily,
                 fontWeight = FontWeight.Medium,
                 fontSize = 13.sp,
-                color = Color.White
+                color = NetvioColors.TextWhite96
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -415,23 +566,76 @@ private fun CatalogManagerActionButton(
 }
 
 @Composable
-private fun CatalogManagerEmptyState(text: String) {
-    Text(
-        text = text,
-        style = TextStyle(
-            fontFamily = AppFontFamily,
-            fontWeight = FontWeight.Normal,
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
-            color = Color.White.copy(alpha = 0.6f)
-        ),
-        modifier = Modifier.padding(vertical = 32.dp)
+private fun CatalogManagerCard(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(ShapeL)
+            .background(NetvioColors.SurfaceLow)
+            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeL)
+            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing8),
+        content = content
     )
+}
+
+@Composable
+private fun CatalogManagerDivider() {
+    HorizontalDivider(
+        thickness = Dimens.HairlineWidth,
+        color = NetvioColors.HairlineDivider
+    )
+}
+
+@Composable
+private fun CatalogManagerEmptyState(text: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(ShapeL)
+            .background(NetvioColors.SurfaceLow)
+            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeL)
+            .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing32),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(NetvioColors.SurfaceElevated),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Home,
+                contentDescription = null,
+                tint = NetvioColors.TextWhite54,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        Text(
+            text = text,
+            style = TextStyle(
+                fontFamily = AppFontFamily,
+                fontWeight = FontWeight.Normal,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = NetvioColors.TextWhite54
+            )
+        )
+    }
+}
+
+/** Source hint from the catalog key prefix; no new data plumbing. */
+private fun catalogSourceLabel(key: String): String = when {
+    key.startsWith("tmdb:") -> "TMDB"
+    key.startsWith("cs3:") -> "CS3"
+    else -> "Addon"
 }
 
 @Composable
 private fun CatalogManagerRow(
     item: CatalogManagerItem,
+    position: Int?,
     showMoveUp: Boolean,
     showMoveDown: Boolean,
     onMoveUp: () -> Unit,
@@ -443,84 +647,176 @@ private fun CatalogManagerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .defaultMinSize(minHeight = 64.dp)
+            .padding(vertical = Dimens.spacing8),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.displayTitle,
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 15.sp,
-                    color = Color.White
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${item.definition.addonName} • ${item.definition.type}",
-                style = TextStyle(
-                    fontFamily = AppFontFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.55f)
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        if (position != null) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(NetvioColors.SurfaceElevated),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = position.toString(),
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        color = NetvioColors.TextWhite88
+                    ),
+                    maxLines = 1
+                )
+            }
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
         }
+
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = item.displayTitle,
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 15.sp,
+                        color = NetvioColors.TextWhite96
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (!item.customTitle.isNullOrBlank()) {
+                    CatalogManagerChip(text = "Renamed")
+                }
+            }
+            Spacer(modifier = Modifier.height(3.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CatalogManagerChip(text = catalogSourceLabel(item.definition.key))
+                Text(
+                    text = "${item.definition.addonName} • ${item.definition.type}",
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 12.sp,
+                        color = NetvioColors.TextWhite54
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(Dimens.spacing8))
 
         if (onAdd != null) {
-            CatalogManagerActionButton(
-                text = "Add",
-                onClick = onAdd,
-                modifier = Modifier.padding(end = 4.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.White)
+                    .settingsPressable(onClick = onAdd)
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Add,
+                    contentDescription = null,
+                    tint = Color.Black,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "Add",
+                    style = TextStyle(
+                        fontFamily = AppFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = Color.Black
+                    ),
+                    maxLines = 1
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
         } else {
-            IconButton(
-                onClick = onMoveUp,
+            CatalogManagerIconButton(
+                icon = Icons.Outlined.KeyboardArrowUp,
+                contentDescription = "Move up",
                 enabled = showMoveUp,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowUp,
-                    contentDescription = "Move up",
-                    tint = Color.White.copy(alpha = if (showMoveUp) 0.9f else 0.25f),
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            IconButton(
-                onClick = onMoveDown,
+                onClick = onMoveUp
+            )
+            CatalogManagerIconButton(
+                icon = Icons.Outlined.KeyboardArrowDown,
+                contentDescription = "Move down",
                 enabled = showMoveDown,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = "Move down",
-                    tint = Color.White.copy(alpha = if (showMoveDown) 0.9f else 0.25f),
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+                onClick = onMoveDown
+            )
         }
 
-        IconButton(onClick = onRename, modifier = Modifier.size(36.dp)) {
-            Icon(
-                imageVector = Icons.Outlined.Edit,
-                contentDescription = "Rename catalog",
-                tint = Color.White.copy(alpha = 0.8f),
-                modifier = Modifier.size(18.dp)
+        CatalogManagerIconButton(
+            icon = Icons.Outlined.Edit,
+            contentDescription = "Rename catalog",
+            enabled = true,
+            onClick = onRename
+        )
+        if (onAdd == null) {
+            CatalogManagerIconButton(
+                icon = if (item.onHome) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                contentDescription = if (item.onHome) "Hide from Home" else "Show on Home",
+                enabled = true,
+                onClick = onToggleVisibility
             )
         }
-        if (onAdd == null) {
-            IconButton(onClick = onToggleVisibility, modifier = Modifier.size(36.dp)) {
-                Icon(
-                    imageVector = if (item.onHome) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                    contentDescription = if (item.onHome) "Hide from Home" else "Show on Home",
-                    tint = Color.White.copy(alpha = 0.8f),
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
+    }
+}
+
+@Composable
+private fun CatalogManagerChip(text: String) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(NetvioColors.SurfaceElevated)
+            .padding(horizontal = 7.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = text,
+            style = TextStyle(
+                fontFamily = AppFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 10.sp,
+                color = NetvioColors.TextWhite72
+            ),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun CatalogManagerIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(NetvioColors.SurfaceSubtle)
+            .settingsPressable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = NetvioColors.TextWhite88.copy(alpha = if (enabled) 1f else 0.3f),
+            modifier = Modifier.size(19.dp)
+        )
     }
 }

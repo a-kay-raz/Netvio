@@ -32,7 +32,7 @@ data class CatalogManagerItem(
 }
 
 /**
- * ViewModel for the Catalog Manager (Settings -> Reorder Catalogs).
+ * ViewModel for the Catalog Manager (Settings -> Catalog Manager).
  *
  * Loads the catalog definitions of the built-in TMDB rows and the enabled
  * Stremio addons and merges them with the saved preferences. Every change is

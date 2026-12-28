@@ -55,7 +55,7 @@ enum class SettingsPage(
     ),
     Catalogs(
         route = "settings/catalogs",
-        title = "Reorder Catalogs",
+        title = "Catalog Manager",
         subtitle = "Home rows order, visibility and names",
         category = SettingsCategory.General,
         icon = androidx.compose.material.icons.Icons.Outlined.List

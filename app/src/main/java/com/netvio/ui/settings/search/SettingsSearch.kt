@@ -124,7 +124,7 @@ fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
     ),
     SettingsSearchEntry(
         id = "reorder_catalogs",
-        title = "Reorder Catalogs",
+        title = "Catalog Manager",
         description = "Change home row order, hide rows and rename catalogs",
         category = SettingsCategory.General,
         page = SettingsPage.Catalogs,
