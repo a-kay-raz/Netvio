@@ -167,16 +167,17 @@ fun LinkSelectionSheet(
     // Only playable streams are offered: a direct URL, or a torrent magnet/hash.
     // Same dedupe key as DownloadSourcesSheet.
     val groups = remember(streamsUiState.groups) {
+        // Dedupe across ALL groups by link identity: the same URL or
+        // torrent swarm under different addons/labels shows once.
+        val seen = HashSet<String>()
         streamsUiState.groups.mapNotNull { group ->
             val valid = group.streams.filter { stream ->
                 stream.playableDirectUrl != null ||
                     (stream.isTorrentStream && !stream.effectiveMagnetOrHash.isNullOrBlank())
             }.sortedForGroupedDisplay()
-            val seen = HashSet<String>()
             val deduped = valid.filter { stream ->
-                val id = stream.playableDirectUrl ?: stream.effectiveMagnetOrHash ?: stream.url
-                    ?: "${stream.name}_${stream.title}_${stream.size}"
-                val dedupeKey = "${stream.addonId}_${id}_${stream.quality.orEmpty()}"
+                val dedupeKey = com.netvio.core.streams.StreamLinkValidator.dedupeKey(stream)
+                    ?: "${stream.addonId}_${stream.name}_${stream.title}_${stream.size}"
                 seen.add(dedupeKey)
             }
             if (deduped.isEmpty()) null else group.copy(streams = deduped)

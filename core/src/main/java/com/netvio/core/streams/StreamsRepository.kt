@@ -495,7 +495,7 @@ object StreamsRepository {
                                 year = effectiveYear
                             )
                         } ?: emptyList()
-                        val streamItems = links
+                        val mappedItems = links
                             .filter { it.url.isNotBlank() }
                             .map { link ->
                                 link.toStreamItem(
@@ -504,7 +504,26 @@ object StreamsRepository {
                                     originalLanguage = effectiveOriginalLanguage
                                 )
                             }
-                            .filter { item ->
+                        // CS3 links get wrong-link checks too: real-link
+                        // filter, then match scoring. Extractor names are
+                        // often just server/quality labels, so only hard
+                        // contradictions (wrong S/E, year, sequel, TV
+                        // markers on a movie) reject; low title
+                        // similarity alone does not.
+                        val streamItems = StreamLinkValidator.dedupe(
+                            StreamLinkValidator.filterRealLinks(
+                                mappedItems,
+                                streamHints.titles
+                            ).mapNotNull { item ->
+                                val result = com.netvio.core.matcher.MatchScorer
+                                    .scoreStream(streamHints, item)
+                                if (result.score <= 0.0 && !result.isAccepted) {
+                                    null
+                                } else {
+                                    item.copy(matchScore = result.score)
+                                }
+                            }
+                        ).filter { item ->
                                 com.netvio.core.p2p.P2pStreamPolicy.shouldIncludeStream(
                                     isTorrentStream = item.isTorrentStream,
                                     p2pEnabled = p2pEnabled,
@@ -631,9 +650,12 @@ object StreamsRepository {
                             }
                         } else emptyList()
 
+                        // Only live/custom catalogs bypass match scoring.
+                        // TMDB-id queries used to bypass too, letting
+                        // wrong-title/episode links through unchecked;
+                        // generic server labels still pass the scorer.
                         val shouldBypassMatchScorer = isLiveTv ||
                             isCustomId ||
-                            !perAddonStreamId.startsWith("tt", ignoreCase = true) ||
                             streamItems.any { it.isLive }
 
                         val verifiedStreams = if (shouldBypassMatchScorer) {
@@ -653,12 +675,18 @@ object StreamsRepository {
                                 hasActiveDebrid = hasActiveDebrid
                             )
                         }
+                        val realStreams = StreamLinkValidator.dedupe(
+                            StreamLinkValidator.filterRealLinks(
+                                verifiedStreams,
+                                streamHints.titles
+                            )
+                        )
 
                         completions.trySend(
                             StreamLoadCompletion.Group(
                                 addonId = addonId,
                                 addonName = addon.displayTitle,
-                                streams = verifiedStreams,
+                                streams = realStreams,
                                 error = null
                             )
                         )
@@ -717,13 +745,12 @@ object StreamsRepository {
         val results = Cs3Manager.search(provider.pluginId, provider.providerName, title, 1)
         if (results.isEmpty()) return null
         val normalizedTitle = normalizeCs3Title(title)
+        // Exact title only (year must not contradict). The old
+        // contains-either-way fallback matched sequels/remakes and
+        // same-prefix wrong titles.
         val match = results.firstOrNull {
-            normalizeCs3Title(it.name) == normalizedTitle && (year == null || it.year == null || it.year == year)
-        } ?: results.firstOrNull {
-            normalizeCs3Title(it.name) == normalizedTitle
-        } ?: results.firstOrNull {
-            normalizeCs3Title(it.name).contains(normalizedTitle) ||
-                normalizedTitle.contains(normalizeCs3Title(it.name))
+            normalizeCs3Title(it.name) == normalizedTitle &&
+                (year == null || it.year == null || it.year == year)
         } ?: return null
         val detail = Cs3Manager.load(match.pluginId, match.providerName, match.url) ?: return null
         return cs3DetailData(detail, season, episode)
@@ -733,10 +760,12 @@ object StreamsRepository {
         if (season == null || episode == null) {
             return detail.dataUrl ?: detail.episodes.firstOrNull()?.data
         }
-        val match = detail.episodes.firstOrNull {
+        if (detail.episodes.isEmpty()) return detail.dataUrl
+        // Exact season+episode only. Falling back to another season's
+        // same-numbered episode (or the show page) served wrong links.
+        return detail.episodes.firstOrNull {
             (it.season ?: 1) == season && it.episode == episode
-        } ?: detail.episodes.firstOrNull { it.episode == episode }
-        return match?.data ?: detail.dataUrl
+        }?.data
     }
 
     private fun normalizeCs3Title(title: String): String = title
