@@ -1,6 +1,5 @@
 package com.netvio.ui.player
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -9,9 +8,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -30,9 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
@@ -76,7 +69,6 @@ import com.netvio.ui.details.downloads.DownloadTokens
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.netvio.data.preferences.GlassStyle
-import com.netvio.ui.theme.AppGlassTypography
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.EuthopiarGlassTokens
@@ -846,201 +838,6 @@ fun SourceItemRow(
         }
     }
 }
-
-/**
- * Tiered Sources List Content with Category Filter Pills, Sort Dropdown, and Hero Card.
- */
-@Composable
-fun SourcesListContent(
-    servers: List<ServerSourceOption>,
-    selectedServer: ServerSourceOption?,
-    isSearching: Boolean = false,
-    contentTitle: String = "",
-    onSelectServer: (ServerSourceOption) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var selectedCategory by remember { mutableStateOf(StreamCategoryFilter.ALL) }
-    var selectedSort by remember { mutableStateOf(SourceSortOption.BEST_MATCH) }
-
-    val hasActiveDebrid = remember { com.netvio.core.debrid.DebridManager.hasActiveDebrid() }
-    val categoryCounts = remember(servers, hasActiveDebrid) {
-        StreamCategoryFilter.values().associateWith { filter ->
-            servers.count { matchesCategory(it, filter, hasActiveDebrid) }
-        }
-    }
-
-    val filteredServers = remember(servers, selectedCategory, hasActiveDebrid) {
-        if (selectedCategory == StreamCategoryFilter.ALL) {
-            servers
-        } else {
-            servers.filter { matchesCategory(it, selectedCategory, hasActiveDebrid) }
-        }
-    }
-
-    val sortedServers = remember(filteredServers, selectedSort) {
-        when (selectedSort) {
-            SourceSortOption.BEST_MATCH -> filteredServers
-            SourceSortOption.SIZE_DESC -> filteredServers.sortedByDescending { parseSizeToBytes(it.size) }
-            SourceSortOption.SIZE_ASC -> filteredServers.sortedWith(
-                compareBy<ServerSourceOption> {
-                    val b = parseSizeToBytes(it.size)
-                    if (b <= 0L) Long.MAX_VALUE else b
-                }
-            )
-            SourceSortOption.SEEDERS -> filteredServers.sortedWith(
-                compareByDescending<ServerSourceOption> { it.seeders ?: it.streamSource.seeders ?: 0 }
-                    .thenByDescending { parseSizeToBytes(it.size) }
-            )
-            SourceSortOption.LATENCY -> filteredServers.sortedWith(
-                compareBy<ServerSourceOption> {
-                    val lat = it.latencyMs
-                    if (lat != null && lat > 0L) lat else Long.MAX_VALUE
-                }.thenByDescending { it.seeders ?: it.streamSource.seeders ?: 0 }
-            )
-        }
-    }
-
-    val heroServer = sortedServers.firstOrNull()
-    val remainingServers = remember(sortedServers) {
-        if (sortedServers.size > 1) sortedServers.drop(1).distinctBy { it.id } else emptyList()
-    }
-
-    val reduceMotion = LocalReduceMotion.current
-
-    LazyColumn(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Dimens.spacing4)
-    ) {
-        // Category Pills (All, Debrid, P2P, 4K, 1080p, 720p) with live counts
-        item(key = "category_filter_row") {
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing4),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
-            ) {
-                items(StreamCategoryFilter.values()) { filter ->
-                    val isSelected = filter == selectedCategory
-                    val count = categoryCounts[filter] ?: 0
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = Dimens.minTouchTarget)
-                            .tvFocusable(shape = PlayerTokens.RadiusPill)
-                            .playerPressable(
-                                isWhiteElement = isSelected,
-                                onClick = { selectedCategory = filter }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .height(Dimens.chipHeight)
-                                .clip(PlayerTokens.RadiusPill)
-                                .background(if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBase)
-                                .border(HairlineWidth, if (isSelected) Color.White else PlayerTokens.VideoOverlayGlassBorder, PlayerTokens.RadiusPill)
-                                .padding(horizontal = Dimens.spacing12),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "${filter.label} ($count)",
-                                style = PlayerTokens.PillText,
-                                color = if (isSelected) PlayerTokens.LabelDark else Color.White,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Header with count & Sort Dropdown
-        item(key = "sort_header_row") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing4),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val countText = if (sortedServers.size == 1) "1 source" else "${sortedServers.size} sources"
-                Text(
-                    text = countText,
-                    style = AppGlassTypography.sectionLabel.tabularNumbers(),
-                    color = NetvioColors.TextWhite72,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-
-                SourceSortDropdown(
-                    selectedSort = selectedSort,
-                    onSelectSort = { selectedSort = it }
-                )
-            }
-        }
-
-        // Empty state
-        if (sortedServers.isEmpty()) {
-            item(key = "empty_sources_state") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = Dimens.spacing40, horizontal = Dimens.spacing24),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "No sources found for ${selectedCategory.label}",
-                        style = PlayerTokens.SheetSubtitle,
-                        color = NetvioColors.TextWhite72
-                    )
-                }
-            }
-        } else {
-            // Hero / Recommended Stream Card at top
-            if (heroServer != null) {
-                item(key = "hero_stream_${heroServer.id}") {
-                    val isSelected = heroServer.id == selectedServer?.id
-                    Box(modifier = Modifier.padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing4)) {
-                        StreamHeroCard(
-                            server = heroServer,
-                            isSelected = isSelected,
-                            badgeLabel = if (selectedSort == SourceSortOption.BEST_MATCH) "Recommended" else "Top match",
-                            onClick = { onSelectServer(heroServer) }
-                        )
-                    }
-                }
-            }
-
-            // Remaining Streams
-            items(remainingServers, key = { it.id }) { server ->
-                val isSelected = server.id == selectedServer?.id
-                SourceItemRow(
-                    server = server,
-                    isSelected = isSelected,
-                    onClick = { onSelectServer(server) }
-                )
-            }
-        }
-
-        // STILL SEARCHING Footer
-        item(key = "searching_footer") {
-            AnimatedVisibility(
-                visible = isSearching,
-                enter = fadeIn(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeInMs else 150)),
-                exit = if (reduceMotion) {
-                    fadeOut(tween(PlayerTokens.ReduceMotionFadeOutMs))
-                } else {
-                    fadeOut(tween(PlayerTokens.SourcesFooterFadeMs)) +
-                        shrinkVertically(tween(PlayerTokens.SourcesFooterCollapseMs, easing = PlayerTokens.EaseIn))
-                }
-            ) {
-                SearchingFooter(count = servers.size)
-            }
-        }
-    }
-}
-
 
 /**
  * "STILL SEARCHING" Footer (Section 4.2).
