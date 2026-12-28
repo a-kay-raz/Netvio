@@ -197,6 +197,10 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     // only.
     private var diskCache: SimpleCache? = null
     private var diskCacheDir: File? = null
+    // True while this instance holds the live-cache count
+    // in AppCacheManager, so manual cache clear skips
+    // exo-stream-cache instead of deleting under it.
+    private var diskCacheRegistered = false
     @Volatile private var prefetchGen = 0
     @Volatile private var prefetchWriter: CacheWriter? = null
     private var prefetchThread: Thread? = null
@@ -657,14 +661,13 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         }
 
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            // Same guarded path as every other DSP apply:
+            // passthrough gets no DSP and the volume lift
+            // is recomputed, never a stale stored value.
             if (audioSessionId != C.AUDIO_SESSION_ID_UNSET &&
                 audioSessionId > 0
             ) {
-                audioDspManager.setAudioSessionId(audioSessionId)
-                audioDspManager.updateParameters(
-                    boostLevel = dspBoostLevel,
-                    nightModeDrc = dspNightMode,
-                )
+                applyAudioDsp(audioSessionId)
             }
         }
 
@@ -959,6 +962,9 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
             )
             diskCacheDir = dir
             diskCache = cache
+            diskCacheRegistered = true
+            com.netvio.data.cache.AppCacheManager
+                .onExoStreamCacheOpened()
             cache
         } catch (t: Throwable) {
             android.util.Log.w(
@@ -1596,8 +1602,9 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         applyAudioDsp()
     }
 
-    private fun applyAudioDsp() {
-        val sessionId = player?.audioSessionId ?: 0
+    private fun applyAudioDsp(sessionIdOverride: Int? = null) {
+        val sessionId = sessionIdOverride
+            ?: player?.audioSessionId ?: 0
         if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
             audioDspManager.setAudioSessionId(sessionId)
         }
@@ -1669,6 +1676,11 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         } catch (_: Throwable) {
         }
         diskCache = null
+        if (diskCacheRegistered) {
+            diskCacheRegistered = false
+            com.netvio.data.cache.AppCacheManager
+                .onExoStreamCacheClosed()
+        }
         try {
             diskCacheDir?.deleteRecursively()
         } catch (_: Throwable) {

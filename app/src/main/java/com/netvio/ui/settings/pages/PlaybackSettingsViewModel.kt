@@ -80,9 +80,6 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
     private val _audioPassthrough = MutableStateFlow(false)
     val audioPassthrough: StateFlow<Boolean> = _audioPassthrough.asStateFlow()
 
-    private val _audioDecoderMode = MutableStateFlow(com.netvio.ui.player.AudioDecoderMode.AUTO)
-    val audioDecoderMode: StateFlow<com.netvio.ui.player.AudioDecoderMode> = _audioDecoderMode.asStateFlow()
-
     private val _preferredAudioLanguage = MutableStateFlow("en")
     val preferredAudioLanguage: StateFlow<String> = _preferredAudioLanguage.asStateFlow()
 
@@ -129,11 +126,6 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
             }
         }
         viewModelScope.launch { prefs.audioPassthroughEnabled.collect { _audioPassthrough.value = it } }
-        viewModelScope.launch {
-            prefs.audioDecoderMode.collect {
-                _audioDecoderMode.value = com.netvio.ui.player.AudioDecoderMode.fromPreference(it)
-            }
-        }
         viewModelScope.launch { prefs.preferredAudioLanguage.collect { _preferredAudioLanguage.value = it } }
         viewModelScope.launch { prefs.preferredSubtitleLanguage.collect { _preferredSubtitleLanguage.value = it } }
         viewModelScope.launch { prefs.p2pStreamsEnabled.collect { _p2pStreamsEnabled.value = it } }
@@ -305,11 +297,6 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
         viewModelScope.launch { prefs.setAudioPassthroughEnabled(enabled) }
     }
 
-    fun setAudioDecoderMode(mode: com.netvio.ui.player.AudioDecoderMode) {
-        _audioDecoderMode.value = mode
-        viewModelScope.launch { prefs.setAudioDecoderMode(mode.prefValue) }
-    }
-
     fun setPreferredAudioLanguage(code: String) {
         val clean = code.trim().lowercase().ifBlank { "en" }
         _preferredAudioLanguage.value = clean
@@ -355,7 +342,6 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
         val hardwareAcceleration: Boolean,
         val smartFailover: Boolean,
         val audioPassthrough: Boolean,
-        val audioDecoderMode: com.netvio.ui.player.AudioDecoderMode,
         val preferredAudioLanguage: String,
         val preferredSubtitleLanguage: String,
         val p2pStreamsEnabled: Boolean,
@@ -378,7 +364,6 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
         hardwareAcceleration = _hardwareAcceleration.value,
         smartFailover = _smartFailover.value,
         audioPassthrough = _audioPassthrough.value,
-        audioDecoderMode = _audioDecoderMode.value,
         preferredAudioLanguage = _preferredAudioLanguage.value,
         preferredSubtitleLanguage = _preferredSubtitleLanguage.value,
         p2pStreamsEnabled = _p2pStreamsEnabled.value,
@@ -401,7 +386,6 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
         setHardwareAcceleration(snapshot.hardwareAcceleration)
         setSmartFailover(snapshot.smartFailover)
         setAudioPassthrough(snapshot.audioPassthrough)
-        setAudioDecoderMode(snapshot.audioDecoderMode)
         setPreferredAudioLanguage(snapshot.preferredAudioLanguage)
         setPreferredSubtitleLanguage(snapshot.preferredSubtitleLanguage)
         setP2pStreamsEnabled(snapshot.p2pStreamsEnabled)
@@ -444,7 +428,6 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
         setHardwareAcceleration(true)
         setSmartFailover(false)
         setAudioPassthrough(false)
-        setAudioDecoderMode(com.netvio.ui.player.AudioDecoderMode.AUTO)
         setPreferredAudioLanguage("en")
         setPreferredSubtitleLanguage("en")
         setP2pStreamsEnabled(true)

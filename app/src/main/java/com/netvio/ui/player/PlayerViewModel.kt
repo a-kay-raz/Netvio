@@ -203,7 +203,6 @@ data class PlayerUiState(
     val aspectRatioMode: AspectRatioMode = AspectRatioMode.FIT,
     val videoDecoderMode: VideoDecoderMode = VideoDecoderMode.AUTO,
     val activeVideoDecoderName: String? = null,
-    val audioDecoderMode: AudioDecoderMode = AudioDecoderMode.AUTO,
     val activeAudioDecoderName: String? = null,
     val playerInstanceVersion: Int = 0,
     val engineKind: EngineKind = EngineKind.MPV,
@@ -521,9 +520,13 @@ class PlayerViewModel(
     private var playbackStartTimestampMs: Long = 0L
     private var autoUpgradedOnce: Boolean = false
     private var userPreferredAudioLanguage: String? = null
-    private val audioDspManager by lazy { AudioDspManager(application) }
-    private var loudnessEnhancer: android.media.audiofx.LoudnessEnhancer? = null
-    private var dynamicsProcessing: android.media.audiofx.DynamicsProcessing? = null
+    // Volume composition: audio-focus duck and the
+    // sleep-timer fade share the engine's one volume
+    // slot, so each owns a factor and the applied
+    // volume is their product (neither overwrites the
+    // other back to full).
+    private var duckVolumeFactor = 1.0f
+    private var sleepFadeVolumeFactor = 1.0f
     private var sleepTimerJob: Job? = null
     private var upNextJob: Job? = null
     private var isUpNextDismissed: Boolean = false
@@ -740,12 +743,6 @@ class PlayerViewModel(
             }
         }
         viewModelScope.launch {
-            preferencesRepository.audioDecoderMode.collect { raw ->
-                val mode = AudioDecoderMode.fromPreference(raw)
-                _uiState.update { it.copy(audioDecoderMode = mode) }
-            }
-        }
-        viewModelScope.launch {
             preferencesRepository.preferredAudioLanguage.collect { code ->
                 if (!hasManualAudioTrackSelection) {
                     userPreferredAudioLanguage = code.takeIf { it != "auto" }
@@ -943,7 +940,10 @@ class PlayerViewModel(
             onResume = {
                 if (playWhenReadyIntent) engine?.play()
             },
-            onDuckVolume = { factor -> engine?.setVolume(factor) }
+            onDuckVolume = { factor ->
+                duckVolumeFactor = factor
+                applyComposedVolume()
+            }
         )
     }
     private var noisyReceiver: android.content.BroadcastReceiver? = null
@@ -954,6 +954,13 @@ class PlayerViewModel(
     // re-raise the foreground service after the ended one
     // dropped it.
     private var backgroundPlaybackActive = false
+
+    private fun applyComposedVolume() {
+        engine?.setVolume(
+            (duckVolumeFactor * sleepFadeVolumeFactor)
+                .coerceIn(0.0f, 1.0f)
+        )
+    }
 
     private fun requestAudioFocus() {
         audioFocusController.requestFocus()
@@ -1106,6 +1113,13 @@ class PlayerViewModel(
         attachedSurface?.let { surface ->
             created.attachSurface(surface)
             surfaceAttachedTo = created
+        }
+        // A fresh engine starts at full volume; carry a
+        // live duck/fade across the switch.
+        if (duckVolumeFactor != 1.0f ||
+            sleepFadeVolumeFactor != 1.0f
+        ) {
+            applyComposedVolume()
         }
         startPositionTicker()
         return created
@@ -7419,7 +7433,8 @@ class PlayerViewModel(
 
         if (option == SleepTimerOption.OFF) {
             _uiState.update { it.copy(sleepTimerRemainingSeconds = null) }
-            engine?.setVolume(1.0f)
+            sleepFadeVolumeFactor = 1.0f
+            applyComposedVolume()
             showToast("Sleep timer turned off")
             return
         }
@@ -7443,14 +7458,16 @@ class PlayerViewModel(
 
                 // In last 10 seconds, smoothly fade audio volume
                 if (remaining <= 10) {
-                    val fadeVol = (remaining / 10f).coerceIn(0f, 1f)
-                    engine?.setVolume(fadeVol)
+                    sleepFadeVolumeFactor =
+                        (remaining / 10f).coerceIn(0f, 1f)
+                    applyComposedVolume()
                 }
             }
 
             if (isActive) {
                 engine?.pause()
-                engine?.setVolume(1.0f)
+                sleepFadeVolumeFactor = 1.0f
+                applyComposedVolume()
                 _uiState.update {
                     it.copy(
                         selectedSleepTimer = SleepTimerOption.OFF,
@@ -8276,17 +8293,6 @@ class PlayerViewModel(
         resumeDismissJob?.cancel()
         upNextJob?.cancel()
         sleepTimerJob?.cancel()
-        try {
-            audioDspManager.release()
-        } catch (_: Exception) {}
-        try {
-            dynamicsProcessing?.release()
-        } catch (_: Exception) {}
-        dynamicsProcessing = null
-        try {
-            loudnessEnhancer?.release()
-        } catch (_: Exception) {}
-        loudnessEnhancer = null
         engine?.let { live ->
             runCatching { live.pause() }
             releaseEngine(live)

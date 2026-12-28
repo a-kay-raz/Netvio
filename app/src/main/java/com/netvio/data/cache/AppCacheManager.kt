@@ -123,10 +123,29 @@ object AppCacheManager {
     private const val KEY_LAST_CHECK_MS = "last_auto_check_ms"
     private val maintenanceMutex = Mutex()
 
+    // Live Exo SimpleCache instances (exo-stream-cache).
+    // Manual clear must never delete that dir while a
+    // cache is open on it; same guard idea as the
+    // auto-maintenance isStreamCacheOpen check.
+    private val exoStreamCacheOpenCount =
+        java.util.concurrent.atomic.AtomicInteger(0)
+
+    fun onExoStreamCacheOpened() {
+        exoStreamCacheOpenCount.incrementAndGet()
+    }
+
+    fun onExoStreamCacheClosed() {
+        exoStreamCacheOpenCount.updateAndGet {
+            (it - 1).coerceAtLeast(0)
+        }
+    }
+
+    internal fun isExoStreamCacheOpen(): Boolean =
+        exoStreamCacheOpenCount.get() > 0
+
     private const val DIR_IMAGE_CACHE = "image_cache"
     private const val DIR_STREAM_CACHE = "stream_cache"
     private const val DIR_EXO_STREAM_CACHE = "exo-stream-cache"
-    private const val DIR_MPV_STREAM_CACHE = "mpv-stream-cache"
     private const val DIR_SEQ_PREFIX = "seq_stream_"
     private const val DIR_P2P_ENGINE = "nuvio-engine"
     private const val DIR_P2P_META = "torrent_meta"
@@ -197,8 +216,7 @@ object AppCacheManager {
         val imagesBytes = getDirSizeFast(File(cacheRoot, DIR_IMAGE_CACHE), visited, excludedCanonicalPaths)
 
         var videoBytes = getDirSizeFast(File(cacheRoot, DIR_STREAM_CACHE), visited, excludedCanonicalPaths) +
-            getDirSizeFast(File(cacheRoot, DIR_EXO_STREAM_CACHE), visited, excludedCanonicalPaths) +
-            getDirSizeFast(File(cacheRoot, DIR_MPV_STREAM_CACHE), visited, excludedCanonicalPaths)
+            getDirSizeFast(File(cacheRoot, DIR_EXO_STREAM_CACHE), visited, excludedCanonicalPaths)
         cacheRoot.listFiles()?.forEach { child ->
             if (child.isDirectory && child.name.startsWith(DIR_SEQ_PREFIX)) {
                 videoBytes += getDirSizeFast(child, visited, excludedCanonicalPaths)
@@ -247,16 +265,7 @@ object AppCacheManager {
                 }
                 CacheCategory.VIDEO_BUFFERS -> {
                     if (cacheRoot != null) {
-                        deleteDirSafely(File(cacheRoot, DIR_STREAM_CACHE), mutableSetOf(), excludes, isRoot = false)
-                        deleteDirSafely(File(cacheRoot, DIR_EXO_STREAM_CACHE), mutableSetOf(), excludes, isRoot = false)
-                        deleteDirSafely(File(cacheRoot, DIR_MPV_STREAM_CACHE), mutableSetOf(), excludes, isRoot = false)
-                        cacheRoot.listFiles()?.forEach { child ->
-                            if (child.isDirectory &&
-                                child.name.startsWith(DIR_SEQ_PREFIX)
-                            ) {
-                                deleteDirSafely(child, mutableSetOf(), excludes, isRoot = false)
-                            }
-                        }
+                        deleteVideoBufferDirs(cacheRoot, excludes)
                     }
                 }
                 CacheCategory.P2P_TORRENT -> {
@@ -298,16 +307,7 @@ object AppCacheManager {
 
             // 1. Video playback buffers (legacy + engine cache dirs)
             if (cacheRoot != null) {
-                deleteDirSafely(File(cacheRoot, DIR_STREAM_CACHE), mutableSetOf(), excludes, isRoot = false)
-                deleteDirSafely(File(cacheRoot, DIR_EXO_STREAM_CACHE), mutableSetOf(), excludes, isRoot = false)
-                deleteDirSafely(File(cacheRoot, DIR_MPV_STREAM_CACHE), mutableSetOf(), excludes, isRoot = false)
-                cacheRoot.listFiles()?.forEach { child ->
-                    if (child.isDirectory &&
-                        child.name.startsWith(DIR_SEQ_PREFIX)
-                    ) {
-                        deleteDirSafely(child, mutableSetOf(), excludes, isRoot = false)
-                    }
-                }
+                deleteVideoBufferDirs(cacheRoot, excludes)
             }
 
             // 2. Managed HTTP metadata cache (official OkHttp evictAll — never delete folder out from under client!)
@@ -345,6 +345,27 @@ object AppCacheManager {
         }
         val after = inspectBreakdown(appCtx).totalBytes
         (before - after).coerceAtLeast(0L)
+    }
+
+    // Manual video-buffer clear. The Exo dir is skipped
+    // while its SimpleCache is live (deleting under an
+    // open cache corrupts it); it is deleted on player
+    // exit anyway, so nothing is stranded.
+    private fun deleteVideoBufferDirs(
+        cacheRoot: File,
+        excludes: Set<String>
+    ) {
+        deleteDirSafely(File(cacheRoot, DIR_STREAM_CACHE), mutableSetOf(), excludes, isRoot = false)
+        if (!isExoStreamCacheOpen()) {
+            deleteDirSafely(File(cacheRoot, DIR_EXO_STREAM_CACHE), mutableSetOf(), excludes, isRoot = false)
+        }
+        cacheRoot.listFiles()?.forEach { child ->
+            if (child.isDirectory &&
+                child.name.startsWith(DIR_SEQ_PREFIX)
+            ) {
+                deleteDirSafely(child, mutableSetOf(), excludes, isRoot = false)
+            }
+        }
     }
 
     suspend fun cleanP2pCacheIfIdle(context: Context): Long = withContext(Dispatchers.IO) {

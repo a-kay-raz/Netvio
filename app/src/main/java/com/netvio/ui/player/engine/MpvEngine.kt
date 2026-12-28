@@ -1647,6 +1647,25 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                     mpv = null
                 }
                 mpvExecutor.shutdown()
+                // Barrier: the queued detach/destroy must
+                // finish before the caller binds the next
+                // engine to the same SurfaceView, else MPV
+                // can detach/destroy under Exo's surface.
+                // Bounded so a stuck libmpv call cannot
+                // hang the switch/exit; skipped on the mpv
+                // thread itself (would only time out).
+                if (Thread.currentThread().name !=
+                    "NetvioLibmpv"
+                ) {
+                    try {
+                        mpvExecutor.awaitTermination(
+                            2_000L,
+                            java.util.concurrent.TimeUnit
+                                .MILLISECONDS,
+                        )
+                    } catch (_: Throwable) {
+                    }
+                }
             } catch (_: Throwable) {
             }
         }
