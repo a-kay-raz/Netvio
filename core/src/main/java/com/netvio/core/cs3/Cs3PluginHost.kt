@@ -418,6 +418,12 @@ internal object Cs3PluginHost {
         }
     }
 
+    /** Shed loaded plugin classloaders for playback; providers() reloads on demand. */
+    fun unloadAll() {
+        val ids = synchronized(loaded) { loaded.keys.toList() }
+        ids.forEach { runCatching { unload(it) } }
+    }
+
     private fun unload(id: String) {
         synchronized(loaded) { loaded.remove(id) }?.let { lp ->
             runCatching { lp.instance.beforeUnload() }

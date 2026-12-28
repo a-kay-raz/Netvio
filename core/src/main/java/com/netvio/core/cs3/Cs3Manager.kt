@@ -94,6 +94,12 @@ object Cs3Manager {
     val adultContentEnabled: StateFlow<Boolean> =
         _adultContentEnabled.asStateFlow()
 
+    /** Light playback footprint: drop plugin loaders + page cache. */
+    fun shedForPlayback() {
+        runCatching { mainPageCache.clear() }
+        runCatching { Cs3PluginHost.unloadAll() }
+    }
+
     fun initialize(context: Context) {
         appContext = context.applicationContext
         Cs3PluginHost.init(context)

@@ -1054,6 +1054,12 @@ class PlayerViewModel(
                 .get(getApplication())
                 .memoryCache?.clear()
         }
+        // Light footprint during playback: plugin
+        // classloaders and catalog page cache shed;
+        // source switch reloads providers on demand.
+        runCatching {
+            com.netvio.core.cs3.Cs3Manager.shedForPlayback()
+        }
         val created = MpvPlayerController(getApplication<Application>())
         controller = created
         val mode = decoderMode()
