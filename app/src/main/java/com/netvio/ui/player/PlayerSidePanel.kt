@@ -207,6 +207,7 @@ fun PlayerSidePanel(
     isPipSupported: Boolean = false,
     onEnterPip: () -> Unit = {},
     onLockScreen: () -> Unit = {},
+    onResetBrightness: () -> Unit = {},
     seekIntervalSeconds: Int = 10,
     onSelectSeekInterval: (Int) -> Unit = {},
     smartFailoverEnabled: Boolean = false,
@@ -553,6 +554,7 @@ fun PlayerSidePanel(
                                     isPipSupported = isPipSupported,
                                     onEnterPip = onEnterPip,
                                     onLockScreen = onLockScreen,
+                                    onResetBrightness = onResetBrightness,
                                     seekIntervalSeconds = seekIntervalSeconds,
                                     onSelectSeekInterval = onSelectSeekInterval,
                                     smartFailoverEnabled = smartFailoverEnabled,
@@ -1083,7 +1085,7 @@ private fun SubtitlesOnlyTabContent(
                         ) {
                             Text(text = "Font", style = PlayerTokens.SectionLabel)
                             DrawerCaptionOptionChip(
-                                label = if (captionStyle.isBold) "Bold · On" else "Bold · Off",
+                                label = if (captionStyle.isBold) "Strong · On" else "Strong · Off",
                                 selected = captionStyle.isBold,
                                 onClick = {
                                     onCaptionBoldChange(!captionStyle.isBold)
@@ -1500,11 +1502,19 @@ private fun QualityTabContent(
         contentPadding = PaddingValues(bottom = Dimens.spacing24)
     ) {
         item {
-            Text(
-                text = "Resolution",
-                style = PlayerTokens.SectionLabel,
-                modifier = Modifier.padding(start = Dimens.spacing20, top = Dimens.spacing16, bottom = Dimens.spacing8)
-            )
+            Column {
+                Text(
+                    text = "Resolution",
+                    style = PlayerTokens.SectionLabel,
+                    modifier = Modifier.padding(start = Dimens.spacing20, top = Dimens.spacing16, bottom = Dimens.spacing4)
+                )
+                Text(
+                    text = "Changing quality switches to another source and reloads the stream at your current position.",
+                    style = PlayerTokens.RowMeta,
+                    color = NetvioColors.TextWhite72,
+                    modifier = Modifier.padding(start = Dimens.spacing20, end = Dimens.spacing20, bottom = Dimens.spacing8)
+                )
+            }
         }
         itemsIndexed(qualities) { idx, q ->
             val isSelected = q.id == selectedQuality.id
@@ -1605,7 +1615,7 @@ private fun SleepTimerTabContent(
         itemsIndexed(options) { idx, (opt, label) ->
             val isSelected = selectedSleepTimer == opt
             val meta = if (isSelected && sleepTimerRemainingSeconds != null && sleepTimerRemainingSeconds > 0) {
-                "${sleepTimerRemainingSeconds / 60}m remaining"
+                "${formatTimecode(sleepTimerRemainingSeconds * 1000L)} remaining"
             } else null
 
             DrawerSelectionRow(
@@ -1633,6 +1643,7 @@ private fun PlayerSettingsPanelContent(
     isPipSupported: Boolean,
     onEnterPip: () -> Unit,
     onLockScreen: () -> Unit,
+    onResetBrightness: () -> Unit = {},
     seekIntervalSeconds: Int,
     onSelectSeekInterval: (Int) -> Unit,
     smartFailoverEnabled: Boolean,
@@ -1818,6 +1829,15 @@ private fun PlayerSettingsPanelContent(
                 meta = "Schedule playback shutdown",
                 isSelected = false,
                 onClick = onOpenSleepTimer
+            )
+        }
+
+        item {
+            DrawerSelectionRow(
+                title = "Reset Brightness",
+                meta = "Clear the player brightness override and use system brightness",
+                isSelected = false,
+                onClick = onResetBrightness
             )
         }
 

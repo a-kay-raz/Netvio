@@ -164,7 +164,7 @@ fun PlayerGestureOverlay(
     }
 
     // Tap coordination state
-    val currentControlsVisible by rememberUpdatedState(controlsVisible)
+    val currentAspectMode by rememberUpdatedState(currentAspectRatioMode)
     val currentOnSingleTap by rememberUpdatedState(onSingleTap)
     val currentOnDoubleTapSeek by rememberUpdatedState(onDoubleTapSeek)
     val currentOnHold2xStart by rememberUpdatedState(onHold2xStart)
@@ -385,6 +385,9 @@ fun PlayerGestureOverlay(
 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    // A down already consumed by a HUD control above this
+                    // layer belongs to that control, not to gestures.
+                    if (down.isConsumed) return@awaitEachGesture
                     val startPos = down.position
                     val edgeGuardPx = with(density) { 24.dp.toPx() }
                     if (startPos.x < edgeGuardPx || startPos.x > (screenWidthPx - edgeGuardPx)) {
@@ -400,12 +403,13 @@ fun PlayerGestureOverlay(
                     val minVerticalDragSlop = touchSlop * 2.5f
                     val preHoldMoveSlop = touchSlop * 2.5f
                     var isDragging = false
+                    var sawMultiTouch = false
                     var isHold2xActive = false
                     var hasMovedBeyondHoldSlop = false
                     var lastY = startPos.y
 
                     var holdJob: Job? = null
-                    if (!currentControlsVisible) {
+                    run {
                         holdJob = scope.launch {
                             delay(300)
                             if (!isDragging && !isPinchActive && !hasMovedBeyondHoldSlop) {
@@ -423,6 +427,7 @@ fun PlayerGestureOverlay(
                             // 1. Two-Finger Pinch Gesture (Section 4.2)
                             val pressedPointers = event.changes.filter { it.pressed }
                             if (pressedPointers.size >= 2) {
+                                sawMultiTouch = true
                                 holdJob?.cancel()
                                 if (isHold2xActive) {
                                     isHold2xActive = false
@@ -436,9 +441,15 @@ fun PlayerGestureOverlay(
                                 pressedPointers[1].consume()
 
                                 if (!isPinchActive) {
-                                    if (abs(dist - initialPinchDist) > touchSlop || initialPinchDist <= 0f) {
+                                    // Pinch only toggles Fit/Fill. From Stretch
+                                    // or 16:9 it must not overwrite/save the mode.
+                                    val pinchStartMode = currentAspectMode
+                                    if ((pinchStartMode == AspectRatioMode.FIT ||
+                                            pinchStartMode == AspectRatioMode.ZOOM) &&
+                                        (abs(dist - initialPinchDist) > touchSlop || initialPinchDist <= 0f)
+                                    ) {
                                         initialPinchDist = dist
-                                        activePinchStartMode = currentAspectRatioMode
+                                        activePinchStartMode = pinchStartMode
                                         pendingPinchMode = activePinchStartMode
                                         isPinchActive = true
                                         currentOnPinchGestureActiveChanged(true)
@@ -511,7 +522,7 @@ fun PlayerGestureOverlay(
                                     break
                                 }
 
-                                if (!isDragging && !justFinishedPinch) {
+                                if (!isDragging && !justFinishedPinch && !sawMultiTouch) {
                                     val now = System.currentTimeMillis()
                                     val tapX = change.position.x
                                     val isLeftHalf = tapX < (screenWidthPx * 0.5f)
@@ -522,7 +533,11 @@ fun PlayerGestureOverlay(
                                         pendingSingleTapJob = null
                                         val sigma = if (isLeftHalf) -1 else 1
                                         handleDoubleTapSeek(sigma, change.position)
-                                    } else if (!currentControlsVisible) {
+                                    } else {
+                                        // Same tap logic whether the HUD is visible
+                                        // or not: wait out the double-tap window
+                                        // before toggling controls, so a double-tap
+                                        // seek never flickers the HUD.
                                         val isDoubleTap = (now - lastTapTime < 300L) &&
                                                 ((change.position - lastTapOffset).getDistance() < touchSlop * 2)
 
@@ -541,11 +556,6 @@ fun PlayerGestureOverlay(
                                                 currentOnSingleTap()
                                             }
                                         }
-                                    } else {
-                                        pendingSingleTapJob?.cancel()
-                                        pendingSingleTapJob = null
-                                        lastTapTime = 0L
-                                        currentOnSingleTap()
                                     }
                                 } else {
                                     // Terminal volume flush on drag gesture release (Section 3.4)
@@ -579,7 +589,7 @@ fun PlayerGestureOverlay(
 
                             val totalDeltaX = abs(change.position.x - startPos.x)
                             val totalDeltaY = abs(change.position.y - startPos.y)
-                            val canInitiateDrag = !currentControlsVisible && !isPinchActive && !isHold2xActive && (isBrightnessDragZone || isVolumeDragZone)
+                            val canInitiateDrag = !isPinchActive && !isHold2xActive && (isBrightnessDragZone || isVolumeDragZone)
 
                             if (!isDragging && canInitiateDrag && totalDeltaY > minVerticalDragSlop && totalDeltaY > (totalDeltaX * 1.8f)) {
                                 holdJob?.cancel()

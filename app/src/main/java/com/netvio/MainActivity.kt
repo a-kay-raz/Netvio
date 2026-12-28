@@ -296,6 +296,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var pipAspectRatio: Rational = Rational(16, 9)
+
+    /** Real decoded video aspect for PiP, clamped to the platform range. */
+    fun updatePipVideoSize(videoWidth: Int, videoHeight: Int, isPlaying: Boolean) {
+        if (videoWidth > 0 && videoHeight > 0) {
+            val ratio = videoWidth.toFloat() / videoHeight.toFloat()
+            // PictureInPictureParams rejects ratios outside ~0.418..2.39.
+            val clamped = ratio.coerceIn(0.41841f, 2.39f)
+            pipAspectRatio = if (clamped == ratio) {
+                Rational(videoWidth, videoHeight)
+            } else {
+                Rational((clamped * 1000f).toInt(), 1000)
+            }
+        }
+        updatePipActions(isPlaying)
+    }
+
     fun disableAutoPip() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Api31PipHelper.disableAutoPip(this)
@@ -309,7 +326,9 @@ class MainActivity : AppCompatActivity() {
 
         val actions = mutableListOf<RemoteAction>()
 
-        // 1. Rewind 10s
+        val seekSeconds = (PipController.seekIntervalMs / 1000L).coerceAtLeast(1L)
+
+        // 1. Rewind by the configured seek interval
         val rewindIntent = PendingIntent.getBroadcast(
             this,
             1,
@@ -320,7 +339,7 @@ class MainActivity : AppCompatActivity() {
             RemoteAction(
                 Icon.createWithResource(this, android.R.drawable.ic_media_rew),
                 "Rewind",
-                "Rewind 10 seconds",
+                "Rewind $seekSeconds seconds",
                 rewindIntent
             )
         )
@@ -343,7 +362,7 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // 3. Fast Forward 10s
+        // 3. Fast forward by the configured seek interval
         val ffIntent = PendingIntent.getBroadcast(
             this,
             3,
@@ -354,17 +373,17 @@ class MainActivity : AppCompatActivity() {
             RemoteAction(
                 Icon.createWithResource(this, android.R.drawable.ic_media_ff),
                 "Fast Forward",
-                "Forward 10 seconds",
+                "Forward $seekSeconds seconds",
                 ffIntent
             )
         )
 
         val builder = PictureInPictureParams.Builder()
-            .setAspectRatio(Rational(16, 9))
+            .setAspectRatio(pipAspectRatio)
             .setActions(actions)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Api31PipHelper.configureAutoEnter(builder)
+            Api31PipHelper.configureAutoEnter(builder, isPlaying)
         }
 
         return builder.build()
@@ -494,8 +513,9 @@ private object Api31PipHelper {
         }
     }
 
-    fun configureAutoEnter(builder: PictureInPictureParams.Builder) {
-        builder.setAutoEnterEnabled(true)
+    fun configureAutoEnter(builder: PictureInPictureParams.Builder, isPlaying: Boolean) {
+        // Paused playback must not auto-enter PiP on Home/gesture leave.
+        builder.setAutoEnterEnabled(isPlaying)
         builder.setSeamlessResizeEnabled(true)
     }
 }

@@ -1,10 +1,6 @@
 package com.netvio.ui.player
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
-import android.os.Build
-import android.view.View
 import android.os.SystemClock
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.animateFloatAsState
@@ -30,8 +26,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -50,11 +44,9 @@ import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.NetvioRadii
 import com.netvio.ui.theme.HairlineWidth
 import com.netvio.ui.theme.HudExitEasing
-import com.netvio.ui.theme.LiquidGlassVariant
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalGlassStyle
 import com.netvio.ui.theme.LocalReduceMotion
-import com.netvio.ui.theme.LocalUiBlurEnabled
 import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.OverlayScrim
 import com.netvio.ui.theme.PlayerBottomScrim
@@ -63,32 +55,18 @@ import com.netvio.ui.theme.ShapeCard
 import com.netvio.ui.theme.ShapeDialog
 import com.netvio.ui.theme.ShapeFull
 import com.netvio.ui.theme.ShapeM
-import com.netvio.ui.theme.adaptiveGlassSurface
-import com.netvio.ui.theme.appleFrostedEdgeIllumination
 import com.netvio.ui.theme.isLowEndHardware
-import com.netvio.ui.theme.liquidGlassButtonEdgeOverlay
 import com.netvio.ui.theme.LiquidPressState
 import com.netvio.ui.theme.liquidGlassPressable
 import com.netvio.ui.theme.rememberLiquidPressState
 import dev.chrisbanes.haze.HazeState
 
 /**
- * Active [HazeState] capturing live video playback (`TextureView`) and startup artwork in [PlayerScreen].
- * Null outside [PlayerScreen] or inside separate modal windows.
+ * Legacy haze state holder. Player glass is tint-only now (no blur pass
+ * over the video surface), so nothing provides a non-null state; kept so
+ * panels that still read it fall back to their tint path.
  */
 val LocalPlayerHazeState = staticCompositionLocalOf<HazeState?> { null }
-
-private tailrec fun Context.findActivityOrNull(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivityOrNull()
-    else -> null
-}
-
-private fun isInSeparateComposeWindow(context: Context, view: View): Boolean {
-    val activityDecor = context.findActivityOrNull()?.window?.decorView ?: return false
-    return view.rootView !== activityDecor
-}
-
 
 /**
  * Standard Design Tokens and Glass Recipes for the Netvio Video Player.
@@ -121,7 +99,8 @@ object PlayerTokens {
 
     /** Track and Scrubber Colors */
     val TrackUnplayed = Color.White.copy(alpha = 0.18f)
-    val TrackBuffered = Color.White.copy(alpha = 0.32f)
+    // Buffered must read clearly against the 18% unplayed track over bright video.
+    val TrackBuffered = Color.White.copy(alpha = 0.58f)
     val TrackPlayed = Color.White.copy(alpha = 0.90f)
 
     /** Scrim Gradients (Delegated to ui/theme/Scrims.kt) */
@@ -396,131 +375,49 @@ fun Context.isLowEndDevice(): Boolean = isLowEndHardware()
 
 /**
  * Video-Overlay Glass Modifier:
- * Applies calibrated dark translucent fill + 0.5dp hairline border, honoring AMOLED/low-end fallbacks.
+ * Dark tint + hairline only. No haze/blur pass over the video surface:
+ * the SurfaceView hole-punch is never captured by haze, so the blur only
+ * sampled the startup backdrop while still costing a full blur pass.
  */
 fun Modifier.videoOverlayGlass(
     shape: Shape = PlayerTokens.RadiusCircle,
-    hazeStateOverride: HazeState? = null,
     pressState: LiquidPressState? = null,
     pressProgress: Float = 0f
 ): Modifier = composed {
-    val context = LocalContext.current
-    val view = LocalView.current
     val isAmoled = LocalAmoledMode.current
-    val uiBlurEnabled = LocalUiBlurEnabled.current
-    val glassStyle = LocalGlassStyle.current
-    val isLowEnd = remember(context) { context.isLowEndHardware() }
-    val inSeparateWindow = remember(context, view) { isInSeparateComposeWindow(context, view) }
-    val canBlur = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val activeHaze = if (inSeparateWindow) null else (hazeStateOverride ?: LocalPlayerHazeState.current)
-
-    if (canBlur && activeHaze != null) {
-        return@composed this.adaptiveGlassSurface(
-            shape = shape,
-            cornerRadius = 18.dp,
-            hazeState = activeHaze,
-            appleHazeMaterial = NetvioGlassTokens.AppleHazeMaterial.THIN,
-            pressProgress = pressProgress,
-            isAmoled = isAmoled,
-            variant = LiquidGlassVariant.DARK_CRYSTAL,
-            touchPointNormalized = pressState?.touchNormalized ?: Offset(0.5f, 0.5f),
-            pressState = pressState
-        )
+    val baseFill = if (isAmoled) {
+        PlayerTokens.VideoOverlayGlassFill
+    } else {
+        NetvioGlassTokens.chromeFill(isAmoled = false)
     }
-
-    val fillColor = when {
-        inSeparateWindow && canBlur -> PlayerTokens.StandardGlassFill
-        !uiBlurEnabled || isLowEnd -> NetvioGlassTokens.fallbackFill(isAmoled).copy(alpha = 0.88f)
-        isAmoled -> PlayerTokens.VideoOverlayGlassFill
-        else -> NetvioGlassTokens.chromeFill(isAmoled = false)
-    }
+    // Press feedback lightens the tint (no blur/edge shader pass).
+    val fillColor = baseFill.copy(
+        alpha = (baseFill.alpha + pressProgress.coerceIn(0f, 1f) * 0.10f)
+            .coerceAtMost(0.92f)
+    )
     this
         .clip(shape)
         .background(fillColor, shape)
-        .then(
-            when {
-                glassStyle == GlassStyle.LIQUID && !isLowEnd && uiBlurEnabled -> {
-                    Modifier.liquidGlassButtonEdgeOverlay(
-                        shape = shape,
-                        isAmoled = isAmoled,
-                        pressProgress = pressProgress,
-                        touchNormalized = pressState?.touchNormalized ?: Offset(0.5f, 0.5f),
-                        pressState = pressState
-                    )
-                }
-                canBlur -> {
-                    Modifier.appleFrostedEdgeIllumination(
-                        shape = shape,
-                        isAmoled = isAmoled,
-                        borderWidth = HairlineWidth,
-                        borderColorOverride = PlayerTokens.VideoOverlayGlassBorder,
-                        showBodySheen = false,
-                        showInnerTopGlow = true,
-                        pressProgress = pressProgress,
-                        touchNormalized = pressState?.touchNormalized ?: Offset(0.5f, 0.5f)
-                    )
-                }
-                else -> Modifier.border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, shape)
-            }
-        )
+        .border(HairlineWidth, PlayerTokens.VideoOverlayGlassBorder, shape)
 }
 
 /**
  * Sheet / Panel Glass Modifier:
- * Live-video adaptive Haze / Liquid Glass in main window; translucent blur-aware fallback in separate windows.
+ * Near-opaque dark tint + hairline (no blur pass over video; see
+ * [videoOverlayGlass]). Readable over bright frames without haze cost.
  */
 fun Modifier.sheetGlass(
     shape: Shape = PlayerTokens.RadiusSheet,
-    border: Boolean = true,
-    hazeStateOverride: HazeState? = null
+    border: Boolean = true
 ): Modifier = composed {
-    val context = LocalContext.current
-    val view = LocalView.current
     val isAmoled = LocalAmoledMode.current
-    val uiBlurEnabled = LocalUiBlurEnabled.current
-    val glassStyle = LocalGlassStyle.current
-    val isLowEnd = remember(context) { context.isLowEndHardware() }
-    val inSeparateWindow = remember(context, view) { isInSeparateComposeWindow(context, view) }
-    val canBlur = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val activeHaze = if (inSeparateWindow) null else (hazeStateOverride ?: LocalPlayerHazeState.current)
-
-    if (canBlur && activeHaze != null) {
-        return@composed this.adaptiveGlassSurface(
-            shape = shape,
-            cornerRadius = 24.dp,
-            hazeState = activeHaze,
-            appleHazeMaterial = NetvioGlassTokens.AppleHazeMaterial.REGULAR,
-            isAmoled = isAmoled,
-            variant = LiquidGlassVariant.DARK_CRYSTAL
-        )
-    }
-
-    val bgColor = when {
-        !uiBlurEnabled || isLowEnd || inSeparateWindow -> NetvioGlassTokens.fallbackFill(isAmoled)
-        isAmoled -> PlayerTokens.SheetGlassAmoledFill
-        else -> PlayerTokens.SheetGlassFill
-    }
-
+    val bgColor = if (isAmoled) Color(0xF2050507) else Color(0xF0141418)
     this
         .clip(shape)
         .background(bgColor, shape)
         .then(
-            if (!border) {
-                Modifier
-            } else if (glassStyle == GlassStyle.LIQUID && !isLowEnd && uiBlurEnabled) {
-                Modifier.liquidGlassButtonEdgeOverlay(shape = shape, isAmoled = isAmoled)
-            } else if (canBlur) {
-                Modifier.appleFrostedEdgeIllumination(
-                    shape = shape,
-                    isAmoled = isAmoled,
-                    borderWidth = HairlineWidth,
-                    borderColorOverride = PlayerTokens.SheetGlassBorder,
-                    showBodySheen = false,
-                    showInnerTopGlow = true
-                )
-            } else {
-                Modifier.border(HairlineWidth, PlayerTokens.SheetGlassBorder, shape)
-            }
+            if (border) Modifier.border(HairlineWidth, PlayerTokens.SheetGlassBorder, shape)
+            else Modifier
         )
 }
 
@@ -782,14 +679,16 @@ fun resolvePlaybackResolutionLabel(
             }
         }
         selectedQuality?.isAuto == true -> "Auto (Adaptive)"
-        else -> "1080p Full HD"
+        else -> "Unknown resolution"
     }
 
+    // Dynamic range here comes from source metadata strings only; the
+    // decoded stream is never verified, so label it as source-claimed.
     val hdrTag = when {
-        mediaFormatInfo?.hasDolbyVision == true -> "Vision"
-        mediaFormatInfo?.dynamicRangeBadge?.contains("HDR10+", ignoreCase = true) == true -> "HDR10+"
-        mediaFormatInfo?.hasHdr == true -> "HDR"
-        selectedServer?.resolutionLabel?.contains("HDR", ignoreCase = true) == true -> "HDR"
+        mediaFormatInfo?.hasDolbyVision == true -> "Vision (claimed)"
+        mediaFormatInfo?.dynamicRangeBadge?.contains("HDR10+", ignoreCase = true) == true -> "HDR10+ (claimed)"
+        mediaFormatInfo?.hasHdr == true -> "HDR (claimed)"
+        selectedServer?.resolutionLabel?.contains("HDR", ignoreCase = true) == true -> "HDR (claimed)"
         else -> null
     }
 

@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,14 +58,29 @@ fun StyledCaptionBlock(
     textAlign: TextAlign = config.horizontalAlign.toTextAlign(),
     fontSizeOverrideSp: Int? = null,
     maxLines: Int = Int.MAX_VALUE,
+    // Authored cue style (ASS/SRT/VTT italic/bold/colour/scale);
+    // null in previews. Position fractions are applied by the
+    // overlay that places this block, not here.
+    cueStyle: SubtitleCue? = null,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
-    val effectiveSize = (fontSizeOverrideSp ?: config.safeFontSizeSp).coerceIn(
+    val baseSize = (fontSizeOverrideSp ?: config.safeFontSizeSp).coerceIn(
         CaptionStyleConfig.MIN_FONT_SIZE_SP,
         CaptionStyleConfig.MAX_FONT_SIZE_SP
     )
-    val foregroundColor = remember(config.color) { SubtitleColors.resolve(config.color) }
+    val effectiveSize = if (cueStyle != null && cueStyle.fontScale != 1f) {
+        (baseSize * cueStyle.fontScale.coerceIn(0.5f, 2f)).toInt()
+            .coerceIn(10, 48)
+    } else {
+        baseSize
+    }
+    val userColor = remember(config.color) { SubtitleColors.resolve(config.color) }
+    // Authored colour wins over the default white; an explicit
+    // user colour pick still wins over the file.
+    val foregroundColor = cueStyle?.colorArgb
+        ?.takeIf { config.color.equals("WHITE", ignoreCase = true) }
+        ?.let { Color(it) } ?: userColor
     val bgAlpha = (config.safeBackgroundOpacityPercent / 100f).coerceIn(0f, 1f)
 
     val fontFamily = when (config.fontStyle) {
@@ -73,6 +89,7 @@ fun StyledCaptionBlock(
         CaptionFontStyle.MONO -> FontFamily.Monospace
     }
     val fontWeight = when {
+        cueStyle?.isBold == true -> FontWeight.Bold
         config.fontStyle == CaptionFontStyle.CONDENSED && config.isBold -> FontWeight.Bold
         config.isBold -> FontWeight.SemiBold
         else -> FontWeight.Medium
@@ -151,6 +168,11 @@ fun StyledCaptionBlock(
     val baseTextStyle = TextStyle(
         fontFamily = fontFamily,
         fontWeight = fontWeight,
+        fontStyle = if (cueStyle?.isItalic == true) {
+            FontStyle.Italic
+        } else {
+            FontStyle.Normal
+        },
         fontSize = effectiveSize.sp,
         lineHeight = lineHeight,
         letterSpacing = letterSpacing,
@@ -191,7 +213,8 @@ fun StyledCaptionBlock(
 
 private data class CaptionCueFrame(
     val text: String,
-    val replayKey: Int
+    val replayKey: Int,
+    val cueStyle: SubtitleCue? = null
 )
 
 /**
@@ -207,6 +230,7 @@ fun AnimatedCaptionCue(
     fontSizeOverrideSp: Int? = null,
     maxLines: Int = Int.MAX_VALUE,
     replayKey: Int = 0,
+    cueStyle: SubtitleCue? = null,
     modifier: Modifier = Modifier
 ) {
     val reduceMotion = LocalReduceMotion.current
@@ -224,6 +248,7 @@ fun AnimatedCaptionCue(
             textAlign = textAlign,
             fontSizeOverrideSp = fontSizeOverrideSp,
             maxLines = maxLines,
+            cueStyle = cueStyle,
             modifier = modifier
         )
         return
@@ -244,6 +269,7 @@ fun AnimatedCaptionCue(
             textAlign = textAlign,
             fontSizeOverrideSp = fontSizeOverrideSp,
             maxLines = maxLines,
+            cueStyle = cueStyle,
             modifier = modifier.drawWithContent {
                 val p = wipeProgress.value.coerceIn(0f, 1f)
                 if (p >= 0.999f) {
@@ -277,7 +303,7 @@ fun AnimatedCaptionCue(
     }
 
     AnimatedContent(
-        targetState = CaptionCueFrame(text = text, replayKey = replayKey),
+        targetState = CaptionCueFrame(text = text, replayKey = replayKey, cueStyle = cueStyle),
         contentAlignment = animContentAlignment,
         transitionSpec = {
             val enter = when (effectiveAnim) {
@@ -301,7 +327,8 @@ fun AnimatedCaptionCue(
             config = config,
             textAlign = textAlign,
             fontSizeOverrideSp = fontSizeOverrideSp,
-            maxLines = maxLines
+            maxLines = maxLines,
+            cueStyle = frame.cueStyle
         )
     }
 }

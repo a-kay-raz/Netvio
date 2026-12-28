@@ -46,11 +46,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,12 +65,14 @@ import com.netvio.ui.util.UserError
 import com.netvio.ui.player.subtitles.AnimatedCaptionCue
 import com.netvio.ui.player.subtitles.CaptionStyleConfig
 import com.netvio.ui.player.subtitles.CaptionVerticalPosition
+import com.netvio.ui.player.subtitles.SubtitleCue
 import com.netvio.ui.player.subtitles.resolveEffectiveCaptionAlignment
 import com.netvio.ui.util.findActivity
 import androidx.compose.ui.res.stringResource
 import com.netvio.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -82,8 +86,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.netvio.ui.player.engine.EngineKind
 import com.netvio.core.model.MediaType
 import com.netvio.ui.theme.*
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -117,7 +119,8 @@ fun PlayerScreen(
     var showCastPickerSheet by remember { mutableStateOf(false) }
     var showTvCompanionSheet by remember { mutableStateOf(false) }
     var preselectedTvForSheet by remember { mutableStateOf<com.netvio.data.tv.TvDevice?>(null) }
-    var showRemainingTime by remember { mutableStateOf(true) }
+    var showRemainingTime by remember { mutableStateOf(false) }
+    var hudInteractionTick by remember { mutableIntStateOf(0) }
     val playerFocusRequester = remember { FocusRequester() }
 
     // Decoded video size from the live engine (MPV or Exo).
@@ -129,11 +132,13 @@ fun PlayerScreen(
     val screenW = displayMetrics.widthPixels.toFloat()
     val screenH = displayMetrics.heightPixels.toFloat()
     val screenAspect = if (screenH > 0f) maxOf(screenW, screenH) / minOf(screenW, screenH) else (16f / 9f)
-    val videoAspect = if (videoWidth > 0 && videoHeight > 0) videoWidth.toFloat() / videoHeight.toFloat() else (16f / 9f)
+    val videoAspect = engineVideoSize?.aspectRatio?.takeIf { it > 0f } ?: (16f / 9f)
+    // Exact cover scale: an exact-aspect video fills at 1.0 with no crop.
+    // (The old 1.08 floor cropped 8% even when aspects already matched.)
     val fillScale = if (videoAspect > 0f && screenAspect > 0f) {
-        maxOf(screenAspect / videoAspect, videoAspect / screenAspect).coerceIn(1.08f, 2.2f)
+        maxOf(screenAspect / videoAspect, videoAspect / screenAspect).coerceIn(1.0f, 3.0f)
     } else {
-        1.28f
+        1.0f
     }
 
     var isPinchGestureInProgress by remember { mutableStateOf(false) }
@@ -214,6 +219,44 @@ fun PlayerScreen(
         }
     }
 
+    // PiP params follow the real video aspect; auto-enter is armed only
+    // while playing (paused must not auto-enter PiP).
+    LaunchedEffect(videoWidth, videoHeight, uiState.isPlaying) {
+        (activity as? MainActivity)?.updatePipVideoSize(
+            videoWidth = videoWidth,
+            videoHeight = videoHeight,
+            isPlaying = uiState.isPlaying
+        )
+    }
+
+    // HUD auto-hide while paused (the ViewModel timer only runs while
+    // playing). Any open sheet/panel keeps the HUD up and restarts the
+    // countdown when it closes; interactions restart it too.
+    val anyPlayerSheetOpen = showCastPickerSheet || showTvCompanionSheet ||
+        uiState.activeSidePanel != PlayerSidePanelType.NONE ||
+        uiState.isEpisodeSelectorOpen
+    LaunchedEffect(anyPlayerSheetOpen) {
+        if (anyPlayerSheetOpen) viewModel.resetAutoHideTimer()
+    }
+    LaunchedEffect(
+        uiState.controlsVisible,
+        uiState.isPlaying,
+        uiState.isBuffering,
+        uiState.isLoading,
+        uiState.isScrubbing,
+        uiState.isScreenLocked,
+        anyPlayerSheetOpen,
+        hudInteractionTick
+    ) {
+        if (uiState.controlsVisible && !uiState.isPlaying &&
+            !uiState.isBuffering && !uiState.isLoading && !uiState.isScrubbing &&
+            !uiState.isScreenLocked && !anyPlayerSheetOpen
+        ) {
+            delay(PlayerTokens.ControlsAutoHideMs)
+            viewModel.hideControls()
+        }
+    }
+
     // Intercept hardware / gesture back button:
     // First Back hides open sheets, panels or controls; second exits.
     BackHandler {
@@ -260,6 +303,8 @@ fun PlayerScreen(
                 if (!PipController.isInPipMode()) {
                     viewModel.onAppStoppedWhileVisible()
                 }
+            } else if (event == Lifecycle.Event.ON_START) {
+                viewModel.onAppStartedWhileVisible()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -383,9 +428,6 @@ fun PlayerScreen(
         }
     }
 
-    val playerHazeState = rememberHazeState()
-
-    CompositionLocalProvider(LocalPlayerHazeState provides playerHazeState) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -525,45 +567,10 @@ fun PlayerScreen(
         val isMultiEpisode = uiState.mediaType == MediaType.TV_SERIES ||
             (uiState.mediaType == MediaType.ANIME && (uiState.seasonNumber != null || uiState.availableEpisodes.isNotEmpty()))
         val isEpisodeOverlayActive = isMultiEpisode && uiState.isEpisodeSelectorOpen && !uiState.isScreenLocked
-        val anyPlayerOverlayVisible = !isInPip && (
-            (uiState.controlsVisible && !uiState.isScreenLocked) ||
-                isEpisodeOverlayActive ||
-                uiState.activeSidePanel != PlayerSidePanelType.NONE ||
-                uiState.isBuffering ||
-                uiState.isLoading ||
-                showUnlockButton ||
-                uiState.isFastForwarding2x ||
-                uiState.showSkipIntro ||
-                uiState.showSkipOutro ||
-                uiState.showUpNextCard ||
-                uiState.resumeNotice != null ||
-                uiState.failoverNotice != null ||
-                !uiState.pinchAspectToast.isNullOrBlank() ||
-                !uiState.qualityIndicatorToast.isNullOrBlank()
-            )
-        var keepPlayerHazeSource by remember { mutableStateOf(anyPlayerOverlayVisible) }
-        LaunchedEffect(anyPlayerOverlayVisible) {
-            if (anyPlayerOverlayVisible) {
-                keepPlayerHazeSource = true
-            } else {
-                // Keep Haze alive through HUD fade-out transition, then disable during clean fullscreen playback
-                delay(340L)
-                keepPlayerHazeSource = false
-            }
-        }
-
-        // The haze source wraps ONLY the startup backdrop.
-        // It must never wrap the engine SurfaceView: a
-        // SurfaceView inside a recorded haze layer loses its
-        // hole-punch and the video area renders black while
-        // audio/loading state keep moving. SurfaceView
-        // content is never captured by haze anyway.
+        // Player glass is tint-only: no haze/blur pass over the video
+        // surface (haze never captures the SurfaceView hole-punch).
         Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (keepPlayerHazeSource) Modifier.hazeSource(state = playerHazeState) else Modifier)
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
         // Layer 0: Startup Backdrop
         val showBackdrop = (!uiState.isPlaying && uiState.currentPositionMs == 0L) || uiState.isLoading
         if (showBackdrop && !uiState.backdropUrl.isNullOrBlank()) {
@@ -611,15 +618,30 @@ fun PlayerScreen(
             } else {
                 maxHeight
             }
-            // Zoom/pinch scale is applied through layout
-            // size, never a graphicsLayer/clip on the
-            // SurfaceView itself: a RenderNode layer around
-            // a raw SurfaceView breaks its hole-punch on
-            // some devices and the video area stays black
-            // while audio plays (both engines). Overflow
-            // past the screen edges is clipped by the
-            // window, which is exactly the zoom crop.
-            val surfaceScale = if (isInPip) 1.0f else videoSurfaceScale
+            // Single crop path for Fill/pinch, both engines: the surface
+            // keeps the video aspect and is laid out larger than the
+            // parent (overflow), centered, so the window clips the excess.
+            // A plain width/height modifier is capped by the parent
+            // constraints and could never exceed the screen. Because the
+            // surface aspect stays equal to the video aspect, MPV panscan
+            // has nothing extra to crop (no double crop) and Exo, which
+            // does no letterboxing of its own, crops the same way.
+            // Never a graphicsLayer/clip on the SurfaceView itself: a
+            // RenderNode layer around a raw SurfaceView breaks its
+            // hole-punch on some devices (black video, audio playing).
+            val surfaceScale = when {
+                isInPip -> 1.0f
+                uiState.aspectRatioMode == AspectRatioMode.ZOOM ||
+                    isPinchGestureInProgress -> videoSurfaceScale
+                else -> 1.0f
+            }
+            val surfaceDensity = LocalDensity.current
+            val surfaceWidthPx = with(surfaceDensity) {
+                (surfaceWidth * surfaceScale).roundToPx()
+            }.coerceAtLeast(1)
+            val surfaceHeightPx = with(surfaceDensity) {
+                (surfaceHeight * surfaceScale).roundToPx()
+            }.coerceAtLeast(1)
             val surfaceView = remember { SurfaceView(context) }
             DisposableEffect(surfaceView) {
                 onDispose { viewModel.detachSurface(surfaceView) }
@@ -631,9 +653,17 @@ fun PlayerScreen(
                     // (DRM force-Exo, Exo SW switch).
                     viewModel.attachSurface(view)
                 },
-                modifier = Modifier
-                    .width(surfaceWidth * surfaceScale)
-                    .height(surfaceHeight * surfaceScale)
+                modifier = Modifier.layout { measurable, constraints ->
+                    val placeable = measurable.measure(
+                        Constraints.fixed(surfaceWidthPx, surfaceHeightPx)
+                    )
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        placeable.place(
+                            x = (constraints.maxWidth - surfaceWidthPx) / 2,
+                            y = (constraints.maxHeight - surfaceHeightPx) / 2
+                        )
+                    }
+                }
             )
         }
 
@@ -846,7 +876,6 @@ fun PlayerScreen(
                 isLiveStream = uiState.isLiveStream,
                 seasonNumber = uiState.seasonNumber,
                 episodeNumber = uiState.episodeNumber,
-                isEpisodeSelectorOpen = uiState.isEpisodeSelectorOpen,
                 isOfflinePlayback = uiState.isOfflinePlayback,
                 selectedServer = uiState.selectedServer,
                 isScreenLocked = uiState.isScreenLocked,
@@ -909,10 +938,15 @@ fun PlayerScreen(
                 else -> Alignment.BottomEnd
             }
             val rightOverlayActive = (isIntroOrOutroVisible && skipAlignment == Alignment.BottomEnd) ||
-                (uiState.showUpNextCard && !uiState.isLiveStream)
+                (uiState.showUpNextCard && !uiState.isLiveStream && !uiState.isScreenLocked)
 
+            // Paused while the loading logo shows: center play stays
+            // visible and clickable (logo shifts up, below). Playing +
+            // buffering keeps the logo-only rule.
+            val pausedWithLoadingLogo = showLoadingLogo && !uiState.isPlaying
             PlayerCenterCluster(
-                visible = showHud && !uiState.isScreenLocked && !showLoadingLogo,
+                visible = !uiState.isScreenLocked && !isEpisodeOverlayActive &&
+                    (pausedWithLoadingLogo || (showHud && !showLoadingLogo)),
                 isScrubbing = uiState.isScrubbing,
                 isPlaying = uiState.isPlaying,
                 isLoading = uiState.isLoading,
@@ -921,11 +955,10 @@ fun PlayerScreen(
                 isLiveStream = uiState.isLiveStream,
                 hasPreviousEpisode = isMultiEpisode && uiState.hasPrevEpisode,
                 hasNextEpisode = isMultiEpisode && uiState.hasNextEpisode,
-                onPreviousEpisode = { viewModel.playPrevEpisode() },
-                onNextEpisode = { viewModel.playNextEpisode() },
-                onTogglePlayPause = { viewModel.togglePlayPause() },
-                onSeekRelative = { deltaMs -> viewModel.seekRelative(deltaMs) },
-                onTryAnotherSource = { viewModel.openSidePanel(PlayerSidePanelType.SOURCES) },
+                onPreviousEpisode = { hudInteractionTick++; viewModel.playPrevEpisode() },
+                onNextEpisode = { hudInteractionTick++; viewModel.playNextEpisode() },
+                onTogglePlayPause = { hudInteractionTick++; viewModel.togglePlayPause() },
+                onSeekRelative = { deltaMs -> hudInteractionTick++; viewModel.seekRelative(deltaMs) },
                 playPauseFocusRequester = playPauseFocusRequester,
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -946,7 +979,15 @@ fun PlayerScreen(
                     p2pPeers = uiState.p2pPeers,
                     p2pSeeds = uiState.p2pSeeds,
                     p2pDownloadSpeed = uiState.p2pDownloadSpeed,
-                    modifier = Modifier.align(Alignment.Center)
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .graphicsLayer {
+                            translationY = if (!uiState.isPlaying) {
+                                with(density) { (-96).dp.toPx() }
+                            } else {
+                                0f
+                            }
+                        }
                 )
             }
 
@@ -959,12 +1000,6 @@ fun PlayerScreen(
                 playbackSpeed = uiState.playbackSpeed,
                 isTvSeries = isMultiEpisode,
                 isLiveStream = uiState.isLiveStream,
-                hasNextEpisode = uiState.hasNextEpisode,
-                mediaTitle = uiState.mediaTitle,
-                episodeTitle = uiState.episodeTitle,
-                seasonNumber = uiState.seasonNumber,
-                episodeNumber = uiState.episodeNumber,
-                serverName = uiState.selectedServer?.serverName,
                 genres = uiState.genres,
                 rating = uiState.rating,
                 contentRating = uiState.contentRating,
@@ -973,9 +1008,7 @@ fun PlayerScreen(
                 engineKind = uiState.engineKind,
                 videoDecoderMode = uiState.videoDecoderMode,
                 activeVideoDecoderName = uiState.activeVideoDecoderName,
-                selectedServer = uiState.selectedServer,
                 selectedQuality = uiState.selectedQuality,
-                availableServers = uiState.availableServers,
                 activeSidePanel = uiState.activeSidePanel,
                 isEpisodeSelectorOpen = uiState.isEpisodeSelectorOpen,
                 sleepTimerRemainingSeconds = uiState.sleepTimerRemainingSeconds,
@@ -997,10 +1030,9 @@ fun PlayerScreen(
                 onSelectAspectRatio = { mode -> viewModel.setAspectRatio(mode) },
                 onSelectVideoDecoderMode = { mode -> viewModel.setVideoDecoderMode(mode) },
                 onOpenSettings = { viewModel.openSidePanel(PlayerSidePanelType.SETTINGS) },
-                onNextEpisode = { viewModel.playNextEpisode() },
                 subtitlesActive = uiState.selectedSubtitle.id != "off" && !uiState.selectedSubtitle.label.equals("Off", ignoreCase = true),
                 hideRightQuickPills = rightOverlayActive,
-                onInteraction = { viewModel.resetAutoHideTimer() },
+                onInteraction = { hudInteractionTick++; viewModel.resetAutoHideTimer() },
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
 
@@ -1117,6 +1149,18 @@ fun PlayerScreen(
                     PipController.onRequestPip?.invoke() ?: (activity as? MainActivity)?.enterPipMode()
                 },
                 onLockScreen = { viewModel.setScreenLocked(true) },
+                onResetBrightness = {
+                    activeBrightnessOverrideRef.set(null)
+                    activity?.window?.let { win ->
+                        val lp = win.attributes
+                        lp.screenBrightness =
+                            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                        win.attributes = lp
+                    }
+                    coroutineScope.launch(Dispatchers.IO) {
+                        runCatching { preferencesRepository.clearSavedPlayerBrightness() }
+                    }
+                },
                 seekIntervalSeconds = uiState.seekIntervalSeconds,
                 onSelectSeekInterval = { sec -> viewModel.setSeekInterval(sec) },
                 smartFailoverEnabled = uiState.smartFailoverEnabled,
@@ -1137,7 +1181,7 @@ fun PlayerScreen(
 
             // Layer 11.5: Up Next Episode Countdown Card
             UpNextCountdownCard(
-                visible = uiState.showUpNextCard && !uiState.isLiveStream && !isEpisodeOverlayActive,
+                visible = uiState.showUpNextCard && !uiState.isLiveStream && !isEpisodeOverlayActive && !uiState.isScreenLocked,
                 nextEpisode = uiState.upNextEpisode,
                 countdownSeconds = uiState.upNextCountdownSeconds,
                 onPlayNow = { viewModel.playUpNextNow() },
@@ -1168,7 +1212,7 @@ fun PlayerScreen(
 
             // Layer 12.5: In-Player Automatic Failover Notification Pill
             FailoverPill(
-                notice = if (!uiState.isFastForwarding2x && !isEpisodeOverlayActive) uiState.failoverNotice else null,
+                notice = if (!uiState.isFastForwarding2x && !isEpisodeOverlayActive && !uiState.isScreenLocked) uiState.failoverNotice else null,
                 controlsVisible = showHud,
                 onDismiss = { viewModel.dismissFailoverNotice() },
                 modifier = Modifier
@@ -1314,6 +1358,10 @@ fun PlayerScreen(
                         mediaTitle = uiState.mediaTitle,
                         handoffContext = currentHandoffContext,
                         onPlaybackHandedOffToTv = { viewModel.pause() },
+                        onResumeLocalPlayback = { posMs ->
+                            viewModel.seekTo(posMs)
+                            viewModel.play()
+                        },
                         onOpenTvRemote = { tv ->
                             preselectedTvForSheet = tv
                             showCastPickerSheet = false
@@ -1337,7 +1385,21 @@ fun PlayerScreen(
                 }
             }
         }
-    }
+
+        // PiP keeps subtitles (smaller, no HUD lift) over the video.
+        if (isInPip) {
+            PlayerSubtitleLayer(
+                viewModel = viewModel,
+                isEpisodeOverlayActive = false,
+                controlsVisible = false,
+                captionStyle = uiState.captionStyle.copy(
+                    fontSizeSp = 12,
+                    verticalOffsetPercent = 0
+                ),
+                hasResumeNotice = false,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }
 
@@ -1348,6 +1410,7 @@ fun PlayerScreen(
 @Composable
 private fun SubtitleOverlay(
     text: String?,
+    cue: SubtitleCue? = null,
     alignment: Alignment = Alignment.BottomCenter,
     controlsVisible: Boolean,
     captionStyle: CaptionStyleConfig = CaptionStyleConfig(),
@@ -1390,11 +1453,28 @@ private fun SubtitleOverlay(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val userPlacementIsDefault =
+            captionStyle.verticalPosition == CaptionVerticalPosition.BOTTOM &&
+                captionStyle.horizontalAlign ==
+                com.netvio.ui.player.subtitles.CaptionHorizontalAlign.CENTER
+        val cuePosX = cue?.posXFraction?.takeIf { userPlacementIsDefault }
+        val cuePosY = cue?.posYFraction?.takeIf { userPlacementIsDefault }
+        val cueAlignment: Alignment = if (cuePosX != null || cuePosY != null) {
+            BiasAlignment(
+                horizontalBias = ((cuePosX ?: 0.5f).coerceIn(0f, 1f) * 2f) - 1f,
+                verticalBias = ((cuePosY ?: 0.92f).coerceIn(0f, 1f) * 2f) - 1f
+            )
+        } else {
+            alignment
+        }
         val viewportHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
         val userOffsetFraction = captionStyle.safeVerticalOffsetPercent / 100f
         val lowerThirdExtra = if (!isTop && captionStyle.verticalPosition == CaptionVerticalPosition.LOWER_THIRD) 0.14f else 0f
         val userVerticalShiftPx = (viewportHeightPx * (userOffsetFraction + lowerThirdExtra).coerceAtMost(0.54f))
-        val effectiveShiftPx = if (isTop) {
+        val effectiveShiftPx = if (cuePosX != null || cuePosY != null) {
+            // Authored \pos wins; no user/HUD shift on top of it.
+            0f
+        } else if (isTop) {
             userVerticalShiftPx + topShiftPx
         } else {
             -userVerticalShiftPx + bottomShiftPx
@@ -1405,7 +1485,7 @@ private fun SubtitleOverlay(
             enter = fadeIn(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeInMs else 110)),
             exit = fadeOut(tween(if (reduceMotion) PlayerTokens.ReduceMotionFadeOutMs else 110)),
             modifier = Modifier
-                .align(alignment)
+                .align(cueAlignment)
                 .padding(
                     start = Dimens.spacing32,
                     end = Dimens.spacing32,
@@ -1423,7 +1503,8 @@ private fun SubtitleOverlay(
                 AnimatedCaptionCue(
                     text = cleanText,
                     config = captionStyle,
-                    textAlign = effectiveTextAlign
+                    textAlign = effectiveTextAlign,
+                    cueStyle = cue
                 )
             }
         }
@@ -1615,6 +1696,7 @@ private fun PlayerSubtitleLayer(
     Box(modifier = modifier) {
         SubtitleOverlay(
             text = if (isEpisodeOverlayActive) null else (currentCue?.text ?: subtitleText),
+            cue = if (isEpisodeOverlayActive) null else currentCue,
             alignment = alignment,
             controlsVisible = controlsVisible,
             captionStyle = captionStyle,
@@ -1633,12 +1715,6 @@ private fun PlayerBottomControlsWithProgress(
     playbackSpeed: Float,
     isTvSeries: Boolean,
     isLiveStream: Boolean,
-    hasNextEpisode: Boolean,
-    mediaTitle: String,
-    episodeTitle: String?,
-    seasonNumber: Int?,
-    episodeNumber: Int?,
-    serverName: String?,
     genres: List<String>,
     rating: String?,
     contentRating: String?,
@@ -1647,9 +1723,7 @@ private fun PlayerBottomControlsWithProgress(
     engineKind: EngineKind,
     videoDecoderMode: VideoDecoderMode,
     activeVideoDecoderName: String?,
-    selectedServer: ServerSourceOption?,
     selectedQuality: VideoQualityOption,
-    availableServers: List<ServerSourceOption>,
     activeSidePanel: PlayerSidePanelType,
     isEpisodeSelectorOpen: Boolean,
     sleepTimerRemainingSeconds: Int?,
@@ -1668,7 +1742,6 @@ private fun PlayerBottomControlsWithProgress(
     onSelectAspectRatio: (AspectRatioMode) -> Unit,
     onSelectVideoDecoderMode: (VideoDecoderMode) -> Unit,
     onOpenSettings: () -> Unit,
-    onNextEpisode: () -> Unit,
     subtitlesActive: Boolean,
     hideRightQuickPills: Boolean,
     onInteraction: () -> Unit,
@@ -1690,12 +1763,6 @@ private fun PlayerBottomControlsWithProgress(
         playbackSpeed = playbackSpeed,
         isTvSeries = isTvSeries,
         isLiveStream = isLiveStream,
-        hasNextEpisode = hasNextEpisode,
-        mediaTitle = mediaTitle,
-        episodeTitle = episodeTitle,
-        seasonNumber = seasonNumber,
-        episodeNumber = episodeNumber,
-        serverName = serverName,
         genres = genres,
         rating = rating,
         contentRating = contentRating,
@@ -1704,9 +1771,7 @@ private fun PlayerBottomControlsWithProgress(
         engineKind = engineKind,
         videoDecoderMode = videoDecoderMode,
         activeVideoDecoderName = activeVideoDecoderName,
-        selectedServer = selectedServer,
         selectedQuality = selectedQuality,
-        availableServers = availableServers,
         activeSidePanel = activeSidePanel,
         isEpisodeSelectorOpen = isEpisodeSelectorOpen,
         sleepTimerRemainingSeconds = sleepTimerRemainingSeconds,
@@ -1725,7 +1790,6 @@ private fun PlayerBottomControlsWithProgress(
         onSelectAspectRatio = onSelectAspectRatio,
         onSelectVideoDecoderMode = onSelectVideoDecoderMode,
         onOpenSettings = onOpenSettings,
-        onNextEpisode = onNextEpisode,
         subtitlesActive = subtitlesActive,
         hideRightQuickPills = hideRightQuickPills,
         onInteraction = onInteraction,

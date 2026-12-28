@@ -8,7 +8,8 @@ import androidx.compose.ui.text.style.TextAlign
 enum class CaptionFontStyle(val id: String, val label: String, val shortLabel: String) {
     SANS("sans", "Clean Sans", "Sans"),
     SERIF("serif", "Cinema Serif", "Serif"),
-    CONDENSED("condensed", "Condensed", "Cond."),
+    // Same sans face as SANS with tighter letter spacing; not a true condensed font.
+    CONDENSED("condensed", "Tight Sans", "Tight"),
     MONO("mono", "Typewriter", "Mono");
 
     companion object {

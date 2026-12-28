@@ -225,7 +225,6 @@ fun PlayerTopBar(
     isLiveStream: Boolean = false,
     seasonNumber: Int?,
     episodeNumber: Int?,
-    isEpisodeSelectorOpen: Boolean = false,
     isOfflinePlayback: Boolean = false,
     selectedServer: ServerSourceOption? = null,
     isScreenLocked: Boolean = false,
@@ -555,7 +554,6 @@ fun PlayerCenterCluster(
     onNextEpisode: () -> Unit = {},
     onTogglePlayPause: () -> Unit,
     onSeekRelative: (deltaMs: Long) -> Unit,
-    onTryAnotherSource: (() -> Unit)? = null,
     playPauseFocusRequester: androidx.compose.ui.focus.FocusRequester? = null,
     modifier: Modifier = Modifier
 ) {
@@ -567,6 +565,8 @@ fun PlayerCenterCluster(
     val playSize = if (isPortrait) PlayerTokens.SizePlayPausePortrait else PlayerTokens.SizePlayPauseLandscape
     val sideSize = if (isPortrait) PlayerTokens.SizeSeekButtonPortrait else PlayerTokens.SizeSeekButtonLandscape
     val episodeNavSize = if (isPortrait) PlayerTokens.SizeEpisodeNavPortrait else PlayerTokens.SizeEpisodeNavLandscape
+    // Visual circle stays small; the touch target is a full 48dp.
+    val episodeNavTargetSize = PlayerTokens.TouchTargetMin
     val hasEpisodeNav = !isLiveStream && (hasPreviousEpisode || hasNextEpisode)
     val gap = when {
         isPortrait -> 20.dp
@@ -611,7 +611,7 @@ fun PlayerCenterCluster(
                         )
                         Box(
                             modifier = Modifier
-                                .size(episodeNavSize)
+                                .size(episodeNavTargetSize)
                                 .graphicsLayer { alpha = prevAlpha }
                                 .playerPressable(
                                     enabled = true,
@@ -621,24 +621,30 @@ fun PlayerCenterCluster(
                                     onClickLabel = prevEpDesc,
                                     onClick = onPreviousEpisode
                                 )
-                                .tvFocusable(shape = PlayerTokens.RadiusCircle)
-                                .videoOverlayGlass(
-                                    shape = PlayerTokens.RadiusCircle,
-                                    pressState = prevPressState,
-                                    pressProgress = prevPressProgress
-                                ),
+                                .tvFocusable(shape = PlayerTokens.RadiusCircle),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.SkipPrevious,
-                                contentDescription = prevEpDesc,
-                                tint = Color.White,
-                                modifier = Modifier.size(PlayerTokens.IconEpisodeNav)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(episodeNavSize)
+                                    .videoOverlayGlass(
+                                        shape = PlayerTokens.RadiusCircle,
+                                        pressState = prevPressState,
+                                        pressProgress = prevPressProgress
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SkipPrevious,
+                                    contentDescription = prevEpDesc,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(PlayerTokens.IconEpisodeNav)
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.width(epNavGap))
                     } else if (hasNextEpisode) {
-                        Spacer(modifier = Modifier.size(episodeNavSize))
+                        Spacer(modifier = Modifier.size(episodeNavTargetSize))
                         Spacer(modifier = Modifier.width(epNavGap))
                     }
 
@@ -724,7 +730,7 @@ fun PlayerCenterCluster(
                         )
                         Box(
                             modifier = Modifier
-                                .size(episodeNavSize)
+                                .size(episodeNavTargetSize)
                                 .graphicsLayer { alpha = nextAlpha }
                                 .playerPressable(
                                     enabled = true,
@@ -734,24 +740,30 @@ fun PlayerCenterCluster(
                                     onClickLabel = nextEpDesc,
                                     onClick = onNextEpisode
                                 )
-                                .tvFocusable(shape = PlayerTokens.RadiusCircle)
-                                .videoOverlayGlass(
-                                    shape = PlayerTokens.RadiusCircle,
-                                    pressState = nextPressState,
-                                    pressProgress = nextPressProgress
-                                ),
+                                .tvFocusable(shape = PlayerTokens.RadiusCircle),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.SkipNext,
-                                contentDescription = nextEpDesc,
-                                tint = Color.White,
-                                modifier = Modifier.size(PlayerTokens.IconEpisodeNav)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(episodeNavSize)
+                                    .videoOverlayGlass(
+                                        shape = PlayerTokens.RadiusCircle,
+                                        pressState = nextPressState,
+                                        pressProgress = nextPressProgress
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SkipNext,
+                                    contentDescription = nextEpDesc,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(PlayerTokens.IconEpisodeNav)
+                                )
+                            }
                         }
                     } else if (hasPreviousEpisode) {
                         Spacer(modifier = Modifier.width(epNavGap))
-                        Spacer(modifier = Modifier.size(episodeNavSize))
+                        Spacer(modifier = Modifier.size(episodeNavTargetSize))
                     }
                 }
             }
@@ -1022,8 +1034,6 @@ fun PlayerScrubber(
     bufferedPositionMs: Long,
     isScrubbing: Boolean,
     scrubPositionMs: Long,
-    showRemainingTime: Boolean = true,
-    onToggleRemainingTime: () -> Unit = {},
     onScrubStart: (positionMs: Long) -> Unit,
     onScrubProgress: (positionMs: Long) -> Unit,
     onScrubEnd: (positionMs: Long) -> Unit,
@@ -1183,13 +1193,15 @@ fun PlayerScrubber(
                 cornerRadius = radius
             )
 
-            // Buffered range (white 32%)
+            // Buffered range: brighter (58%) and taller than the
+            // unplayed track so it stays readable over bright video.
             if (bufferedFraction > 0f) {
+                val bufferedH = h + 2.dp.toPx()
                 drawRoundRect(
                     color = PlayerTokens.TrackBuffered,
-                    topLeft = Offset(0f, centerY - h / 2f),
-                    size = Size(width * bufferedFraction, h),
-                    cornerRadius = radius
+                    topLeft = Offset(0f, centerY - bufferedH / 2f),
+                    size = Size(width * bufferedFraction, bufferedH),
+                    cornerRadius = CornerRadius(bufferedH / 2f, bufferedH / 2f)
                 )
             }
 
@@ -1242,11 +1254,12 @@ fun PlayerActionDock(
     sleepTimerRemainingSeconds: Int? = null,
     currentPositionMs: Long = 0L,
     durationMs: Long = 0L,
+    isLiveStream: Boolean = false,
+    showRemainingTime: Boolean = false,
+    onToggleRemainingTime: () -> Unit = {},
     subtitlesActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    var showRemainingTime by remember { mutableStateOf(false) }
-
     // Timecode format: elapsed / total or elapsed / -remaining
     val effectiveDuration = durationMs.coerceAtLeast(1L)
     val remainingMs = (effectiveDuration - currentPositionMs).coerceAtLeast(0L)
@@ -1351,7 +1364,7 @@ fun PlayerActionDock(
                     role = Role.Button,
                     onClickLabel = "Toggle elapsed / remaining time",
                     onClick = {
-                        showRemainingTime = !showRemainingTime
+                        if (!isLiveStream) onToggleRemainingTime()
                         onInteraction()
                     }
                 ),
@@ -1361,23 +1374,42 @@ fun PlayerActionDock(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.End
             ) {
+                if (sleepTimerRemainingSeconds != null && sleepTimerRemainingSeconds > 0) {
+                    Text(
+                        text = "Sleep ${formatTimecode(sleepTimerRemainingSeconds * 1000L)}",
+                        style = PlayerTokens.Timecode.copy(color = NetvioColors.TextWhite72),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Spacer(modifier = Modifier.width(Dimens.spacing12))
+                }
                 Text(
                     text = formatTimecode(currentPositionMs, forceHours = hasHours),
                     style = PlayerTokens.Timecode,
                     textAlign = TextAlign.End,
                     maxLines = 1
                 )
-                Text(
-                    text = " / ",
-                    style = PlayerTokens.Timecode.copy(color = Color.White.copy(alpha = 0.50f)),
-                    maxLines = 1
-                )
-                Text(
-                    text = if (showRemainingTime) "-${formatTimecode(remainingMs, forceHours = hasHours)}" else formatTimecode(effectiveDuration, forceHours = hasHours),
-                    style = PlayerTokens.Timecode,
-                    textAlign = TextAlign.Start,
-                    maxLines = 1
-                )
+                if (isLiveStream) {
+                    // Live has no meaningful total/remaining; elapsed only.
+                    Text(
+                        text = " · LIVE",
+                        style = PlayerTokens.Timecode.copy(color = Color.White),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                } else {
+                    Text(
+                        text = " / ",
+                        style = PlayerTokens.Timecode.copy(color = Color.White.copy(alpha = 0.50f)),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = if (showRemainingTime) "-${formatTimecode(remainingMs, forceHours = hasHours)}" else formatTimecode(effectiveDuration, forceHours = hasHours),
+                        style = PlayerTokens.Timecode,
+                        textAlign = TextAlign.Start,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -1489,12 +1521,6 @@ fun PlayerBottomControls(
     playbackSpeed: Float,
     isTvSeries: Boolean,
     isLiveStream: Boolean = false,
-    hasNextEpisode: Boolean,
-    mediaTitle: String = "",
-    episodeTitle: String? = null,
-    seasonNumber: Int? = null,
-    episodeNumber: Int? = null,
-    serverName: String? = null,
     genres: List<String> = emptyList(),
     rating: String? = null,
     contentRating: String? = null,
@@ -1504,9 +1530,7 @@ fun PlayerBottomControls(
         com.netvio.ui.player.engine.EngineKind.MPV,
     videoDecoderMode: VideoDecoderMode = VideoDecoderMode.AUTO,
     activeVideoDecoderName: String? = null,
-    selectedServer: ServerSourceOption? = null,
     selectedQuality: VideoQualityOption? = null,
-    availableServers: List<ServerSourceOption> = emptyList(),
     activeSidePanel: PlayerSidePanelType = PlayerSidePanelType.NONE,
     isEpisodeSelectorOpen: Boolean = false,
     sleepTimerRemainingSeconds: Int? = null,
@@ -1525,7 +1549,6 @@ fun PlayerBottomControls(
     onSelectAspectRatio: ((AspectRatioMode) -> Unit)? = null,
     onSelectVideoDecoderMode: ((VideoDecoderMode) -> Unit)? = null,
     onOpenSettings: () -> Unit,
-    onNextEpisode: () -> Unit,
     subtitlesActive: Boolean = false,
     hideRightQuickPills: Boolean = false,
     // HUD interaction (pill expand, timecode toggle) resets
@@ -1998,8 +2021,6 @@ fun PlayerBottomControls(
                     bufferedPositionMs = bufferedPositionMs,
                     isScrubbing = isScrubbing,
                     scrubPositionMs = scrubPositionMs,
-                    showRemainingTime = showRemainingTime,
-                    onToggleRemainingTime = onToggleRemainingTime,
                     onScrubStart = onScrubStart,
                     onScrubProgress = onScrubProgress,
                     onScrubEnd = onScrubEnd,
@@ -2027,6 +2048,9 @@ fun PlayerBottomControls(
                 sleepTimerRemainingSeconds = sleepTimerRemainingSeconds,
                 currentPositionMs = currentPositionMs,
                 durationMs = durationMs,
+                isLiveStream = isLiveStream,
+                showRemainingTime = showRemainingTime,
+                onToggleRemainingTime = onToggleRemainingTime,
                 subtitlesActive = subtitlesActive,
                 modifier = Modifier.fillMaxWidth()
             )

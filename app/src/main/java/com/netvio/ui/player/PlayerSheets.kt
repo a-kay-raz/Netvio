@@ -658,8 +658,9 @@ private fun StreamSourceBadgeGroup(
             }
         }
         if (!hasHdrBadge && !server.hdrType.isNullOrBlank()) {
+            // Source metadata claim only; decoded HDR is not verified here.
             StreamBadgePill(
-                text = server.hdrType,
+                text = "${server.hdrType} (claimed)",
                 textColor = GoldAccent,
                 borderColor = GoldAccent.copy(alpha = 0.35f)
             )
