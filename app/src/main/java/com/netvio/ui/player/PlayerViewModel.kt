@@ -3239,7 +3239,9 @@ class PlayerViewModel(
                                 _uiState.update { state ->
                                     if (!this@launch.isActive) return@update state
                                     val updatedList = deduplicateAndSortServers(state.availableServers + option, hasDebrid = hasDebrid)
-                                    android.util.Log.i("PlayerViewModel", "SourceFound: total=${updatedList.size}, torrents=${updatedList.count { it.streamSource.infoHash != null || it.streamSource.url.startsWith("magnet:") }}, latest=${option.label}")
+                                    if (updatedList.size > state.availableServers.size) {
+                                        android.util.Log.i("PlayerViewModel", "SourceFound: total=${updatedList.size}, torrents=${updatedList.count { it.streamSource.infoHash != null || it.streamSource.url.startsWith("magnet:") }}, latest=${option.label}")
+                                    }
                                     val updatedSelected = updatedList.find { it.id == state.selectedServer?.id }
                                         ?: updatedList.find { computeTransportKey(it.streamSource) == state.selectedServer?.let { s -> computeTransportKey(s.streamSource) } }
                                         ?: state.selectedServer
@@ -7317,7 +7319,22 @@ class PlayerViewModel(
         }
     }
 
+    private var lastFailoverKey: String? = null
+    private var lastFailoverAtMs = 0L
+
     private fun triggerFailover(reason: String = "Buffering stalled") {
+        // Same source failing through several probe paths
+        // at once must fail over once, not three times.
+        val failoverKey = reason + "|" +
+            (_uiState.value.selectedServer?.id ?: "")
+        val nowMs = System.currentTimeMillis()
+        if (failoverKey == lastFailoverKey &&
+            nowMs - lastFailoverAtMs < 1500
+        ) {
+            return
+        }
+        lastFailoverKey = failoverKey
+        lastFailoverAtMs = nowMs
         com.netvio.core.logs.NetvioLog.playerEvent(
             "Failover trigger: $reason"
         )

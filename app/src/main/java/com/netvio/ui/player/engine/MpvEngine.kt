@@ -108,8 +108,8 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
 
     // Settings wiring: buffer size scales the cache bank
     // (50 MB = 180s/256MiB), passthrough drives audio-spdif,
-    // dialogue boost + Night DRC run as an mpv af filter
-    // chain. All three apply live on MPV.
+    // dialogue boost + Night DRC run as DSP gain (see
+    // dspGainDb). All three apply live on MPV.
     @Volatile private var bufferSizeMb = 50
     @Volatile private var audioPassthrough = false
     @Volatile private var dspBoostLevel = 0
@@ -338,6 +338,9 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         }
         // App overlay draws all UI; MPV OSD is never shown.
         m.setOptionString("osd-level", "0")
+        // DSP gain rides the volume property (see
+        // dspGainDb): +12 dB needs volume up to ~400.
+        m.setOptionString("volume-max", "400")
         m.setOptionString("force-window", "no")
         m.setOptionString("idle", "yes")
         // Decoder switch: keep hwdec aligned with the
@@ -379,9 +382,9 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         }
         m.init()
         appliedVo = mpvVo
-        // DSP filter chain picked before init (default
-        // volume lift when boost and Night are off;
-        // empty only for passthrough).
+        // DSP gain picked before init (default volume
+        // lift when boost and Night are off; none for
+        // passthrough).
         applyAfLocked(m)
         // Caption studio is the single subtitle renderer:
         // MPV must not draw the picked subtitle itself, it
@@ -1145,6 +1148,9 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         val heightRe = Regex("(\\d{3,4})p\\b", RegexOption.IGNORE_CASE)
         for (i in 0 until count) {
             if (m.getPropertyString("track-list/$i/type") != "video") continue
+            // Attached-picture tracks have no demux size;
+            // reading it spams property-unavailable errors.
+            if (m.getPropertyBoolean("track-list/$i/image") == true) continue
             val id = m.getPropertyInt("track-list/$i/id") ?: continue
             val selected = m.getPropertyBoolean("track-list/$i/selected") ?: false
             var h = m.getPropertyInt("track-list/$i/demux-h") ?: 0
@@ -1288,9 +1294,40 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
 
     private fun applyVolumeLocked(m: MPVLib) {
         // Interface volume 0..1 scales the plain MPV
-        // default level (100).
-        m.setPropertyDouble("volume", 100.0 * volume01.toDouble())
+        // default level (100), times the DSP gain.
+        val gain = Math.pow(10.0, dspGainDb() / 20.0)
+        m.setPropertyDouble(
+            "volume",
+            100.0 * volume01.toDouble() * gain,
+        )
         m.setPropertyBoolean("mute", muted || volume01 <= 0f)
+    }
+
+    // Dialogue boost / Night DRC / default lift gain.
+    // The bundled libmpv's libavfilter is minimal
+    // (abuffer/aresample only: no equalizer, acompressor
+    // or alimiter), and the af property rejects string
+    // writes, so an af filter chain cannot run here at
+    // all -- phone log proved the write failing. The
+    // gain part therefore rides the volume property;
+    // EQ shape, compression and limiting are Exo-only
+    // until a full-ffmpeg libmpv is bundled. Gains match
+    // the Exo makeup values, capped at +12 dB total.
+    private fun dspGainDb(): Double {
+        if (audioPassthrough) return 0.0
+        val makeup = when (dspBoostLevel) {
+            1 -> 6.0
+            2 -> 9.0
+            3 -> 12.0
+            else -> 0.0
+        }
+        return when {
+            makeup > 0 && dspNightMode ->
+                min(12.0, makeup + 6.0)
+            makeup > 0 -> makeup
+            dspNightMode -> 11.0
+            else -> 5.0
+        }
     }
 
     private fun applyLivePreferencesLocked(m: MPVLib) {
@@ -1547,9 +1584,9 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
 
     // Passthrough, live: audio-spdif is a runtime
     // property; clearing it returns to decoded PCM.
-    // Note an active af DSP chain forces decoding, so
-    // dialogue boost / Night DRC and bitstream
-    // passthrough cannot both process the same audio.
+    // Note DSP gain forces decoding, so dialogue boost
+    // / Night DRC and bitstream passthrough cannot both
+    // process the same audio.
     override fun setAudioPassthrough(enabled: Boolean) {
         audioPassthrough = enabled
         if (mpv == null) return
@@ -1558,28 +1595,26 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                 "audio-spdif",
                 if (enabled) "ac3,eac3,dts,dts-hd,truehd" else "",
             )
-            // Passthrough clears the DSP chain; turning
-            // it off restores the current chain.
+            // Passthrough clears the DSP gain; turning
+            // it off restores the current gain.
             applyAfLocked(m)
         }
     }
 
-    // Runs inside mpvExecutor only. Chain is built only
-    // from fixed constants (level coerced 0..3), so no
-    // user input reaches the filter string. Every applied
-    // chain is written to the persisted player log: if
-    // libmpv dies natively, the last chain is on disk.
+    // Runs inside mpvExecutor only. Applies the DSP
+    // gain (see dspGainDb) and logs it to the persisted
+    // player log.
     private fun applyAfLocked(m: MPVLib) {
-        val af = audioFilterChain()
         com.netvio.core.logs.NetvioLog.playerEvent(
-            "MPV af=${if (af.isEmpty()) "(none)" else af}"
+            "MPV dsp gain=+${dspGainDb()}dB" +
+                " boost=$dspBoostLevel night=$dspNightMode" +
+                " passthrough=$audioPassthrough"
         )
-        m.setPropertyString("af", af)
+        applyVolumeLocked(m)
     }
 
-    // Dialogue boost + Night DRC, live via the af
-    // filter chain; both off applies the default
-    // volume lift instead.
+    // Dialogue boost + Night DRC, live via DSP gain;
+    // both off applies the default volume lift instead.
     override fun setAudioDsp(
         dialogueBoostLevel: Int,
         nightModeDrc: Boolean,
@@ -1588,64 +1623,6 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         dspNightMode = nightModeDrc
         if (mpv == null) return
         mpvExec { m -> applyAfLocked(m) }
-    }
-
-    // Filter chain matching the old Netvio DSP intent:
-    // dialogue boost is the same 6-band PreEQ shape
-    // (AudioDspMath gains at 110/360/1450/3500/6200 Hz
-    // plus a 16000 Hz top band: bass cut, presence
-    // lift), Night DRC is
-    // a stronger compressor (-28 dB threshold, ratio 6,
-    // fast 5 ms attack, makeup x3.6 / +11 dB so Night
-    // alone is never quieter than the both-off +5 dB
-    // default at dialogue levels). Both on = EQ first, then compression,
-    // same order as the old DynamicsProcessing chain.
-    // Both off = default +5 dB volume lift only, never
-    // stacked with dialogue makeup. Passthrough = no DSP.
-    private fun audioFilterChain(): String {
-        if (audioPassthrough) return ""
-        val parts = mutableListOf<String>()
-        val gains = when (dspBoostLevel) {
-            1 -> floatArrayOf(-6f, -1.5f, 2.5f, 4.5f, 2f, -1.5f)
-            2 -> floatArrayOf(-9f, -3f, 4.5f, 7f, 3.5f, -3f)
-            3 -> floatArrayOf(-12f, -4.5f, 6f, 10f, 5f, -5f)
-            else -> null
-        }
-        if (gains != null) {
-            // Top band 16000, not 20000: above Nyquist on
-            // low sample-rate audio (32 kHz) the equalizer
-            // can fail the whole af chain.
-            val freqs = intArrayOf(110, 360, 1450, 3500, 6200, 16000)
-            for (i in freqs.indices) {
-                parts += "equalizer=f=${freqs[i]}" +
-                    ":width_type=o:width=1.5:g=${gains[i]}"
-            }
-        }
-        if (gains != null) {
-            // Makeup gain: dialogue louder overall, not
-            // just EQ shape (Low +6 / Med +9 / High +12 dB,
-            // matching Exo input gain; every level above
-            // the both-off +5 dB default lift).
-            val makeupDb = when (dspBoostLevel) {
-                1 -> 6
-                2 -> 9
-                else -> 12
-            }
-            parts += "volume=${makeupDb}dB"
-        }
-        if (gains == null && !dspNightMode) {
-            // Default volume lift, matching Exo input gain.
-            parts += "volume=5dB"
-        }
-        if (dspNightMode) {
-            parts += "acompressor=threshold=0.04:ratio=6" +
-                ":attack=5:release=400:makeup=3.6:knee=4"
-        }
-        if (parts.isNotEmpty()) {
-            // Ceiling -1.5 dBFS, same as Exo limiter.
-            parts += "alimiter=limit=0.841:attack=2:release=80"
-        }
-        return parts.joinToString(",")
     }
 
     override fun release() {
