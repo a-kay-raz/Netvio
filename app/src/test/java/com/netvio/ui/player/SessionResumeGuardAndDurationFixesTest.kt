@@ -122,11 +122,12 @@ class SessionResumeGuardAndDurationFixesTest {
 
     @Test
     fun streamDurationGuardCatchesSubSecondHeadersAndZeroDurationOnlyWhenFeatureLengthExpected() {
-        // Unknown or short expected durations (<= 3m) must not blacklist legit short clips/OVAs/recaps
-        assertFalse(StreamDurationGuard.isSuspiciouslyShortDuration(1L, 0L, isLiveOrOffline = false))
-        assertFalse(StreamDurationGuard.isSuspiciouslyShortDuration(500L, 0L, isLiveOrOffline = false))
-        assertFalse(StreamDurationGuard.isSuspiciouslyShortDuration(999L, 0L, isLiveOrOffline = false))
-        assertFalse(StreamDurationGuard.isSuspiciouslyShortDuration(95_000L, 0L, isLiveOrOffline = false))
+        // Unknown expected on movie/TV: sub-95s is a notice clip.
+        // Known short expected (<= 3m) stays exempt for legit short clips/OVAs/recaps.
+        assertTrue(StreamDurationGuard.isSuspiciouslyShortDuration(1L, 0L, isLiveOrOffline = false))
+        assertTrue(StreamDurationGuard.isSuspiciouslyShortDuration(500L, 0L, isLiveOrOffline = false))
+        assertTrue(StreamDurationGuard.isSuspiciouslyShortDuration(999L, 0L, isLiveOrOffline = false))
+        assertTrue(StreamDurationGuard.isSuspiciouslyShortDuration(95_000L, 0L, isLiveOrOffline = false))
         assertFalse(StreamDurationGuard.isSuspiciouslyShortDuration(95_000L, 2 * 60_000L, isLiveOrOffline = false))
         assertFalse(StreamDurationGuard.isSuspiciouslyShortDuration(0L, 0L, isLiveOrOffline = false, isEnded = true))
         assertFalse(StreamDurationGuard.isSuspiciouslyShortDuration(-1L, 0L, isLiveOrOffline = false, isEnded = true))

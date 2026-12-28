@@ -195,6 +195,13 @@ object StreamDurationGuard {
         isEnded: Boolean = false
     ): Boolean {
         if (isLiveOrOffline) return false
+        // Unknown expected (no metadata yet) on a movie/TV
+        // title: a sub-95s clip is still a notice clip.
+        // A KNOWN short expected (<=3min) is real short
+        // content and stays exempt.
+        if (expectedDurationMs <= 0L) {
+            return actualDurationMs in 1L..95_000L
+        }
         val expectsFeatureLength = expectedDurationMs > 3 * 60_000L
         if (actualDurationMs <= 0L) return isEnded && expectsFeatureLength
         if (!expectsFeatureLength) return false

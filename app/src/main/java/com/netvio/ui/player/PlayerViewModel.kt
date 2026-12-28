@@ -489,6 +489,19 @@ class PlayerViewModel(
     private var startupStallPosMs: Long = 0L
     private var loadingPauseIntent: Boolean = false
     private var transientIoRetryCount: Int = 0
+    // Per-source transient budget: a source switch resets
+    // the global counter, never this map, so ping-ponging
+    // between two flaky sources cannot retry forever.
+    private val transientRetriesByServer =
+        java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private var sustainedPlayMs: Long = 0L
+    private var lastSustainedTickMs: Long = 0L
+    private var failoverAttemptCount: Int = 0
+    private var lastAutoSwitchAtMs: Long = 0L
+    private var loadStartedAtMs: Long = 0L
+    private var blackScreenFirstPosMs: Long = -1L
+    private var lastNetworkClearMs: Long = 0L
+    @Volatile private var loadToken: Long = 0L
     private var userExplicitServerSelection: Boolean = false
     // "addonId|url" key of the stream picked in the long-press stream picker, if any.
     // While set, normal auto-pick is suppressed so the picked stream plays instead.
@@ -592,6 +605,14 @@ class PlayerViewModel(
                 val drc = preferencesRepository.playerNightModeDrc.first()
                 val manualAudio =
                     preferencesRepository.playerManualAudioLanguage.first()
+                // Seed failover + stream config before the
+                // first load: the async collectors land too
+                // late and the first pick/failover decision
+                // would run on defaults.
+                val smartFailover =
+                    preferencesRepository.smartFailoverEnabled.first()
+                streamConfig =
+                    preferencesRepository.bestMatchConfig.first()
                 pre2xSpeed = speed
                 if (manualAudio.isNotBlank() && manualAudio != "auto") {
                     hasManualAudioTrackSelection = true
@@ -602,7 +623,8 @@ class PlayerViewModel(
                         playbackSpeed = speed,
                         dialogueBoostLevel = DialogueBoostLevel.entries
                             .getOrElse(boost) { DialogueBoostLevel.OFF },
-                        isNightModeDrcEnabled = drc
+                        isNightModeDrcEnabled = drc,
+                        smartFailoverEnabled = smartFailover
                     )
                 }
             }
@@ -646,6 +668,13 @@ class PlayerViewModel(
                 .build()
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
+                    // Debounce: registration + network flaps
+                    // fire onAvailable repeatedly; clearing
+                    // the failed set each time resurrects
+                    // dead sources into the failover pool.
+                    val nowMs = System.currentTimeMillis()
+                    if (nowMs - lastNetworkClearMs < 30_000L) return
+                    lastNetworkClearMs = nowMs
                     if (failedServerIds.isNotEmpty()) {
                         android.util.Log.i("PlayerViewModel", "Network restored: clearing ${failedServerIds.size} failed server IDs")
                         failedServerIds.clear()
@@ -1262,7 +1291,6 @@ class PlayerViewModel(
                         EngineEvent.Ready -> Unit
                         EngineEvent.FirstFrame -> {
                             videoFrameRendered = true
-                            transientIoRetryCount = 0
                             _uiState.update {
                                 it.copy(userError = null, errorMessage = null)
                             }
@@ -1315,7 +1343,7 @@ class PlayerViewModel(
                     "Short/notice clip detected (${duration / 1000}s). " +
                         "Switching to ${nextServer.serverName}..."
                 )
-                selectServer(nextServer, isUserExplicit = false)
+                selectServer(nextServer, isUserExplicit = false, respectExplicitPick = true)
                 return
             } else {
                 showToast(
@@ -1372,7 +1400,6 @@ class PlayerViewModel(
                 errorMessage = null
             )
         }
-        transientIoRetryCount = 0
         probeAllPendingServers()
         updateMediaFormatInfo()
         resetAutoHideTimer()
@@ -1413,7 +1440,10 @@ class PlayerViewModel(
             ) {
                 val nextServer = remaining.first()
                 showToast("Notice/short clip ended — trying ${nextServer.serverName}...")
-                selectServer(nextServer, isUserExplicit = false)
+                selectServer(
+                    nextServer, isUserExplicit = false,
+                    respectExplicitPick = true
+                )
             } else {
                 showToast(
                     "Warning: this source ended early — saved progress is protected.",
@@ -1434,12 +1464,56 @@ class PlayerViewModel(
             ) {
                 val nextServer = remaining.first()
                 showToast("Stream ended early — trying ${nextServer.serverName}...")
-                selectServer(nextServer, isUserExplicit = false)
+                selectServer(
+                    nextServer, isUserExplicit = false,
+                    respectExplicitPick = true
+                )
             } else {
                 showToast(
                     "Playback ended before resume position — saved progress is protected.",
                     durationMs = 4000L
                 )
+            }
+            return
+        }
+        // Truncated stream: ENDED far before the expected
+        // duration while LANDED is a dead source, not a
+        // finished title -- fail over (smart ON only)
+        // instead of marking complete / auto-advancing.
+        val endedPosMs = engine?.positionMs?.value
+            ?.takeIf { it > 0L } ?: _uiState.value.currentPositionMs
+        val expectedEndMs = maxOf(
+            endedDuration, resumeGuard.expectedDurationMs
+        )
+        if (!isLiveOrOfflineEnded && expectedEndMs > 60_000L &&
+            endedPosMs in 1L until (expectedEndMs - 15_000L)
+        ) {
+            val badServer = _uiState.value.selectedServer
+            if (badServer != null) failedServerIds.add(badServer.id)
+            val remaining = _uiState.value.availableServers
+                .filter { it.id !in failedServerIds && !it.isCloudStream }
+            if (remaining.isNotEmpty() &&
+                _uiState.value.smartFailoverEnabled
+            ) {
+                val nextServer = remaining.first()
+                showToast("Stream ended early — trying ${nextServer.serverName}...")
+                selectServer(
+                    nextServer, isUserExplicit = false,
+                    respectExplicitPick = true
+                )
+            } else {
+                showToast(
+                    "Stream ended early — saved progress is protected.",
+                    durationMs = 4000L
+                )
+                _uiState.update {
+                    it.copy(
+                        isLoading = false, isBuffering = false,
+                        userError =
+                            com.netvio.ui.util.UserError.SourceUnavailable,
+                        errorMessage = null
+                    )
+                }
             }
             return
         }
@@ -1642,7 +1716,7 @@ class PlayerViewModel(
                         "${fallbackAudio.displayName}..."
                 )
                 selectAudioTrack(fallbackAudio, isUserExplicit = false)
-                engine?.play()
+                if (playWhenReadyIntent) engine?.play()
                 return
             }
             if (!attemptedFfmpegAudioFallbackForCurrentSource &&
@@ -1674,7 +1748,7 @@ class PlayerViewModel(
             engine?.disableSubtitles()
             _uiState.update { it.copy(selectedSubtitle = SubtitleOption("off", "Off")) }
             showToast("Subtitle parsing error. Disabling subtitle track.")
-            engine?.play()
+            if (playWhenReadyIntent) engine?.play()
             return
         }
 
@@ -1687,10 +1761,20 @@ class PlayerViewModel(
         ) {
             failedServerIds.add(currentServer.id + "_refreshed")
             val staleUrl = currentServer.streamSource.url
+            val refreshToken = loadToken
+            val refreshServerId = currentServer.id
             viewModelScope.launch(Dispatchers.IO) {
                 val refreshedUrl = refreshable.refreshOnExpiredToken(staleUrl)
                 if (!refreshedUrl.isNullOrBlank() && refreshedUrl != staleUrl) {
                     withContext(Dispatchers.Main) {
+                        // Stale callback: user already switched
+                        // source/title while refreshing.
+                        if (loadToken != refreshToken ||
+                            _uiState.value.selectedServer?.id !=
+                            refreshServerId
+                        ) {
+                            return@withContext
+                        }
                         showToast("Token refreshed. Resuming playback...")
                         val updatedSource = currentServer.streamSource.copy(
                             url = refreshedUrl,
@@ -1709,7 +1793,14 @@ class PlayerViewModel(
                     return@launch
                 } else {
                     withContext(Dispatchers.Main) {
-                        fallbackToNextServer(currentServer, message, httpCode)
+                        if (loadToken == refreshToken &&
+                            _uiState.value.selectedServer?.id ==
+                            refreshServerId
+                        ) {
+                            fallbackToNextServer(
+                                currentServer, message, httpCode
+                            )
+                        }
                     }
                 }
             }
@@ -1870,8 +1961,15 @@ class PlayerViewModel(
             lower.contains("socket") || lower.contains("timeout") ||
             lower.contains("timed out") || lower.contains("connection reset") ||
             lower.contains("network")
-        if (isTransientIo && currentServer != null && transientIoRetryCount < 3) {
+        val perSourceRetries = currentServer?.let {
+            transientRetriesByServer[it.id] ?: 0
+        } ?: 0
+        if (isTransientIo && currentServer != null &&
+            transientIoRetryCount < 3 && perSourceRetries < 3
+        ) {
             transientIoRetryCount++
+            transientRetriesByServer[currentServer.id] =
+                perSourceRetries + 1
             val activeSeekTarget = when (resumeGuard.phase) {
                 ResumeGuardPhase.SEEKING_USER,
                 ResumeGuardPhase.SEEKING_RESUME ->
@@ -2137,6 +2235,21 @@ class PlayerViewModel(
             )
             return
         }
+        // Explicit pick policy: a source the user picked
+        // themselves is never auto-switched away, smart
+        // failover or not -- error screen, user re-picks.
+        if (userExplicitServerSelection) {
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isBuffering = false,
+                    userError =
+                        com.netvio.ui.util.UserError.SourceUnavailable,
+                    errorMessage = null
+                )
+            }
+            return
+        }
         if (!_uiState.value.smartFailoverEnabled) {
             android.util.Log.w(
                 "PlayerViewModel",
@@ -2165,7 +2278,10 @@ class PlayerViewModel(
             val fallback = otherServers.first()
             val name = currentServer?.serverName ?: "Server"
             showToast("$name error. Switching to ${fallback.serverName}...")
-            selectServer(fallback, isUserExplicit = false)
+            selectServer(
+                fallback, isUserExplicit = false,
+                respectExplicitPick = true
+            )
         } else {
             if (streamJob?.isActive == true) {
                 android.util.Log.d(
@@ -2281,6 +2397,11 @@ class PlayerViewModel(
         this.preselectedStreamKey = preselectedStreamKey?.takeIf { it.isNotBlank() }
         failedServerIds.clear()
         failedAudioTrackIds.clear()
+        failoverAttemptCount = 0
+        transientIoRetryCount = 0
+        transientRetriesByServer.clear()
+        sustainedPlayMs = 0L
+        loadToken++
         activeRefreshableSource = null
         bufferingStallStartTime = null
         isUpNextDismissed = false
@@ -2487,7 +2608,11 @@ class PlayerViewModel(
                                         if (remaining.isNotEmpty() && _uiState.value.smartFailoverEnabled) {
                                             val nextServer = remaining.first()
                                             showToast("Short/notice clip detected (${liveDuration / 1000}s). Switching to ${nextServer.serverName}...")
-                                            selectServer(nextServer, isUserExplicit = false)
+                                            selectServer(
+                                                nextServer,
+                                                isUserExplicit = false,
+                                                respectExplicitPick = true
+                                            )
                                         } else {
                                             showToast("Warning: this source is only ${liveDuration / 1000}s — saved progress is protected.", durationMs = 4000L)
                                         }
@@ -2558,6 +2683,81 @@ class PlayerViewModel(
                     launch {
                         try {
                             val detail = repository.getDetails(mediaId, type, provider)
+                            // Movie runtime feeds the bogus-clip
+                            // guard like the TV episode path.
+                            val movieExpectedMs =
+                                StreamDurationGuard
+                                    .parseDurationTextToMs(detail.duration)
+                            if (movieExpectedMs >
+                                resumeGuard.expectedDurationMs
+                            ) {
+                                withContext(Dispatchers.Main) {
+                                    if (currentMediaId != mediaId) {
+                                        return@withContext
+                                    }
+                                    val liveDuration =
+                                        engine?.durationMs?.value
+                                            ?.takeIf { it > 0L }
+                                            ?: _uiState.value.durationMs
+                                    val isLiveOrOffline =
+                                        activePlaybackIsOffline ||
+                                            _uiState.value
+                                                .isOfflinePlayback ||
+                                            isCurrentLiveStream ||
+                                            _uiState.value.isLiveStream
+                                    val reclassified = resumeGuard
+                                        .updateExpectedDurationAndReclassify(
+                                            metadataDurationMs =
+                                                movieExpectedMs,
+                                            actualDurationMs = liveDuration,
+                                            isLiveOrOffline =
+                                                isLiveOrOffline
+                                        )
+                                    if (liveDuration > 0L &&
+                                        reclassified ==
+                                        ClipDurationClass.BOGUS_SHORT
+                                    ) {
+                                        val badServer =
+                                            _uiState.value.selectedServer
+                                        if (badServer != null) {
+                                            failedServerIds
+                                                .add(badServer.id)
+                                        }
+                                        val remaining = _uiState.value
+                                            .availableServers.filter {
+                                                it.id !in failedServerIds &&
+                                                    !it.isCloudStream
+                                            }
+                                        if (remaining.isNotEmpty() &&
+                                            _uiState.value
+                                                .smartFailoverEnabled
+                                        ) {
+                                            val nextServer =
+                                                remaining.first()
+                                            showToast(
+                                                "Short/notice clip detected " +
+                                                    "(${liveDuration / 1000}s). " +
+                                                    "Switching to " +
+                                                    "${nextServer.serverName}..."
+                                            )
+                                            selectServer(
+                                                nextServer,
+                                                isUserExplicit = false,
+                                                respectExplicitPick = true
+                                            )
+                                        } else {
+                                            showToast(
+                                                "Warning: this source is " +
+                                                    "only " +
+                                                    "${liveDuration / 1000}s" +
+                                                    " — saved progress " +
+                                                    "is protected.",
+                                                durationMs = 4000L
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             currentPosterUrl = detail.posterUrl?.takeIf { it.isNotBlank() } ?: currentPosterUrl
                             currentBackdropUrl = (detail.backdropUrl ?: detail.posterUrl)?.takeIf { it.isNotBlank() } ?: currentBackdropUrl
                             _uiState.update {
@@ -2938,7 +3138,17 @@ class PlayerViewModel(
                                         playbackStartTimestampMs = System.currentTimeMillis()
                                         withContext(Dispatchers.Main) {
                                             _uiState.update { it.copy(isLoading = false, userError = null, errorMessage = null, onlyCloudStreamsFound = false, selectedServer = option) }
-                                            playStreamSource(option.streamSource, collectedSubtitles, seekToPosition = resumePosition)
+                                            // Recovery prime carries the
+                                            // current position, not the
+                                            // cold resume position.
+                                            val primePos = if (hasStartedPlayback) {
+                                                resolveResumePositionForSwitch()
+                                                    .takeIf { it > 0L }
+                                                    ?: resumePosition
+                                            } else {
+                                                resumePosition
+                                            }
+                                            playStreamSource(option.streamSource, collectedSubtitles, seekToPosition = primePos)
                                         }
                                     } else if (!hasStartedPlayback) {
                                         // Dynamic readiness window: wait longer if first arrival is unverified 3rd-party
@@ -2961,18 +3171,27 @@ class PlayerViewModel(
                                             }
                                         }
                                     } else {
-                                        // Recovery from failed server
+                                        // Recovery from failed server:
+                                        // carry the position reached
+                                        // on the failed source.
                                         val bestServer = pickBestAutoPlayCandidate(_uiState.value.availableServers)
                                         if (bestServer != null) {
                                             playbackStartTimestampMs = System.currentTimeMillis()
                                             withContext(Dispatchers.Main) {
+                                                val carryPos =
+                                                    resolveResumePositionForSwitch()
+                                                        .takeIf { it > 0L }
+                                                        ?: resumePosition
                                                 _uiState.update { it.copy(isLoading = false, userError = null, errorMessage = null, onlyCloudStreamsFound = false, selectedServer = bestServer) }
-                                                playStreamSource(bestServer.streamSource, collectedSubtitles, seekToPosition = resumePosition)
+                                                playStreamSource(bestServer.streamSource, collectedSubtitles, seekToPosition = carryPos)
                                             }
                                         }
                                     }
-                                } else if (hasStartedPlayback && !userExplicitServerSelection && !autoUpgradedOnce && curSelected != null && !option.isCloudStream) {
-                                    val withinUpgradeWindow = !videoFrameRendered || (System.currentTimeMillis() - playbackStartTimestampMs <= 8_000L)
+                                } else if (hasStartedPlayback && !userExplicitServerSelection && !autoUpgradedOnce && curSelected != null && !option.isCloudStream && _uiState.value.smartFailoverEnabled) {
+                                    // Bounded window only: no frame
+                                    // yet must not keep the upgrade
+                                    // armed for the whole session.
+                                    val withinUpgradeWindow = System.currentTimeMillis() - playbackStartTimestampMs <= 8_000L
                                     if (withinUpgradeWindow && option.id !in failedServerIds && option.healthCategory != ServerHealthCategory.UNWATCHABLE) {
                                         // Same Stream & Quality rules as the link box: upgrade
                                         // only when the newly arrived stream ranks ahead of the
@@ -2990,9 +3209,14 @@ class PlayerViewModel(
                                             fastStartJob = null
                                             android.util.Log.i("PlayerViewModel", "Auto-upgrading initial stream from ${curSelected.label} to config-ranked ${option.label}")
                                             withContext(Dispatchers.Main) {
-                                                val resumePos = (pendingDeferredSeekMs ?: engine?.positionMs?.value?.takeIf { it > 0L } ?: resumePosition ?: 0L).coerceAtLeast(0L)
-                                                _uiState.update { it.copy(isLoading = false, userError = null, errorMessage = null, selectedServer = option) }
-                                                playStreamSource(option.streamSource, collectedSubtitles, seekToPosition = resumePos.takeIf { it > 0L })
+                                                // Common switch path:
+                                                // position carry, prep
+                                                // and notice included.
+                                                selectServer(
+                                                    option,
+                                                    isUserExplicit = false,
+                                                    respectExplicitPick = true
+                                                )
                                             }
                                         }
                                     }
@@ -3135,10 +3359,18 @@ class PlayerViewModel(
                                             val needsStart = preselectedStreamKey == null && !userExplicitServerSelection && (!hasStartedPlayback || (_uiState.value.smartFailoverEnabled && (_uiState.value.errorMessage != null || _uiState.value.userError != null || (curSelected != null && curSelected.id in failedServerIds))))
                                             if (needsStart && !option.isCloudStream) {
                                                 val targetServer = _uiState.value.availableServers.firstOrNull { it.id !in failedServerIds && !it.isCloudStream } ?: option
+                                                val wasStarted = hasStartedPlayback
                                                 hasStartedPlayback = true
                                                 withContext(Dispatchers.Main) {
+                                                    val carryPos = if (wasStarted) {
+                                                        resolveResumePositionForSwitch()
+                                                            .takeIf { it > 0L }
+                                                            ?: resumePosition
+                                                    } else {
+                                                        resumePosition
+                                                    }
                                                     _uiState.update { it.copy(isLoading = false, userError = null, errorMessage = null, onlyCloudStreamsFound = false, selectedServer = targetServer) }
-                                                    playStreamSource(targetServer.streamSource, collectedSubtitles, seekToPosition = resumePosition)
+                                                    playStreamSource(targetServer.streamSource, collectedSubtitles, seekToPosition = carryPos)
                                                 }
                                                 if (isExternalSubtitlesEnabled && collectedSubtitles.isEmpty()) {
                                                     launch(Dispatchers.IO) {
@@ -3232,6 +3464,26 @@ class PlayerViewModel(
                     }
                 }
 
+                // Waiting-for-recovery with the stream job
+                // finished: no more sources are coming, end
+                // in the error screen, not a forever spinner.
+                if (hasStartedPlayback && _uiState.value.isLoading &&
+                    (_uiState.value.selectedServer?.id in failedServerIds ||
+                        _uiState.value.userError != null ||
+                        _uiState.value.errorMessage != null)
+                ) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isBuffering = false,
+                            userError =
+                                com.netvio.ui.util.UserError
+                                    .SourceUnavailable,
+                            errorMessage = null
+                        )
+                    }
+                }
+
                 if (!hasStartedPlayback && _uiState.value.availableServers.isEmpty()) {
                     android.util.Log.w("PlayerViewModel", "getStreamFlow yielded 0 streams for $targetEpisodeData")
                     _uiState.update {
@@ -3322,6 +3574,8 @@ class PlayerViewModel(
         sourcePrepJob = null
         fastStartJob?.cancel()
         fastStartJob = null
+        loadToken++
+        val prepToken = loadToken
         attemptedSoftwareFallbackForCurrentSource = false
         attemptedFfmpegAudioFallbackForCurrentSource = false
         downgradedToCompatibilityModeForCurrentSource = false
@@ -3390,6 +3644,15 @@ class PlayerViewModel(
         if (isTorrent || isAmbiguousHttp || isAddonStream) {
             sourcePrepJob = viewModelScope.launch {
                 ensureActive()
+                // Prep is loading from the start, so the
+                // stall watchdog cannot fire on the previous
+                // source's state mid-prep.
+                _uiState.update {
+                    it.copy(
+                        isLoading = true,
+                        isBuffering = playWhenReadyIntent
+                    )
+                }
                 var currentSource = source
 
                 // 1. Debrid unrestrict for magnets or info hashes
@@ -3821,6 +4084,7 @@ class PlayerViewModel(
                 val effectiveSeek = if (isLiveTv) 0L else seekToPosition
 
                 ensureActive()
+                if (loadToken != prepToken) return@launch
                 playStreamSourceInternal(currentSource, subtitles, effectiveSeek, isOffline)
             }
             return
@@ -3887,6 +4151,10 @@ class PlayerViewModel(
         loadingPauseIntent = false
         startupStallStartMs = null
         videoFrameRendered = false
+        lastEngineTracks = emptyList()
+        loadStartedAtMs = System.currentTimeMillis()
+        blackScreenFirstPosMs = -1L
+        sustainedPlayMs = 0L
         continuousPlayTimeMs = 0L
         failedAudioTrackIds.clear()
         autoAudioAppliedForSourceUrl = null
@@ -5089,8 +5357,35 @@ class PlayerViewModel(
     fun selectServer(
         serverOption: ServerSourceOption,
         isUserExplicit: Boolean = true,
-        skipCloudWarning: Boolean = false
+        skipCloudWarning: Boolean = false,
+        respectExplicitPick: Boolean = false
     ) {
+        if (respectExplicitPick && !isUserExplicit) {
+            // Explicit pick is never auto-switched; auto
+            // failover attempts are capped per title.
+            if (userExplicitServerSelection ||
+                failoverAttemptCount >= 8
+            ) {
+                showToast(
+                    "Source failed — pick another source.",
+                    durationMs = 4000L
+                )
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isBuffering = false,
+                        userError =
+                            com.netvio.ui.util.UserError
+                                .SourceUnavailable,
+                        errorMessage = null
+                    )
+                }
+                return
+            }
+            failoverAttemptCount++
+            lastAutoSwitchAtMs = System.currentTimeMillis()
+        }
+        if (isUserExplicit) failoverAttemptCount = 0
         if (serverOption.isCloudStream) {
             if (!isUserExplicit) return
             if (!skipCloudWarning) {
@@ -5324,13 +5619,31 @@ class PlayerViewModel(
     }
 
     private fun stepDownQualityOnStarvation() {
+        // Same-tick guard: a failover switch just happened,
+        // do not stack a quality switch on top of it.
+        if (System.currentTimeMillis() - lastAutoSwitchAtMs < 2_000L) {
+            return
+        }
         val curOpt = _uiState.value.selectedQuality
-        val curHeight = curOpt.height ?: 1080
+        // Actual playing height, not the selected label
+        // (Auto has no height and defaulted to 1080).
+        val actualHeight = lastEngineTracks
+            .firstOrNull { it.kind == TrackKind.VIDEO && it.selected }
+            ?.height
+            ?: _videoSize.value?.height
+        val curHeight = actualHeight ?: curOpt.height ?: 1080
         val nextOption = _uiState.value.availableQualities.firstOrNull { opt ->
             val h = opt.height ?: 0
-            h > 0 && h < curHeight
+            // Server-switch step-down is failover: gated by
+            // smart failover OFF. Same-source adaptive
+            // step-down stays allowed.
+            h > 0 && h < curHeight &&
+                (!opt.isServerSwitch ||
+                    _uiState.value.smartFailoverEnabled) &&
+                !(opt.isServerSwitch && userExplicitServerSelection)
         }
         if (nextOption != null) {
+            lastAutoSwitchAtMs = System.currentTimeMillis()
             android.util.Log.w("PlayerViewModel", "Sub-bitrate starvation detected: stepping down from ${curOpt.label} to ${nextOption.label}")
             showQualityIndicator(nextOption, isAutoStepDown = true)
             applyQuality(nextOption, isUserExplicit = false)
@@ -5676,11 +5989,14 @@ class PlayerViewModel(
         audioFocusController.onUserPlaybackChanged()
         val live = engine ?: return
         playWhenReadyIntent = false
-        cancelUpNextCountdown()
-        if (live.isPlaying.value) {
-            live.pause()
-            resetAutoHideTimer()
+        // Paused while loading counts as loading-pause, or
+        // the startup watchdog fires under the user.
+        if (_uiState.value.isLoading || _uiState.value.isBuffering) {
+            loadingPauseIntent = true
         }
+        cancelUpNextCountdown()
+        live.pause()
+        resetAutoHideTimer()
     }
 
     fun restartFromBeginning() {
@@ -6472,6 +6788,29 @@ class PlayerViewModel(
                         lastBufferedPositionMs = buffered
                     }
 
+                    // Transient budget resets only after 30s
+                    // of sustained play, never on first frame
+                    // or READY (that made retries infinite).
+                    if (playing && videoFrameRendered) {
+                        if (lastSustainedTickMs > 0L) {
+                            sustainedPlayMs +=
+                                (nowMs - lastSustainedTickMs)
+                                    .coerceIn(0L, 2_000L)
+                        }
+                        lastSustainedTickMs = nowMs
+                        if (sustainedPlayMs >= 30_000L &&
+                            transientIoRetryCount > 0
+                        ) {
+                            transientIoRetryCount = 0
+                            _uiState.value.selectedServer?.id?.let {
+                                transientRetriesByServer.remove(it)
+                            }
+                        }
+                    } else {
+                        lastSustainedTickMs = 0L
+                        if (!playing) sustainedPlayMs = 0L
+                    }
+
                     // Continuous playback 90s bandwidth booster.
                     if (playing) {
                         continuousPlayTimeMs += 500L
@@ -6506,19 +6845,27 @@ class PlayerViewModel(
                         starvationConsecutiveSeconds = 0
                     }
 
-                    // Black screen recovery: playing past 2.5s
-                    // with a video track but no first frame.
+                    // Black screen recovery: playing with a
+                    // video track but no first frame. Grace
+                    // 5s after load plus position actually
+                    // advancing past 2.5s, so a slow first
+                    // frame or a held resume position is not
+                    // a false positive.
                     if (playing && pos > 2_500L &&
                         !videoFrameRendered &&
-                        _uiState.value.userError == null
+                        _uiState.value.userError == null &&
+                        nowMs - loadStartedAtMs >= 5_000L
                     ) {
+                        if (blackScreenFirstPosMs < 0L) {
+                            blackScreenFirstPosMs = pos
+                        }
                         val hasVideoTrack = lastEngineTracks.any {
                             it.kind == TrackKind.VIDEO
                         }
                         val currentServer = _uiState.value.selectedServer
                         if (hasVideoTrack && currentServer != null &&
                             currentServer.id !in failedServerIds &&
-                            _uiState.value.smartFailoverEnabled
+                            pos >= blackScreenFirstPosMs + 2_000L
                         ) {
                             android.util.Log.w(
                                 "PlayerViewModel",
@@ -6540,13 +6887,32 @@ class PlayerViewModel(
                                     it.id !in failedServerIds &&
                                         !it.isCloudStream
                                 }
-                            if (fallback != null) {
+                            if (fallback != null &&
+                                _uiState.value.smartFailoverEnabled
+                            ) {
                                 showToast(
                                     "Video stream unsupported. Switching " +
                                         "to ${fallback.serverName} " +
                                         "(${fallback.resolutionLabel})..."
                                 )
-                                selectServer(fallback, isUserExplicit = false)
+                                selectServer(
+                                    fallback,
+                                    isUserExplicit = false,
+                                    respectExplicitPick = true
+                                )
+                            } else {
+                                // No fallback (or failover OFF):
+                                // error screen, not black forever.
+                                _uiState.update {
+                                    it.copy(
+                                        isLoading = false,
+                                        isBuffering = false,
+                                        userError =
+                                            com.netvio.ui.util.UserError
+                                                .SourceUnavailable,
+                                        errorMessage = null
+                                    )
+                                }
                             }
                         }
                     }
@@ -6726,6 +7092,18 @@ class PlayerViewModel(
     }
 
     private fun triggerFailover(reason: String = "Buffering stalled") {
+        if (userExplicitServerSelection) {
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isBuffering = false,
+                    userError =
+                        com.netvio.ui.util.UserError.SourceUnavailable,
+                    errorMessage = null
+                )
+            }
+            return
+        }
         // Smart failover OFF is respected fully: no silent
         // source switch from any caller, error state only.
         if (!_uiState.value.smartFailoverEnabled) {
@@ -6753,7 +7131,10 @@ class PlayerViewModel(
         if (otherServers.isNotEmpty()) {
             val fallback = otherServers.first()
             showToast("$reason. Switching to ${fallback.serverName}…")
-            selectServer(fallback, isUserExplicit = false)
+            selectServer(
+                fallback, isUserExplicit = false,
+                respectExplicitPick = true
+            )
         } else {
             if (streamJob?.isActive == true) {
                 android.util.Log.d("PlayerViewModel", "triggerFailover: No fallback available yet, but streamJob is active. Waiting for more sources...")
