@@ -354,6 +354,7 @@ fun AppNavHost(
     val liquidBackdropController = com.netvio.ui.theme.rememberLiquidBackdropController()
     val tiltLightState = rememberLiquidTiltLightState(
         enabled = glassStyle == com.netvio.data.preferences.GlassStyle.LIQUID &&
+            !isGlassPerfMode &&
             !reduceMotion &&
             !currentRoute.startsWith("player")
     )

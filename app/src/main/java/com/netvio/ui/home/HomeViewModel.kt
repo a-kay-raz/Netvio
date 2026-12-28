@@ -1023,7 +1023,7 @@ class HomeViewModel(
             // start (the in-memory cache dies with the process, so a restart
             // otherwise re-fetches all 17 TMDB feeds before first paint).
             // The network fetch below replaces it with fresh rows.
-            val diskRows = HomeCatalogDiskCache.load(getApplication())
+            val diskRows = withContext(Dispatchers.IO) { HomeCatalogDiskCache.load(getApplication()) }
             if (!diskRows.isNullOrEmpty()) {
                 // The disk snapshot was filtered by the preferences (and
                 // defaults) at save time; re-filter by the current ones so
@@ -1074,7 +1074,7 @@ class HomeViewModel(
             processAndEmitRows(rows, emitUiState = emitUiState)
             if (!coroutineContext.isActive) return
             // Persist the fresh catalog so the next cold start paints instantly.
-            HomeCatalogDiskCache.save(getApplication(), rows)
+            withContext(Dispatchers.IO) { HomeCatalogDiskCache.save(getApplication(), rows) }
 
             } catch (e: Throwable) {
                 if (e is kotlinx.coroutines.CancellationException) {
