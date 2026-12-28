@@ -62,6 +62,8 @@ import com.netvio.data.local.PlaybackHistoryEntity
 import com.netvio.download.DownloadItem
 import com.netvio.download.DownloadState
 import com.netvio.ui.components.AppAsyncImage
+import com.netvio.ui.components.CardDimensions
+import com.netvio.ui.components.LocalCardScaleMode
 import com.netvio.ui.icons.LucideIcons
 import com.netvio.ui.library.LibraryColors
 import com.netvio.ui.library.LibraryDimens
@@ -143,7 +145,7 @@ fun SavedWallTab(
     val windowDimensions = LocalWindowDimensions.current
     val navLayout = LocalNavigationLayout.current
     val gridColumns = windowDimensions.posterGridColumns(
-        minItemWidth = 155.dp,
+        minItemWidth = CardDimensions.verticalWidth(LocalCardScaleMode.current, windowDimensions.widthDp),
         gap = Dimens.spacing12,
         minCols = 2,
         maxCols = 6,

@@ -56,9 +56,9 @@ enum class CardScaleMode(
     val verticalFactor: Float,
     val horizontalFactor: Float
 ) {
-    FLAGSHIP("flagship", "Large (Default)", "1.5x Vertical, 1.5x Horizontal cards", 1.5f, 1.5f),
-    BALANCED("balanced", "Balanced", "1.0x Vertical, 1.25x Horizontal cards", 1.0f, 1.25f),
-    COMPACT("compact", "Compact (Original)", "0.5x Vertical, 1.0x Horizontal cards", 0.5f, 1.0f);
+    FLAGSHIP("flagship", "Large (Default)", "Largest posters, about 2 per row", 1.5f, 1.5f),
+    BALANCED("balanced", "Balanced", "Medium posters, about 2-3 per row", 1.15f, 1.15f),
+    COMPACT("compact", "Compact", "Small posters, about 3-4 per row", 0.85f, 1.0f);
 
     companion object {
         fun fromId(id: String?): CardScaleMode = entries.firstOrNull { it.id == id } ?: FLAGSHIP

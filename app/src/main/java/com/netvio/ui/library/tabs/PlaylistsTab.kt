@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import com.netvio.R
 import com.netvio.data.repository.Playlist
 import com.netvio.ui.components.NetvioGlassDialog
+import com.netvio.ui.components.CardDimensions
+import com.netvio.ui.components.LocalCardScaleMode
 import com.netvio.ui.library.LibraryColors
 import com.netvio.ui.library.LibraryTypography
 import com.netvio.ui.library.components.LibraryGlassIconTile
@@ -97,7 +99,7 @@ fun PlaylistsTab(
     val windowDimensions = LocalWindowDimensions.current
     val navLayout = LocalNavigationLayout.current
     val gridColumns = windowDimensions.posterGridColumns(
-        minItemWidth = 165.dp,
+        minItemWidth = CardDimensions.verticalWidth(LocalCardScaleMode.current, windowDimensions.widthDp),
         gap = Dimens.spacing16,
         minCols = 2,
         maxCols = 5,

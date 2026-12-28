@@ -232,7 +232,7 @@ fun AppearanceSettingsPage(
                 selected = cardScale,
                 onSelected = { viewModel.setCardScaleMode(it) },
                 hazeState = hazeState,
-                labelProvider = { it.name.lowercase().replaceFirstChar { char -> char.uppercase() } }
+                labelProvider = { it.label.substringBefore(" (") }
             )
         }
 

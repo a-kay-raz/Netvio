@@ -45,6 +45,8 @@ import com.netvio.core.model.MediaType
 import com.netvio.core.repository.ProviderRepository
 import com.netvio.ui.components.NuvioLoadingIndicator
 import com.netvio.ui.components.PosterCard
+import com.netvio.data.preferences.CardScaleMode
+import com.netvio.ui.components.LocalCardScaleMode
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.TextPrimary
@@ -153,10 +155,16 @@ fun CatalogScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val windowDimensions = rememberWindowDimensions()
+    val cardScaleMode = LocalCardScaleMode.current
+    val baseColumns = when (cardScaleMode) {
+        CardScaleMode.FLAGSHIP -> 2
+        CardScaleMode.BALANCED -> 3
+        CardScaleMode.COMPACT -> 4
+    }
     val gridColumns = when (windowDimensions.widthClass) {
-        WindowWidthClass.Expanded -> 6
-        WindowWidthClass.Medium -> 5
-        WindowWidthClass.Compact -> 3
+        WindowWidthClass.Expanded -> baseColumns + 3
+        WindowWidthClass.Medium -> baseColumns + 2
+        WindowWidthClass.Compact -> baseColumns
     }
     val gridState = rememberLazyGridState()
 

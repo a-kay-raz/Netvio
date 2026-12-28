@@ -52,7 +52,6 @@ import com.netvio.R
 import com.netvio.core.model.MediaItem
 import com.netvio.core.model.StreamingProvider
 import com.netvio.core.util.TmdbHomeDiscoveryClient
-import com.netvio.data.preferences.CardScaleMode
 import com.netvio.ui.components.EuthopiarBackButton
 import com.netvio.ui.components.EuthopiarStickyHeaderBar
 import com.netvio.ui.components.LocalCardScaleMode
@@ -206,7 +205,7 @@ fun CatalogRailScreen(
     val headerBarH = NetvioHeaderTokens.barHeight(windowDimensions.isCompactHeight)
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val providerLogoRes = streamingProviderLogoRes(provider)
-    val adaptiveCardMode = if (windowDimensions.widthDp < 440.dp) CardScaleMode.COMPACT else LocalCardScaleMode.current
+    val adaptiveCardMode = LocalCardScaleMode.current
 
     Box(
         modifier = modifier
@@ -222,7 +221,7 @@ fun CatalogRailScreen(
             CompositionLocalProvider(LocalCardScaleMode provides adaptiveCardMode) {
                 LazyVerticalGrid(
                     state = gridState,
-                    columns = GridCells.Adaptive(minSize = if (windowDimensions.isWideViewport) 140.dp else 104.dp),
+                    columns = GridCells.Adaptive(minSize = com.netvio.ui.components.CardDimensions.verticalWidth(adaptiveCardMode, windowDimensions.widthDp)),
                     contentPadding = PaddingValues(
                         start = windowDimensions.horizontalMargin,
                         end = windowDimensions.horizontalMargin,
@@ -242,7 +241,6 @@ fun CatalogRailScreen(
                             item = item,
                             onClick = { onMediaClick(item) },
                             modifier = Modifier
-                                .fillMaxWidth()
                                 .then(
                                     if (!reduceMotion && index < 12) {
                                         Modifier.gpuStaggeredEntrance(
