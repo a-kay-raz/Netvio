@@ -80,6 +80,8 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     // HW+ uses zero-copy vo=mediacodec_embed; Auto/HW/SW
     // use vo=gpu for full zoom/aspect/subtitle support.
     @Volatile private var mpvVo = "gpu"
+    // VO last actually set on libmpv ("null" while detached).
+    @Volatile private var appliedVo = ""
     @Volatile private var decoderMode = DecoderModes.AUTO
     @Volatile private var aspectMode = AspectModes.ORIGINAL
     @Volatile private var released = false
@@ -173,6 +175,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         if (released) return
         try {
             mpvExecutor.execute {
+                if (released) return@execute
                 val m = mpv ?: return@execute
                 try {
                     block(m)
@@ -238,6 +241,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                     try {
                         if (active) m.setPropertyBoolean("pause", true)
                         m.setPropertyString("vo", "null")
+                        appliedVo = "null"
                         m.setPropertyString("force-window", "no")
                     } finally {
                         m.detachSurface()
@@ -271,6 +275,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                 try {
                     if (active) m.setPropertyBoolean("pause", true)
                     m.setPropertyString("vo", "null")
+                    appliedVo = "null"
                     m.setPropertyString("force-window", "no")
                 } finally {
                     m.detachSurface()
@@ -373,13 +378,11 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
             m.setOptionString("tls-ca-file", caFile.path)
         }
         m.init()
+        appliedVo = mpvVo
         // DSP filter chain picked before init (default
         // volume lift when boost and Night are off;
         // empty only for passthrough).
-        val af = audioFilterChain()
-        if (af.isNotEmpty()) {
-            m.setPropertyString("af", af)
-        }
+        applyAfLocked(m)
         // Caption studio is the single subtitle renderer:
         // MPV must not draw the picked subtitle itself, it
         // only feeds sub-text cues to the overlay. This
@@ -946,6 +949,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                         surfaceAttached = true
                         m.setPropertyString("force-window", "yes")
                         m.setPropertyString("vo", mpvVo)
+                        appliedVo = mpvVo
                     } else if (!surfaceAttached) {
                         android.util.Log.w(
                             TAG,
@@ -962,6 +966,13 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                         if (request != null) {
                             pendingRequest = null
                             val u = request.url
+                            // Decoder-switch VO change lands here,
+                            // in the same task as loadfile, never
+                            // as a VO reconfig on the playing file.
+                            if (appliedVo != mpvVo) {
+                                m.setPropertyString("vo", mpvVo)
+                                appliedVo = mpvVo
+                            }
                             m.setPropertyString(
                                 "hwdec",
                                 hwdecForMode(decoderMode, mpvVo),
@@ -1004,6 +1015,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                             // surfaceDestroyed pause, else
                             // landscape stays frozen/black.
                             m.setPropertyString("vo", mpvVo)
+                            appliedVo = mpvVo
                             m.setPropertyBoolean("pause", userPaused)
                         }
                     }
@@ -1458,7 +1470,10 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         mpvVo = nextVo
         if (!active) {
             mpvExec { m ->
-                runCatching { m.setPropertyString("vo", nextVo) }
+                runCatching {
+                    m.setPropertyString("vo", nextVo)
+                    appliedVo = nextVo
+                }
                 runCatching { m.setPropertyString("hwdec", nextHwdec) }
             }
             return
@@ -1479,10 +1494,13 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         )
         if (nextVo != prevVo || nextHwdec != prevHwdec) {
             val pos = _positionMs.value
-            mpvExec { m ->
-                runCatching { m.setPropertyString("vo", nextVo) }
-                runCatching { m.setPropertyString("hwdec", nextHwdec) }
-            }
+            // No vo/hwdec write here: reconfiguring VO on the
+            // playing file then reloading is a native-crash
+            // suspect. The reload's load task applies vo (when
+            // changed) + hwdec immediately before loadfile.
+            com.netvio.core.logs.NetvioLog.playerEvent(
+                "MPV decoder switch $prevMode->$normalized vo $prevVo->$nextVo pos=$pos"
+            )
             lastRequest?.let { req ->
                 loadInternal(
                     req.copy(
@@ -1535,7 +1553,6 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     override fun setAudioPassthrough(enabled: Boolean) {
         audioPassthrough = enabled
         if (mpv == null) return
-        val af = audioFilterChain()
         mpvExec { m ->
             m.setPropertyString(
                 "audio-spdif",
@@ -1543,8 +1560,21 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
             )
             // Passthrough clears the DSP chain; turning
             // it off restores the current chain.
-            m.setPropertyString("af", af)
+            applyAfLocked(m)
         }
+    }
+
+    // Runs inside mpvExecutor only. Chain is built only
+    // from fixed constants (level coerced 0..3), so no
+    // user input reaches the filter string. Every applied
+    // chain is written to the persisted player log: if
+    // libmpv dies natively, the last chain is on disk.
+    private fun applyAfLocked(m: MPVLib) {
+        val af = audioFilterChain()
+        com.netvio.core.logs.NetvioLog.playerEvent(
+            "MPV af=${if (af.isEmpty()) "(none)" else af}"
+        )
+        m.setPropertyString("af", af)
     }
 
     // Dialogue boost + Night DRC, live via the af
@@ -1557,14 +1587,14 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         dspBoostLevel = dialogueBoostLevel.coerceIn(0, 3)
         dspNightMode = nightModeDrc
         if (mpv == null) return
-        val af = audioFilterChain()
-        mpvExec { m -> m.setPropertyString("af", af) }
+        mpvExec { m -> applyAfLocked(m) }
     }
 
     // Filter chain matching the old Netvio DSP intent:
     // dialogue boost is the same 6-band PreEQ shape
-    // (AudioDspMath gains at 110/360/1450/3500/6200/
-    // 20000 Hz: bass cut, presence lift), Night DRC is
+    // (AudioDspMath gains at 110/360/1450/3500/6200 Hz
+    // plus a 16000 Hz top band: bass cut, presence
+    // lift), Night DRC is
     // a stronger compressor (-28 dB threshold, ratio 6,
     // fast 5 ms attack, makeup x3.6 / +11 dB so Night
     // alone is never quieter than the both-off +5 dB
@@ -1582,7 +1612,10 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
             else -> null
         }
         if (gains != null) {
-            val freqs = intArrayOf(110, 360, 1450, 3500, 6200, 20000)
+            // Top band 16000, not 20000: above Nyquist on
+            // low sample-rate audio (32 kHz) the equalizer
+            // can fail the whole af chain.
+            val freqs = intArrayOf(110, 360, 1450, 3500, 6200, 16000)
             for (i in freqs.indices) {
                 parts += "equalizer=f=${freqs[i]}" +
                     ":width_type=o:width=1.5:g=${gains[i]}"
@@ -1634,6 +1667,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                             surfaceAttached = false
                             try {
                                 mpv?.setPropertyString("vo", "null")
+                                appliedVo = "null"
                                 mpv?.setPropertyString("force-window", "no")
                             } finally {
                                 mpv?.detachSurface()
