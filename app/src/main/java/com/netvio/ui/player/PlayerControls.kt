@@ -66,7 +66,6 @@ import androidx.compose.material.icons.outlined.Replay30
 import androidx.compose.material.icons.outlined.Replay5
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
-import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Subtitles
 import com.netvio.ui.icons.LucideIcons
 import androidx.compose.material3.Icon
@@ -1262,7 +1261,7 @@ fun PlayerScrubber(
 /**
  * Expandable Action Dock (Section 3.5 & 3.6).
  * Beneath timeline (8 dp gap), 44 dp tall, bare outline icons at 22 dp in 40 dp targets on bottom scrim.
- * Dedicated separate buttons for Audio and Subtitles. Speed & Fit removed (available above timeline).
+ * Dedicated separate buttons for Audio and Subtitles. Speed lives here only; Fit & Decoder stay above timeline.
  * Expander chevron in 32 dp glass circle. Timecode pinned at far right.
  */
 @Composable
@@ -1276,6 +1275,8 @@ fun PlayerActionDock(
     onOpenSubtitles: () -> Unit = {},
     onOpenQuality: (() -> Unit)? = null,
     selectedQuality: VideoQualityOption? = null,
+    playbackSpeed: Float = 1.0f,
+    onOpenSpeed: () -> Unit = {},
     onOpenTuning: () -> Unit,
     // PiP / cast / external-player live in the top bar only;
     // the dock must not duplicate them.
@@ -1335,6 +1336,18 @@ fun PlayerActionDock(
                     }
                 )
             }
+
+            // Speed Button (only place for speed; opens Speed panel)
+            DockBareIcon(
+                iconRes = R.drawable.ic_player_speed,
+                contentDescription = if (playbackSpeed == 1.0f) {
+                    stringResource(R.string.player_speed)
+                } else {
+                    "${stringResource(R.string.player_speed)} ${playbackSpeed}x"
+                },
+                hasDot = activeSidePanel == PlayerSidePanelType.SPEED || playbackSpeed != 1.0f,
+                onClick = onOpenSpeed
+            )
 
             // 3. Sources ("Stream") Button
             DockBareIcon(
@@ -1553,7 +1566,6 @@ fun PlayerBottomControls(
     onCycleAspectRatio: (() -> Unit)? = null,
     onSelectAspectRatio: ((AspectRatioMode) -> Unit)? = null,
     onSelectVideoDecoderMode: ((VideoDecoderMode) -> Unit)? = null,
-    onSelectSpeed: ((Float) -> Unit)? = null,
     onOpenSettings: () -> Unit,
     onNextEpisode: () -> Unit,
     subtitlesActive: Boolean = false,
@@ -1566,7 +1578,6 @@ fun PlayerBottomControls(
     val density = LocalDensity.current
     val reduceMotion = LocalReduceMotion.current
 
-    var isSpeedExpanded by remember { mutableStateOf(false) }
     var isAspectExpanded by remember { mutableStateOf(false) }
     var isDecoderExpanded by remember { mutableStateOf(false) }
 
@@ -1613,7 +1624,7 @@ fun PlayerBottomControls(
                 label = "bottomMetadataScrubAlpha"
             )
 
-            // Compact single-line strip above timeline: minimal metadata on left, Fit & Speed on right
+            // Compact single-line strip above timeline: minimal metadata on left, Fit & Decoder on right
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1742,7 +1753,6 @@ fun PlayerBottomControls(
                                     onClickLabel = "Aspect Ratio: $aspectLabel",
                                     onClick = {
                                         if (onSelectAspectRatio != null) {
-                                            isSpeedExpanded = false
                                             isDecoderExpanded = false
                                             isAspectExpanded = true
                                             onInteraction()
@@ -1854,130 +1864,6 @@ fun PlayerBottomControls(
                         }
                     }
 
-                    // Quick Speed Expandable Accordion
-                    val speedLabel = if (playbackSpeed == 1.0f) stringResource(R.string.player_speed) else "${playbackSpeed}x"
-                    val speedPressState = rememberLiquidPressState()
-                    val speedPressProgress = animateLiquidPressProgress(
-                        isPressed = speedPressState.isPressed,
-                        enabled = !isSpeedExpanded
-                    )
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 38.dp)
-                            .then(
-                                if (isSpeedExpanded) Modifier
-                                else Modifier.playerPressable(
-                                    pressState = speedPressState,
-                                    role = Role.Button,
-                                    onClickLabel = "Speed",
-                                    onClick = {
-                                        if (onSelectSpeed != null) {
-                                            isAspectExpanded = false
-                                            isDecoderExpanded = false
-                                            isSpeedExpanded = true
-                                            onInteraction()
-                                        } else {
-                                            onOpenSpeed()
-                                        }
-                                    }
-                                )
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .height(30.dp)
-                                .videoOverlayGlass(
-                                    shape = PlayerTokens.RadiusPill,
-                                    pressState = if (isSpeedExpanded) null else speedPressState,
-                                    pressProgress = if (isSpeedExpanded) 0f else speedPressProgress
-                                )
-                                .then(
-                                    if (reduceMotion) Modifier
-                                    else Modifier.animateContentSize(tween(durationMillis = 200, easing = PlayerTokens.EaseOut))
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isSpeedExpanded) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = Dimens.spacing4),
-                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(Dimens.spacing24)
-                                            .playerPressable(
-                                                liquidSwellScale = NetvioMotionTokens.LiquidButtonSwellScaleCircle,
-                                                role = Role.Button,
-                                                onClickLabel = "Collapse Speed"
-                                            ) {
-                                                isSpeedExpanded = false
-                                            }
-                                            .clip(CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = LucideIcons.Speed,
-                                            contentDescription = stringResource(R.string.player_speed),
-                                            tint = Color.White,
-                                            modifier = Modifier.size(Dimens.iconS)
-                                        )
-                                    }
-                                    val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-                                    speeds.forEach { spd ->
-                                        val isSelected = playbackSpeed == spd
-                                        val label = if (spd == 1.0f) "1x" else "${spd}x"
-                                        Box(
-                                            modifier = Modifier
-                                                .height(Dimens.spacing24)
-                                                .playerPressable(
-                                                    isWhiteElement = isSelected,
-                                                    role = Role.Button,
-                                                    onClickLabel = label
-                                                ) {
-                                                    onSelectSpeed?.invoke(spd) ?: onOpenSpeed()
-                                                    isSpeedExpanded = false
-                                                }
-                                                .clip(PlayerTokens.RadiusPill)
-                                                .background(if (isSelected) Color.White else Color.Transparent)
-                                                .padding(horizontal = Dimens.spacing8),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                color = if (isSelected) PlayerTokens.LabelDark else NetvioColors.TextWhite82,
-                                                style = PlayerTokens.PillText,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
-                                    }
-                                }
-                            } else {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = Dimens.spacing12)
-                                ) {
-                                    Icon(
-                                        imageVector = LucideIcons.Speed,
-                                        contentDescription = stringResource(R.string.player_speed),
-                                        tint = Color.White,
-                                        modifier = Modifier.size(Dimens.iconS)
-                                    )
-                                    Spacer(modifier = Modifier.width(Dimens.spacing4))
-                                    Text(
-                                        text = speedLabel,
-                                        color = Color.White,
-                                        style = PlayerTokens.PillText,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
-                    }
-
                     // Quick HW / SW Video Decoder Expandable Accordion
                     if (onSelectVideoDecoderMode != null) {
                         val isRunningSoftware = videoDecoderMode == VideoDecoderMode.SOFTWARE ||
@@ -2007,7 +1893,6 @@ fun PlayerBottomControls(
                                         onClickLabel = decoderClickDesc,
                                         onClick = {
                                             isAspectExpanded = false
-                                            isSpeedExpanded = false
                                             isDecoderExpanded = true
                                             onInteraction()
                                         }
@@ -2175,6 +2060,8 @@ fun PlayerBottomControls(
                 onOpenSources = { onOpenSources?.invoke() },
                 onOpenQuality = onOpenQuality,
                 selectedQuality = selectedQuality,
+                playbackSpeed = playbackSpeed,
+                onOpenSpeed = onOpenSpeed,
                 onOpenAudio = { onOpenAudio?.invoke() ?: onOpenAudioSubtitles() },
                 onOpenSubtitles = { onOpenSubtitles?.invoke() ?: onOpenAudioSubtitles() },
                 onOpenTuning = onOpenSettings,
