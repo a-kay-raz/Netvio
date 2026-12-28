@@ -593,11 +593,13 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
             _isBuffering.value = false
             _isPlaying.value = false
             _playbackState.value = EnginePlaybackState.ERROR
+            com.netvio.core.logs.NetvioLog.playerError("Exo error http=$httpCode $message")
             _events.tryEmit(EngineEvent.Error(message, httpCode))
         }
 
         override fun onRenderedFirstFrame() {
             if (!firstFrameEmitted) {
+                com.netvio.core.logs.NetvioLog.playerEvent("Exo first frame")
                 firstFrameEmitted = true
                 _events.tryEmit(EngineEvent.FirstFrame)
             }
@@ -745,6 +747,9 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     // itself -- the first range request already asks for
     // the right byte range, no play-from-0-then-seek flash.
     override fun load(request: EngineLoadRequest) {
+        com.netvio.core.logs.NetvioLog.playerEvent(
+            "Exo load host=${com.netvio.core.logs.NetvioLog.hostOf(request.url)} startMs=${request.startMs} live=${request.isLive}"
+        )
         if (released) return
         // A coalesced far seek from the previous source must
         // never land on the new one (StremBox cancels on
@@ -1081,6 +1086,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     private var pendingFarSeek: Runnable? = null
 
     override fun seekTo(ms: Long) {
+        com.netvio.core.logs.NetvioLog.playerEvent("Exo seek to $ms")
         val exo = player
         if (exo == null || !prepared) {
             pendingSeekMs = max(0L, ms)
@@ -1175,10 +1181,12 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     }
 
     override fun play() {
+        com.netvio.core.logs.NetvioLog.playerEvent("Exo play pos=${_positionMs.value}")
         player?.playWhenReady = true
     }
 
     override fun pause() {
+        com.netvio.core.logs.NetvioLog.playerEvent("Exo pause pos=${_positionMs.value}")
         player?.playWhenReady = false
         _isPlaying.value = false
         _isBuffering.value = false

@@ -512,7 +512,10 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                         firstFrameRendered = true
                         _isBuffering.value = stillCaching && !userPaused
                         _playbackState.value = EnginePlaybackState.READY
-                        if (first) _events.tryEmit(EngineEvent.FirstFrame)
+                        if (first) {
+                            com.netvio.core.logs.NetvioLog.playerEvent("MPV first frame")
+                            _events.tryEmit(EngineEvent.FirstFrame)
+                        }
                         applyLivePreferencesLocked(m)
                     }
                 }
@@ -640,12 +643,18 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
             if (released || !active) return
             when (property) {
                 "sub-text" -> refreshCues()
-                "hwdec-current" -> hwdecCurrent = value
+                "hwdec-current" -> {
+                    if (hwdecCurrent != value) {
+                        com.netvio.core.logs.NetvioLog.playerEvent("MPV decoder $value")
+                    }
+                    hwdecCurrent = value
+                }
             }
         }
     }
 
     private fun failPlayback(message: String) {
+        com.netvio.core.logs.NetvioLog.playerError("MPV error http=$lastHttpErrorCode $message")
         _error.value = message
         _playbackState.value = EnginePlaybackState.ERROR
         _isPlaying.value = false
@@ -786,6 +795,9 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     }
 
     override fun load(request: EngineLoadRequest) {
+        com.netvio.core.logs.NetvioLog.playerEvent(
+            "MPV load host=${com.netvio.core.logs.NetvioLog.hostOf(request.url)} startMs=${request.startMs} live=${request.isLive}"
+        )
         loadInternal(request, seekRecoveryReload = false)
     }
 
@@ -1258,6 +1270,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     }
 
     override fun play() {
+        com.netvio.core.logs.NetvioLog.playerEvent("MPV play pos=${_positionMs.value}")
         userPaused = false
         if (active) {
             mpvExec { it.setPropertyBoolean("pause", false) }
@@ -1265,6 +1278,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     }
 
     override fun pause() {
+        com.netvio.core.logs.NetvioLog.playerEvent("MPV pause pos=${_positionMs.value}")
         userPaused = true
         _isPlaying.value = false
         _isBuffering.value = false
@@ -1287,6 +1301,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         } else {
             max(0L, ms)
         }
+        com.netvio.core.logs.NetvioLog.playerEvent("MPV seek to $targetMs")
         seekRecoveryStreak = 0
         lastUserSeekAtMs = System.currentTimeMillis()
         lastUserSeekTargetMs = targetMs

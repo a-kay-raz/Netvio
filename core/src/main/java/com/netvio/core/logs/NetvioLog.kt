@@ -45,6 +45,15 @@ object NetvioLog {
     fun player(level: String, tag: String, message: String) =
         add(_playerLines, level, tag, message)
 
+    /** Direct player event; playback must never leave the tab empty. */
+    fun playerEvent(message: String) = player("I", "NetvioPlayer", message)
+
+    fun playerError(message: String) = player("E", "NetvioPlayer", message)
+
+    /** Host only, never the full stream URL (paths can carry tokens). */
+    fun hostOf(url: String): String =
+        runCatching { java.net.URI(url).host }.getOrNull() ?: "unknown-host"
+
     fun app(level: String, tag: String, message: String) =
         add(_appLines, level, tag, message)
 
@@ -95,7 +104,7 @@ object NetvioLog {
 
     private val playerTagHints = listOf(
         "mpv", "exo", "player", "p2p", "torrent", "audiodsp", "playback",
-        "media3", "nextlib", "cast", "dlna"
+        "media3", "nextlib", "cast", "dlna", "subtitle", "netvioplayer"
     )
     private val playerMessageHints = listOf(
         "mpv_log", "startup watchdog", "surface not valid", "black screen",
