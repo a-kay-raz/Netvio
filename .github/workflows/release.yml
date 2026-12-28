@@ -1,9 +1,14 @@
 name: Netvio Production Release
 
+# Manual only: builds run only when explicitly dispatched.
+# Pushes and tag pushes never trigger a build.
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and publish (e.g. v1.9.10 or v1.9.10-test). Leave empty to build current main without publishing.'
+        required: false
+        type: string
 
 jobs:
   build-release:
@@ -15,6 +20,8 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -42,11 +49,13 @@ jobs:
           ./gradlew assembleRelease --no-daemon
 
       - name: Create GitHub Release
+        if: ${{ inputs.tag != '' }}
         uses: softprops/action-gh-release@v2
         with:
-          name: Netvio ${{ github.ref_name }}
+          tag_name: ${{ inputs.tag }}
+          name: Netvio ${{ inputs.tag }}
           draft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(inputs.tag, '-') }}
           generate_release_notes: true
           files: |
             app/build/outputs/apk/release/*.apk

@@ -1,10 +1,8 @@
 name: Netvio Staging CI
 
+# Manual only: builds run only when explicitly dispatched.
 on:
-  push:
-    branches: [ develop ]
-  pull_request:
-    branches: [ develop ]
+  workflow_dispatch:
 
 jobs:
   build-and-test:
