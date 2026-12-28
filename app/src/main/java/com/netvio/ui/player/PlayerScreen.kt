@@ -677,7 +677,7 @@ fun PlayerScreen(
             val surfaceHeightPx = with(surfaceDensity) {
                 (surfaceHeight * surfaceScale).roundToPx()
             }.coerceAtLeast(1)
-            val surfaceView = remember { NetvioMpvView(context) }
+            val surfaceView = remember { createNetvioMpvView(context) }
             DisposableEffect(surfaceView) {
                 onDispose { viewModel.detachSurface(surfaceView) }
             }

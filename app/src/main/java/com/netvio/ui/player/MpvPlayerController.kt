@@ -138,9 +138,6 @@ object PlayerDefaults {
 class NetvioMpvView(context: Context, attrs: AttributeSet) :
     BaseMPVView(context, attrs) {
 
-    constructor(context: Context) :
-        this(context, android.util.Xml.asAttributeSet(android.util.Xml.newPullParser()))
-
     @Volatile var decoderMode: String = DecoderModes.AUTO
     @Volatile var bufferSizeMb: Int = 50
 
@@ -199,6 +196,23 @@ class NetvioMpvView(context: Context, attrs: AttributeSet) :
 }
 
 /**
+ * Create the mpv surface the way mpvEx does: inflated
+ * from XML so BaseMPVView/SurfaceView receive a real
+ * AttributeSet from the inflater. A hand-made empty
+ * parser AttributeSet crashes inside View init.
+ * Any failure falls back to a plain black SurfaceView;
+ * the controller then surfaces an engine error instead
+ * of crashing the player screen.
+ */
+fun createNetvioMpvView(context: Context): SurfaceView = try {
+    android.view.LayoutInflater.from(context)
+        .inflate(com.netvio.R.layout.netvio_mpv_view, null) as NetvioMpvView
+} catch (t: Throwable) {
+    Log.e("NetvioPlayer", "mpv view creation failed", t)
+    SurfaceView(context)
+}
+
+/**
  * Player engine: libmpv via the mpvEx mpv-android library
  * (io.github.marlboro-advance:mpv-android). Netvio keeps
  * its own layout and buttons; this controller only plays.
@@ -244,7 +258,11 @@ class MpvPlayerController(private val ctx: Context) : MPVLib.EventObserver {
     private var loadStartedAtMs = 0L
 
     fun attachSurface(view: View) {
-        val mpv = view as? NetvioMpvView ?: return
+        val mpv = view as? NetvioMpvView
+        if (mpv == null) {
+            onError("Player engine failed to start")
+            return
+        }
         if (released) return
         if (mpvView === mpv && initialized) return
         val previousView = mpvView
