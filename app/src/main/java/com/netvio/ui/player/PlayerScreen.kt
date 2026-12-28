@@ -837,6 +837,8 @@ fun PlayerScreen(
                 isScrubbing = uiState.isScrubbing,
                 title = uiState.mediaTitle,
                 subtitle = uiState.episodeTitle,
+                logoUrl = uiState.logoUrl,
+                isLoading = uiState.isLoading,
                 isTvSeries = isMultiEpisode,
                 isLiveStream = uiState.isLiveStream,
                 seasonNumber = uiState.seasonNumber,

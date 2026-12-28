@@ -225,6 +225,8 @@ fun PlayerTopBar(
     isScrubbing: Boolean,
     title: String,
     subtitle: String?,
+    logoUrl: String? = null,
+    isLoading: Boolean = false,
     isTvSeries: Boolean,
     isLiveStream: Boolean = false,
     seasonNumber: Int?,
@@ -333,13 +335,39 @@ fun PlayerTopBar(
                 modifier = Modifier.weight(1f, fill = true)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = title,
-                        style = PlayerTokens.HeaderTitle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    // While the stream loads, show the title logo instead of
+                    // title text; text returns once playback starts, and is
+                    // the fallback when no logo exists or it fails to load.
+                    var isLogoFailed by remember(logoUrl) { mutableStateOf(false) }
+                    val showLoadingLogo = isLoading && !logoUrl.isNullOrBlank() && !isLogoFailed
+                    AnimatedContent(
+                        targetState = showLoadingLogo,
+                        transitionSpec = {
+                            fadeIn(tween(200)) togetherWith fadeOut(tween(200))
+                        },
+                        label = "TopBarTitleLogo",
                         modifier = Modifier.weight(1f, fill = false)
-                    )
+                    ) { logoVisible ->
+                        if (logoVisible) {
+                            AsyncImage(
+                                model = logoUrl,
+                                contentDescription = title,
+                                onError = { isLogoFailed = true },
+                                contentScale = ContentScale.Fit,
+                                alignment = Alignment.CenterStart,
+                                modifier = Modifier
+                                    .heightIn(min = 20.dp, max = 30.dp)
+                                    .widthIn(max = 190.dp)
+                            )
+                        } else {
+                            Text(
+                                text = title,
+                                style = PlayerTokens.HeaderTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                     if (isLiveStream) {
                         Spacer(modifier = Modifier.width(Dimens.spacing8))
                         Box(
