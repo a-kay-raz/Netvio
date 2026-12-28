@@ -86,7 +86,7 @@ object DownloadTokens {
 
     val heroCornerRadius = EuthopiarRadii.l
     val heroPaddingHorizontal = Dimens.spacing20
-    val heroPaddingVertical = Dimens.spacing16
+    val heroPaddingVertical = Dimens.spacing12
     val heroGapBottom = Dimens.spacing4
 
     val pillHeight = Dimens.buttonHeight

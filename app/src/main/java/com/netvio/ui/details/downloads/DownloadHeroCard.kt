@@ -80,8 +80,8 @@ fun DownloadHeroCard(
     val fontScale = density.fontScale
 
     // Adaptive numeral sizes for 1.3x font scale resilience
-    val sizeNumeralSp = if (fontScale > 1.15f) 42.sp else 58.sp
-    val seedsNumeralSp = if (fontScale > 1.15f) 22.sp else 28.sp
+    val sizeNumeralSp = if (fontScale > 1.15f) 34.sp else 44.sp
+    val seedsNumeralSp = if (fontScale > 1.15f) 18.sp else 22.sp
     val pillSlideOffsetPx = with(density) { 8.dp.roundToPx() }
 
     val parsedSize = remember(stream.size, fallbackEstimate) {
@@ -185,7 +185,7 @@ fun DownloadHeroCard(
             )
 
             if (hierarchyTitle.isNotBlank() && !hierarchyTitle.equals(sourceLabel, ignoreCase = true)) {
-                Spacer(modifier = Modifier.height(Dimens.spacing12))
+                Spacer(modifier = Modifier.height(Dimens.spacing8))
                 Text(
                     text = hierarchyTitle,
                     style = TextStyle(
@@ -239,7 +239,7 @@ fun DownloadHeroCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(Dimens.spacing16))
+            Spacer(modifier = Modifier.height(Dimens.spacing12))
 
             DownloadHeroActionPill(
                 downloadState = downloadState,
@@ -307,7 +307,7 @@ private fun DownloadHeroStatsHeader(
         }
     }
 
-    Spacer(modifier = Modifier.height(Dimens.spacing12))
+    Spacer(modifier = Modifier.height(Dimens.spacing8))
 
     Row(
         modifier = Modifier.fillMaxWidth(),
