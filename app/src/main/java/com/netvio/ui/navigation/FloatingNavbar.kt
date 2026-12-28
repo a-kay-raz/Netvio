@@ -474,7 +474,7 @@ fun FloatingNavbar(
                 }
 
                 DetachedProfileAvatarOrb(
-                    orbDiameter = 64.dp,
+                    orbDiameter = 50.dp,
                     isSelected = isProfileSelected,
                     profileAvatarId = profileAvatarId,
                     profileName = profileName,
@@ -1119,7 +1119,7 @@ private fun NavbarRow(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(if (tab == NavTab.PROFILE && style == NavbarStyle.DOCKED) 32.dp else 28.dp)
+                            .size(if (tab == NavTab.PROFILE && style == NavbarStyle.DOCKED) 26.dp else 24.dp)
                             .drawBehind {
                                 val sAlpha = iconShineAlpha.value
                                 if (sAlpha > 0.01f) {
@@ -1144,7 +1144,7 @@ private fun NavbarRow(
                         if (tab == NavTab.PROFILE && style == NavbarStyle.DOCKED) {
                             ProfileAvatarImage(
                                 avatarId = profileAvatarId,
-                                size = 32.dp,
+                                size = 26.dp,
                                 borderColor = if (isSelected) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.24f),
                                 borderWidth = if (isSelected) 1.75.dp else 0.75.dp,
                                 contentDescription = null,
@@ -1156,7 +1156,7 @@ private fun NavbarRow(
                                 imageVector = tab.iconSet.forState(isHighlighted),
                                 contentDescription = null,
                                 tint = tint,
-                                modifier = Modifier.size(Dimens.iconL)
+                                modifier = Modifier.size(Dimens.iconM)
                             )
                         }
                     }
