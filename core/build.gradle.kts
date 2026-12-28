@@ -94,7 +94,7 @@ dependencies {
     // match the StremBox host unless Netvio already carries a
     // compatible one (jackson 2.16.1, serialization-json via the
     // version catalog, material 1.12.0, okhttp 4.12.0).
-    api(files("libs/cloudstream-runtime-api-4.8.0-3496e5f.aar"))
+    compileOnly(files("libs/cloudstream-runtime-api-4.8.0-3496e5f.aar"))
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
     implementation("com.google.code.gson:gson:2.11.0")

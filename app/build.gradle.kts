@@ -131,6 +131,7 @@ dependencies {
     // P2P torrent engine: core compiles against it compileOnly,
     // so the app must package the AAR itself.
     implementation(files(rootProject.file("core/libs/lib-nuvio-engine-android-0.1.6.aar")))
+    implementation(files(rootProject.file("core/libs/cloudstream-runtime-api-4.8.0-3496e5f.aar")))
 
     // AndroidX & Lifecycle
     implementation(libs.androidx.core.ktx)
