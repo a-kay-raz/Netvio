@@ -1123,6 +1123,23 @@ internal object Cs3PluginHost {
                 } catch (_: SettingsGuardStop) {
                     break
                 } catch (t: Throwable) {
+                    // Only plugin-shaped failures dismiss the
+                    // popup. The nested loop also dispatches
+                    // unrelated app messages; treating every
+                    // exception as a settings failure made the
+                    // popup vanish right after opening.
+                    if (!isPluginSettingsFailure(activity, t)) {
+                        runCatching {
+                            NetvioLog.app(
+                                "W", "Cs3Settings",
+                                "unrelated main-thread error " +
+                                    "during settings guard: " +
+                                    t.javaClass.name + ": " +
+                                    t.message,
+                            )
+                        }
+                        continue
+                    }
                     catches++
                     logSettingsFailure(settingsGuardPluginName, t)
                     settingsToast(
@@ -1140,6 +1157,39 @@ internal object Cs3PluginHost {
             }
         } finally {
             settingsGuardActive = false
+        }
+    }
+
+    private fun isPluginSettingsFailure(
+        activity: Activity,
+        t: Throwable,
+    ): Boolean {
+        var e: Throwable? = t
+        while (e != null) {
+            if (e is NoClassDefFoundError ||
+                e is NoSuchMethodError ||
+                e is NoSuchFieldError ||
+                e is android.view.InflateException ||
+                e is android.content.res.Resources.NotFoundException
+            ) return true
+            e = e.cause
+        }
+        val fm = (activity as?
+            androidx.fragment.app.FragmentActivity)
+            ?.supportFragmentManager
+        val pluginClasses = runCatching {
+            fm?.fragments.orEmpty()
+                .filter {
+                    it.javaClass.classLoader !==
+                        Cs3PluginHost::class.java.classLoader
+                }
+                .map { it.javaClass.name }
+        }.getOrDefault(emptyList())
+        return generateSequence(t) { it.cause }.any { ex ->
+            ex.stackTrace.any { frame ->
+                frame.className.startsWith("com.lagradost.") ||
+                    pluginClasses.any { frame.className.startsWith(it) }
+            }
         }
     }
 
@@ -1213,8 +1263,18 @@ internal object Cs3PluginHost {
                 // dialog actually appears and a view-build failure
                 // is caught here instead of crashing later on the
                 // main thread.
-                (activity as? androidx.fragment.app.FragmentActivity)
-                    ?.supportFragmentManager?.executePendingTransactions()
+                val fm = (activity as?
+                    androidx.fragment.app.FragmentActivity)
+                    ?.supportFragmentManager
+                fm?.executePendingTransactions()
+                runCatching {
+                    NetvioLog.app(
+                        "I", "Cs3Settings",
+                        "open done " + pluginName +
+                            " fragments=" +
+                            (fm?.fragments?.size ?: -1),
+                    )
+                }
             }.onFailure {
                 logSettingsFailure(pluginName, it)
                 mainHandler.post { dismissPluginFragments(activity) }
