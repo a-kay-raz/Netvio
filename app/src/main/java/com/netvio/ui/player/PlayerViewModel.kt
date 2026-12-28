@@ -873,7 +873,7 @@ class PlayerViewModel(
             "Trim memory level=$level ${memorySnapshot()}"
         )
         if (level >= android.content.ComponentCallbacks2
-                .TRIM_MEMORY_RUNNING_CRITICAL
+                .TRIM_MEMORY_RUNNING_LOW
         ) {
             // Poster bitmaps are reloadable; playback is not.
             runCatching {
@@ -1046,6 +1046,14 @@ class PlayerViewModel(
 
     private fun ensureController(): MpvPlayerController {
         controller?.let { return it }
+        // Poster bitmaps are reloadable and can hold tens
+        // of MB; shed them before playback starts so the
+        // player process peak stays lower.
+        runCatching {
+            coil3.SingletonImageLoader
+                .get(getApplication())
+                .memoryCache?.clear()
+        }
         val created = MpvPlayerController(getApplication<Application>())
         controller = created
         val mode = decoderMode()

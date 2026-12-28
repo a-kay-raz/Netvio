@@ -150,15 +150,25 @@ class NetvioMpvView(context: Context, attrs: AttributeSet) :
             else "mediacodec,mediacodec-copy,no",
         )
         MPVLib.setOptionString("hwdec-codecs", "all")
+        // Total RAM cache equals the buffer setting:
+        // forward 80%, back 20%. Before, both sides got
+        // the full setting, so RAM cache was double.
         val cacheBytes = bufferSizeMb.coerceIn(8, 256) * 1024L * 1024L
-        MPVLib.setOptionString("demuxer-max-bytes", cacheBytes.toString())
-        MPVLib.setOptionString("demuxer-max-back-bytes", cacheBytes.toString())
+        MPVLib.setOptionString("demuxer-max-bytes", (cacheBytes * 4 / 5).toString())
+        MPVLib.setOptionString("demuxer-max-back-bytes", (cacheBytes / 5).toString())
         MPVLib.setOptionString("cache", "yes")
+        // Deep cache lives on disk, not RAM: packets spill
+        // to cacheDir so a long forward bank does not grow
+        // process PSS toward an oom_kill.
+        val diskCache = java.io.File(context.cacheDir, "mpv-cache")
+        runCatching { diskCache.mkdirs() }
+        MPVLib.setOptionString("cache-on-disk", "yes")
+        MPVLib.setOptionString("demuxer-cache-dir", diskCache.path)
         // Smooth playback: fill a deep forward cache, never
         // wait for a full cache before first frame, and
         // reconnect dropped HTTP streams instead of ending.
-        MPVLib.setOptionString("cache-secs", "300")
-        MPVLib.setOptionString("demuxer-readahead-secs", "300")
+        MPVLib.setOptionString("cache-secs", "180")
+        MPVLib.setOptionString("demuxer-readahead-secs", "180")
         MPVLib.setOptionString("cache-pause-initial", "no")
         MPVLib.setOptionString("cache-pause-wait", "3")
         MPVLib.setOptionString("network-timeout", "15")
@@ -498,9 +508,9 @@ class MpvPlayerController(private val ctx: Context) : MPVLib.EventObserver {
         bufferSizeMb = sizeMb.coerceIn(8, 256)
         mpvView?.bufferSizeMb = bufferSizeMb
         if (initialized) safeMpv {
-            val bytes = (bufferSizeMb * 1024L * 1024L).toString()
-            MPVLib.setPropertyString("demuxer-max-bytes", bytes)
-            MPVLib.setPropertyString("demuxer-max-back-bytes", bytes)
+            val bytes = bufferSizeMb * 1024L * 1024L
+            MPVLib.setPropertyString("demuxer-max-bytes", (bytes * 4 / 5).toString())
+            MPVLib.setPropertyString("demuxer-max-back-bytes", (bytes / 5).toString())
         }
     }
 
@@ -531,7 +541,19 @@ class MpvPlayerController(private val ctx: Context) : MPVLib.EventObserver {
     }
 
     fun onTrimMemory(level: Int) {
-        if (initialized && level >= 20) {
+        // TRIM_MEMORY_RUNNING_LOW=10, CRITICAL=15. The old
+        // >=20 gate missed both foreground levels, so the
+        // cache never shed before an oom_kill.
+        if (!initialized) return
+        if (level >= 10) {
+            safeMpv {
+                MPVLib.setPropertyString(
+                    "demuxer-max-back-bytes",
+                    (4L * 1024 * 1024).toString(),
+                )
+            }
+        }
+        if (level >= 15) {
             safeMpv { MPVLib.command("drop-buffers") }
         }
     }
@@ -558,6 +580,12 @@ class MpvPlayerController(private val ctx: Context) : MPVLib.EventObserver {
             safeMpv { MPVLib.destroy() }
         }
         mpvView = null
+        // Disk cache is per-playback; do not leave it
+        // filling storage after exit.
+        runCatching {
+            java.io.File(ctx.cacheDir, "mpv-cache")
+                .listFiles()?.forEach { it.delete() }
+        }
         _isPlaying.value = false
         _isBuffering.value = false
     }
