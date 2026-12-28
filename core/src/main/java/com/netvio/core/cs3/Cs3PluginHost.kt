@@ -30,6 +30,7 @@ import com.lagradost.cloudstream3.plugins.PluginData
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.utils.extractorApis
 import com.netvio.core.network.DohDns
+import com.netvio.core.util.ImageHeaderRegistry
 import dalvik.system.DexClassLoader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -603,24 +604,48 @@ internal object Cs3PluginHost {
         else -> "movie"
     }
 
+    /** Resolves protocol-relative and site-relative URLs some providers return. */
+    private fun fixUrl(base: String?, url: String?): String? {
+        val clean = url?.trim().orEmpty()
+        if (clean.isEmpty()) return null
+        if (clean.startsWith("http://") || clean.startsWith("https://") ||
+            clean.startsWith("data:")
+        ) return clean
+        if (clean.startsWith("//")) return "https:$clean"
+        val root = base?.trim().orEmpty()
+        if (root.isEmpty()) return clean
+        return try {
+            java.net.URI(root).resolve(clean).toString()
+        } catch (_: Exception) {
+            clean
+        }
+    }
+
     private fun toItem(
         m: SearchResponse,
         pluginId: String,
         providerName: String,
-    ): Cs3Item = Cs3Item(
-        pluginId = pluginId,
-        providerName = providerName,
-        name = m.name,
-        url = m.url,
-        posterUrl = m.posterUrl,
-        type = typeName(m.type),
-        year = when (m) {
-            is MovieSearchResponse -> m.year
-            is TvSeriesSearchResponse -> m.year
-            is AnimeSearchResponse -> m.year
-            else -> null
-        },
-    )
+        mainUrl: String? = null,
+    ): Cs3Item {
+        val poster = fixUrl(mainUrl, m.posterUrl)
+        val headers = runCatching { m.posterHeaders }.getOrNull().orEmpty()
+        ImageHeaderRegistry.register(poster, headers)
+        return Cs3Item(
+            pluginId = pluginId,
+            providerName = providerName,
+            name = m.name,
+            url = fixUrl(mainUrl, m.url) ?: m.url,
+            posterUrl = poster,
+            type = typeName(m.type),
+            year = when (m) {
+                is MovieSearchResponse -> m.year
+                is TvSeriesSearchResponse -> m.year
+                is AnimeSearchResponse -> m.year
+                else -> null
+            },
+            posterHeaders = headers,
+        )
+    }
 
     // ---- catalog / search / detail / links ---------------------------
 
@@ -652,7 +677,7 @@ internal object Cs3PluginHost {
         ) {
             resp ?: return
             val sections = resp.items.mapNotNull { list ->
-                val items = list.list.map { toItem(it, pluginId, api.name) }
+                val items = list.list.map { toItem(it, pluginId, api.name, api.mainUrl) }
                 if (items.isEmpty()) null
                 else Cs3Section(
                     name = list.name.ifBlank { data?.name ?: api.name },
@@ -768,7 +793,7 @@ internal object Cs3PluginHost {
             }
             found
         } ?: emptyList()
-        return results.map { toItem(it, pluginId, api.name) }
+        return results.map { toItem(it, pluginId, api.name, api.mainUrl) }
     }
 
     suspend fun load(
@@ -820,11 +845,24 @@ internal object Cs3PluginHost {
         if (resp.name.isBlank() && dataUrl.isNullOrBlank() && episodes.isEmpty()) {
             error("Empty details from " + api.name)
         }
+        val detailPoster = fixUrl(api.mainUrl, resp.posterUrl)
+        val detailBackground = fixUrl(
+            api.mainUrl,
+            runCatching { resp.backgroundPosterUrl }.getOrNull(),
+        )
+        val detailLogo = fixUrl(
+            api.mainUrl,
+            runCatching { resp.logoUrl }.getOrNull(),
+        )
+        val detailHeaders = runCatching { resp.posterHeaders }.getOrNull().orEmpty()
+        ImageHeaderRegistry.register(detailPoster, detailHeaders)
+        ImageHeaderRegistry.register(detailBackground, detailHeaders)
+        ImageHeaderRegistry.register(detailLogo, detailHeaders)
         return Cs3Detail(
             name = resp.name,
-            posterUrl = resp.posterUrl,
-            backgroundUrl = runCatching { resp.backgroundPosterUrl }.getOrNull(),
-            logoUrl = runCatching { resp.logoUrl }.getOrNull(),
+            posterUrl = detailPoster,
+            backgroundUrl = detailBackground,
+            logoUrl = detailLogo,
             year = resp.year,
             plot = resp.plot,
             score = runCatching { resp.score?.toDouble() }.getOrNull(),
@@ -837,7 +875,8 @@ internal object Cs3PluginHost {
             dataUrl = dataUrl,
             episodes = episodes,
             recommendations = (resp.recommendations ?: emptyList())
-                .map { toItem(it, pluginId, api.name) },
+                .map { toItem(it, pluginId, api.name, api.mainUrl) },
+            posterHeaders = detailHeaders,
         )
     }
 

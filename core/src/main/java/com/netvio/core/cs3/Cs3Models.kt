@@ -32,6 +32,7 @@ data class Cs3Item(
     val posterUrl: String?,
     val type: String,
     val year: Int?,
+    val posterHeaders: Map<String, String> = emptyMap(),
 )
 
 data class Cs3Section(val name: String, val items: List<Cs3Item>)
@@ -67,6 +68,7 @@ data class Cs3Detail(
     val dataUrl: String?,
     val episodes: List<Cs3Episode>,
     val recommendations: List<Cs3Item>,
+    val posterHeaders: Map<String, String> = emptyMap(),
 )
 
 data class Cs3Subtitle(val lang: String, val url: String)

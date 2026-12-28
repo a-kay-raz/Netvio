@@ -57,6 +57,19 @@ object Cs3Manager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val stateLock = Any()
 
+    // Home rows re-fetch every enabled section on each load; a provider
+    // main page can take tens of seconds, so page-1 sections are cached
+    // briefly. Without this the home fetch timeout silently dropped
+    // slow plugins' rows on every load.
+    private data class MainPageCacheEntry(
+        val atMs: Long,
+        val sections: List<Cs3Section>,
+    )
+
+    private val mainPageCache =
+        java.util.concurrent.ConcurrentHashMap<String, MainPageCacheEntry>()
+    private val discovering = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     @Volatile private var appContext: Context? = null
     @Volatile private var initialized = false
 
@@ -90,6 +103,53 @@ object Cs3Manager {
             }
             Cs3PluginHost.adultEnabled = adult
             publishLocked()
+        }
+        // Discovery used to run only once, at install. If it failed then
+        // (site down, slow main page), the plugin's sections were never
+        // known, so no home row and nothing to enable in Catalog
+        // Manager. Retry for any installed plugin still missing them.
+        scope.launch { runCatching { discoverMissingSections() } }
+    }
+
+    /** Fire-and-forget [discoverMissingSections] for non-suspend callers. */
+    fun discoverMissingSectionsInBackground() {
+        scope.launch { runCatching { discoverMissingSections() } }
+    }
+
+    /**
+     * Runs section discovery for every installed, enabled plugin whose
+     * main-page providers have no known sections yet. Safe to call
+     * often; plugins already discovered are skipped.
+     */
+    suspend fun discoverMissingSections() {
+        val targets = synchronized(stateLock) {
+            pluginRecords.filter { record ->
+                record.installed && record.enabled && (
+                    record.providers.isEmpty() ||
+                        record.providers.any { provider ->
+                            provider.hasMainPage &&
+                                providerEnabled(record, provider.name) &&
+                                sectionRecords.none { section ->
+                                    section.pluginId == record.id &&
+                                        section.providerName.equals(
+                                            provider.name, ignoreCase = true,
+                                        )
+                                }
+                        }
+                    )
+            }.map { it.id }
+        }
+        for (pluginId in targets) {
+            if (!discovering.add(pluginId)) continue
+            try {
+                discoverSections(pluginId)
+            } catch (e: Exception) {
+                android.util.Log.w(
+                    "Cs3Manager", "section discovery failed for $pluginId", e,
+                )
+            } finally {
+                discovering.remove(pluginId)
+            }
         }
     }
 
@@ -562,6 +622,7 @@ object Cs3Manager {
     }
 
     suspend fun removePlugin(pluginId: String) {
+        mainPageCache.keys.removeAll { it.startsWith("$pluginId|") }
         runCatching { Cs3PluginHost.remove(pluginId) }
         synchronized(stateLock) {
             pluginRecords.firstOrNull { it.id == pluginId }?.let { p ->
@@ -581,6 +642,9 @@ object Cs3Manager {
             persistLocked()
             publishLocked()
         }
+        if (enabled) {
+            scope.launch { runCatching { discoverMissingSections() } }
+        }
     }
 
     fun setProviderEnabled(pluginId: String, providerName: String, enabled: Boolean) {
@@ -596,6 +660,9 @@ object Cs3Manager {
             }
             persistLocked()
             publishLocked()
+        }
+        if (enabled) {
+            scope.launch { runCatching { discoverMissingSections() } }
         }
     }
 
@@ -676,9 +743,26 @@ object Cs3Manager {
         page: Int,
     ): List<Cs3Section> {
         val record = usableRecord(pluginId, providerName) ?: return emptyList()
+        val cacheKey = "$pluginId|${providerName.lowercase()}|$page"
+        mainPageCache[cacheKey]?.let { entry ->
+            if (System.currentTimeMillis() - entry.atMs < 10 * 60_000L) {
+                return entry.sections
+            }
+        }
         val sections = runCatching {
             Cs3PluginHost.mainPage(pluginId, record.name, providerName, page)
-        }.getOrElse { return emptyList() }
+        }.getOrElse {
+            android.util.Log.w(
+                "Cs3Manager",
+                "mainPage failed for $providerName ($pluginId)",
+                it,
+            )
+            return emptyList()
+        }
+        if (sections.isNotEmpty()) {
+            mainPageCache[cacheKey] =
+                MainPageCacheEntry(System.currentTimeMillis(), sections)
+        }
         if (sections.isNotEmpty()) {
             synchronized(stateLock) {
                 val fresh = sections.map { it.name }.distinct().map { name ->

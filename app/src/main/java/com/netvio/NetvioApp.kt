@@ -206,15 +206,28 @@ class NetvioApp : Application(), SingletonImageLoader.Factory {
             )
             .addInterceptor { chain ->
                 val orig = chain.request()
-                val req = if (orig.header("User-Agent") == null) {
-                    orig.newBuilder()
+                // CS3 posters whose CDN needs the provider's
+                // Referer/User-Agent (posterHeaders) get them here.
+                val posterHeaders = com.netvio.core.util.ImageHeaderRegistry
+                    .headersFor(orig.url.toString())
+                val withPosterHeaders = if (posterHeaders.isEmpty()) {
+                    orig
+                } else {
+                    orig.newBuilder().apply {
+                        posterHeaders.forEach { (name, value) ->
+                            if (orig.header(name) == null) header(name, value)
+                        }
+                    }.build()
+                }
+                val req = if (withPosterHeaders.header("User-Agent") == null) {
+                    withPosterHeaders.newBuilder()
                         .header(
                             "User-Agent",
                             "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
                         )
                         .build()
                 } else {
-                    orig
+                    withPosterHeaders
                 }
                 try {
                     val response = chain.proceed(req)

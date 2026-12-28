@@ -73,6 +73,19 @@ class CatalogManagerViewModel(application: Application) : AndroidViewModel(appli
                 rebuild(preferences)
             }
         }
+        // CS3 section discovery runs in the background (install, app
+        // start, this page opening). When it lands, reload definitions
+        // so the plugin's rows appear here without reopening the page.
+        viewModelScope.launch {
+            var first = true
+            com.netvio.core.cs3.Cs3Manager.knownSections.collect {
+                if (first) {
+                    first = false
+                } else {
+                    refreshCatalogs()
+                }
+            }
+        }
         refreshCatalogs()
     }
 

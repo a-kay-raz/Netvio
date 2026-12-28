@@ -233,6 +233,9 @@ open class ProviderRepository {
      * rails this is not filtered by saved visibility.
      */
     suspend fun getCatalogDefinitions(): List<HomeCatalogDefinition> = withContext(Dispatchers.IO) {
+        // Catalog Manager is where CS3 rows get turned on; make sure
+        // discovery has run for plugins whose install-time pass failed.
+        Cs3Manager.discoverMissingSectionsInBackground()
         buildHomeCatalogDefinitions(readyEnabledAddons()) +
             buildCs3CatalogDefinitions(Cs3Manager.knownSections.value)
     }
@@ -338,7 +341,7 @@ open class ProviderRepository {
             } ?: emptyList()
         }
         val cs3Deferred = async {
-            withTimeoutOrNull(5_000L) { fetchCs3CatalogRails() } ?: emptyList()
+            withTimeoutOrNull(12_000L) { fetchCs3CatalogRails() } ?: emptyList()
         }
         val tmdbRows = tmdbDeferred.await()
         val stremioRows = stremioDeferred.await()
@@ -460,8 +463,7 @@ open class ProviderRepository {
             if (e is CancellationException) throw e
             emptyList()
         }
-        val items = sections
-            .firstOrNull { it.name.equals(ref.sectionName, ignoreCase = true) }
+        val items = matchCs3Section(sections, ref.sectionName)
             ?.items
             ?.map { it.toMediaItem() }
             ?: emptyList()
@@ -474,41 +476,73 @@ open class ProviderRepository {
      * off sections are never fetched.
      */
     private suspend fun fetchCs3CatalogRails(): List<CatalogRow> {
+        // Sections are discovered at install; if that failed the plugin
+        // has no known sections and no row can ever appear. Kick a
+        // background retry (knownSections change reloads Home).
+        Cs3Manager.discoverMissingSectionsInBackground()
         val preferences = readCatalogPreferences()
         val onSections = Cs3Manager.knownSections.value.filter { section ->
             val key = cs3CatalogKey(section)
             preferences[key]?.onHome ?: defaultOnHome(key)
         }
         if (onSections.isEmpty()) return emptyList()
+        // One main-page call per provider, not per section: a provider
+        // with five enabled sections used to scrape its whole main page
+        // five times in parallel, and the 4.5s cap then dropped the
+        // rows of any plugin slower than that.
+        val byProvider = onSections.groupBy {
+            it.pluginId to it.providerName.lowercase()
+        }
         return coroutineScope {
-            onSections.map { section ->
+            byProvider.values.map { sections ->
                 async(Dispatchers.IO) {
                     try {
-                        val rows = withTimeoutOrNull(4_500L) {
-                            Cs3Manager.mainPage(section.pluginId, section.providerName, 1)
+                        val first = sections.first()
+                        val rows = withTimeoutOrNull(12_000L) {
+                            Cs3Manager.mainPage(first.pluginId, first.providerName, 1)
                         } ?: emptyList()
-                        val items = rows
-                            .firstOrNull { it.name.equals(section.sectionName, ignoreCase = true) }
-                            ?.items
-                            ?.map { it.toMediaItem() }
-                            ?: emptyList()
-                        if (items.isEmpty()) {
-                            null
-                        } else {
-                            CatalogRow(
-                                title = section.sectionName,
-                                items = items,
-                                subtitle = section.providerName,
-                                catalogKey = cs3CatalogKey(section)
-                            )
+                        sections.mapNotNull { section ->
+                            val items = matchCs3Section(rows, section.sectionName)
+                                ?.items
+                                ?.map { it.toMediaItem() }
+                                ?: emptyList()
+                            if (items.isEmpty()) {
+                                null
+                            } else {
+                                CatalogRow(
+                                    title = section.sectionName,
+                                    items = items,
+                                    subtitle = section.providerName,
+                                    catalogKey = cs3CatalogKey(section)
+                                )
+                            }
                         }
                     } catch (e: Exception) {
                         if (e is CancellationException) throw e
-                        null
+                        emptyList()
                     }
                 }
-            }.awaitAll().filterNotNull()
+            }.awaitAll().flatten()
         }
+    }
+
+    /**
+     * Finds a fetched section by name. Exact (case-insensitive) first,
+     * then a normalized match so a provider renaming "Latest Movies"
+     * to "Latest-Movies" or adding punctuation does not silently lose
+     * its home row.
+     */
+    private fun matchCs3Section(
+        rows: List<com.netvio.core.cs3.Cs3Section>,
+        sectionName: String,
+    ): com.netvio.core.cs3.Cs3Section? {
+        rows.firstOrNull { it.name.equals(sectionName, ignoreCase = true) }
+            ?.let { return it }
+        fun norm(value: String) =
+            value.lowercase().filter { it.isLetterOrDigit() }
+        val target = norm(sectionName)
+        if (target.isEmpty()) return null
+        return rows.firstOrNull { norm(it.name) == target }
     }
 
     private suspend fun fetchStremioCatalogRails(

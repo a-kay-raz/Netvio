@@ -114,15 +114,18 @@ fun cs3MediaType(type: String): MediaType = when (type.lowercase()) {
     else -> MediaType.MOVIE
 }
 
-fun Cs3Item.toMediaItem(): MediaItem = MediaItem(
-    id = cs3MediaId(pluginId, providerName, url),
-    title = name,
-    url = url,
-    posterUrl = posterUrl,
-    type = cs3MediaType(type),
-    year = year,
-    provider = providerName
-)
+fun Cs3Item.toMediaItem(): MediaItem {
+    ImageHeaderRegistry.register(posterUrl, posterHeaders)
+    return MediaItem(
+        id = cs3MediaId(pluginId, providerName, url),
+        title = name,
+        url = url,
+        posterUrl = posterUrl,
+        type = cs3MediaType(type),
+        year = year,
+        provider = providerName
+    )
+}
 
 /**
  * Maps a loaded CS3 detail onto [MediaDetail]. [mediaId] is the originating
