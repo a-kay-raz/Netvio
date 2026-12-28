@@ -11,8 +11,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +30,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -50,16 +47,17 @@ import com.netvio.core.streams.StreamItem
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.EuthopiarRadii
-import com.netvio.ui.theme.HairlineWidth
+import com.netvio.ui.player.sheetGlass
+import com.netvio.ui.player.videoOverlayGlass
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
  * Editorial Hero Card displaying the "Best match" download source:
- * - White surface, 22dp corner radius.
+ * - Nav glass surface (player panel glaze), 22dp corner radius.
  * - Numerals count up over 700ms with EaseOutCubic using tabular numbers.
- * - Black download pill (48dp tall) with spring press (0.97 scale, heroPressed background).
+ * - Glass download pill (48dp tall) with spring press (0.97 scale).
  * - Label cross-fades and slides up 8dp ("Download" -> "Starting…" -> "Added").
  * - Responsive typography scaling for 1.3x font scale to prevent overflow.
  */
@@ -166,8 +164,7 @@ fun DownloadHeroCard(
                 alpha = cardAlpha.value
                 translationY = cardTranslateY.value.dp.toPx()
             }
-            .clip(RoundedCornerShape(DownloadTokens.heroCornerRadius))
-            .background(DownloadTokens.heroSurface)
+            .sheetGlass(shape = RoundedCornerShape(DownloadTokens.heroCornerRadius))
             .padding(
                 horizontal = DownloadTokens.heroPaddingHorizontal,
                 vertical = DownloadTokens.heroPaddingVertical
@@ -217,9 +214,7 @@ fun DownloadHeroCard(
                     metadataPills.forEach { pill ->
                         Box(
                             modifier = Modifier
-                                .clip(pillShape)
-                                .background(DownloadTokens.onHero.copy(alpha = 0.08f))
-                                .border(HairlineWidth, DownloadTokens.onHero.copy(alpha = 0.12f), pillShape)
+                                .videoOverlayGlass(shape = pillShape)
                                 .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing2),
                             contentAlignment = Alignment.Center
                         ) {
@@ -417,11 +412,11 @@ private fun DownloadHeroActionPill(
         modifier = Modifier
             .fillMaxWidth()
             .height(DownloadTokens.pillHeight)
-            .clip(RoundedCornerShape(DownloadTokens.pillCornerRadius))
+            .videoOverlayGlass(shape = RoundedCornerShape(DownloadTokens.pillCornerRadius))
             .editorialPress(
                 pressedScale = 0.97f,
-                pressedColor = DownloadTokens.heroPressed,
-                normalColor = DownloadTokens.onHero,
+                pressedColor = Color.White.copy(alpha = 0.18f),
+                normalColor = Color.Transparent,
                 enabled = enabled && downloadState != StreamDownloadState.ADDED,
                 isReduceMotion = reduceMotion,
                 onClick = onDownloadClick

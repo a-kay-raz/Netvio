@@ -40,6 +40,9 @@ import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.NetvioMotionTokens
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
+import com.netvio.ui.player.videoOverlayGlass
 
 /**
  * Editorial text-only tabs row:
@@ -76,6 +79,8 @@ fun DownloadTabs(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = DownloadTokens.tabGapAbove, bottom = DownloadTokens.tabGapBelow)
+            .videoOverlayGlass(shape = RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

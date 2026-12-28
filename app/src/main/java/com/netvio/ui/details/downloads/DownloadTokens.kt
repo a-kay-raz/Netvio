@@ -62,8 +62,8 @@ import java.util.Locale
 object DownloadTokens {
     // Colors
     val sheetBackground: Color = Background
-    val heroSurface: Color = TextPrimary
-    val onHero: Color = NetvioColors.TextDark
+    // Best match card is nav glass now; its text is light like the rows.
+    val onHero: Color = TextPrimary
     val textPrimary: Color = TextPrimary
     val textSecondary: Color = TextSecondary
     val textMuted: Color = TextTertiary

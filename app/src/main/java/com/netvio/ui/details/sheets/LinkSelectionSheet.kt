@@ -2,7 +2,6 @@ package com.netvio.ui.details.sheets
 
 import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -83,7 +82,11 @@ import com.netvio.core.streams.sortedForGroupedDisplay
 import com.netvio.data.preferences.PreferencesRepository
 import com.netvio.ui.details.downloads.BestMatchConfig
 import com.netvio.ui.details.downloads.DownloadTokens
+import com.netvio.ui.player.PlayerTokens
 import com.netvio.ui.player.SmartStreamSelection
+import com.netvio.ui.player.sheetGlass
+import com.netvio.ui.player.videoOverlayGlass
+import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.pressable
 import kotlinx.coroutines.Dispatchers
@@ -195,6 +198,7 @@ fun LinkSelectionSheet(
     }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isAmoled = LocalAmoledMode.current
 
     val onRetry = {
         StreamsRepository.load(
@@ -225,7 +229,11 @@ fun LinkSelectionSheet(
             topStart = DownloadTokens.sheetCornerRadius,
             topEnd = DownloadTokens.sheetCornerRadius
         ),
-        containerColor = DownloadTokens.sheetBackground,
+        containerColor = if (isAmoled) {
+            PlayerTokens.PlayerPanelGlazeAmoled
+        } else {
+            PlayerTokens.PlayerPanelGlazeDark
+        },
         scrimColor = DownloadTokens.scrimColor,
         dragHandle = {
             Box(
@@ -437,7 +445,9 @@ fun LinkSelectionContent(
                 } else {
                     IconButton(
                         onClick = onRetry,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier
+                            .size(40.dp)
+                            .videoOverlayGlass(shape = RoundedCornerShape(999.dp))
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Refresh,
@@ -568,6 +578,7 @@ fun LinkSelectionContent(
                         ),
                         maxLines = 1,
                         modifier = Modifier
+                            .videoOverlayGlass(shape = RoundedCornerShape(999.dp))
                             .pressable(
                                 onClickLabel = "Clear filters",
                                 onClick = {
@@ -576,7 +587,7 @@ fun LinkSelectionContent(
                                     selectedQualityChip = "ALL"
                                 }
                             )
-                            .padding(horizontal = 8.dp, vertical = 10.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     )
                 }
             }
@@ -753,7 +764,9 @@ fun LinkSelectionContent(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 12.dp, bottom = 2.dp)
+                                    .padding(top = 12.dp, bottom = 8.dp)
+                                    .videoOverlayGlass(shape = RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 12.dp, vertical = 9.dp)
                             ) {
                                 Text(
                                     text = "${group.addonName} · ${group.streams.size}",
@@ -777,12 +790,7 @@ fun LinkSelectionContent(
                                     ),
                                     maxLines = 1,
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .border(
-                                            DownloadTokens.hairlineHeight,
-                                            DownloadTokens.hairline,
-                                            RoundedCornerShape(999.dp)
-                                        )
+                                        .videoOverlayGlass(shape = RoundedCornerShape(999.dp))
                                         .padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
@@ -798,14 +806,11 @@ fun LinkSelectionContent(
                                     onClick = { onStreamSelected(stream) },
                                     onLongClick = onLongClick?.let { { it(stream) } }
                                 )
-                                if (index < group.streams.lastIndex) {
-                                    HorizontalDivider(
-                                        thickness = DownloadTokens.hairlineHeight,
-                                        color = DownloadTokens.hairline
+                                Spacer(
+                                    modifier = Modifier.height(
+                                        if (index < group.streams.lastIndex) 8.dp else 4.dp
                                     )
-                                } else {
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                }
+                                )
                             }
                         }
                     }
@@ -866,9 +871,8 @@ private fun <T> SourcesFilterDropdown(
 ) {
     var isExpanded by remember { mutableStateOf(false) }
     val density = LocalDensity.current
-    val bgColor = if (isActive) Color.White else DownloadTokens.pressedSurface
-    val textColor = if (isActive) Color(0xFF0B0B0F) else DownloadTokens.textPrimary
-    val chevronColor = if (isActive) Color(0xFF0B0B0F) else DownloadTokens.textMuted
+    val textColor = DownloadTokens.textPrimary
+    val chevronColor = if (isActive) DownloadTokens.textPrimary else DownloadTokens.textMuted
 
     Box(modifier = modifier) {
         Row(
@@ -885,9 +889,13 @@ private fun <T> SourcesFilterDropdown(
             Row(
                 modifier = Modifier
                     .height(32.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(bgColor)
-                    .border(DownloadTokens.hairlineHeight, DownloadTokens.hairline, RoundedCornerShape(10.dp))
+                    .then(
+                        if (isActive) {
+                            Modifier.sheetGlass(shape = RoundedCornerShape(10.dp))
+                        } else {
+                            Modifier.videoOverlayGlass(shape = RoundedCornerShape(10.dp))
+                        }
+                    )
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -924,9 +932,7 @@ private fun <T> SourcesFilterDropdown(
                     modifier = Modifier
                         .widthIn(min = 176.dp, max = 240.dp)
                         .heightIn(max = 264.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(DownloadTokens.sheetBackground)
-                        .border(DownloadTokens.hairlineHeight, DownloadTokens.hairline, RoundedCornerShape(14.dp))
+                        .sheetGlass(shape = RoundedCornerShape(14.dp))
                         .padding(4.dp)
                 ) {
                     Column(
@@ -940,8 +946,13 @@ private fun <T> SourcesFilterDropdown(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 40.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isSelected) DownloadTokens.pressedSurface else Color.Transparent)
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.videoOverlayGlass(shape = RoundedCornerShape(10.dp))
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
                                     .pressable(
                                         role = Role.Button,
                                         onClickLabel = "${item.label} (${item.count})",
@@ -1034,8 +1045,9 @@ private fun LinkStreamRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .videoOverlayGlass(shape = RoundedCornerShape(16.dp))
             .pressable(onClick = onClick, onLongClick = onLongClick)
-            .padding(vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {

@@ -537,7 +537,7 @@ fun PlayerTopBar(
 /**
  * Center Playback Cluster (Section 3.2 & 3.3):
  * Horizontally centered at ~43% height.
- * Three elements: Rewind 10s (56 dp glass), Play/Pause (76 dp solid white circle), Forward 10s (56 dp glass).
+ * Three elements: Rewind 10s (56 dp glass), Play/Pause (76 dp glass), Forward 10s (56 dp glass).
  * Portrait: Play 68 dp, side buttons 48 dp, gaps 32 dp.
  * Hidden while the breathing title logo shows (loading/buffering); rewind/forward dim to 40% in the brief pre-logo window.
  */
@@ -666,7 +666,9 @@ fun PlayerCenterCluster(
                     modifier = Modifier.size(playSize),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Solid White Play/Pause Circle (THE ONLY solid white element)
+                    // Glass Play/Pause Circle, same nav glass as the seek buttons
+                    val playPressState = rememberLiquidPressState()
+                    val playPressProgress = animateLiquidPressProgress(playPressState.isPressed, enabled = true)
                     val playPauseLabel = stringResource(
                         if (isPlaying) R.string.library_action_pause else R.string.details_play
                     )
@@ -677,15 +679,19 @@ fun PlayerCenterCluster(
                                 // Live while loading: tap flips
                                 // the pause intent (ViewModel).
                                 enabled = true,
-                                isWhiteElement = true,
+                                pressState = playPressState,
+                                liquidSwellScale = NetvioMotionTokens.LiquidButtonSwellScaleCircle,
                                 role = Role.Button,
                                 onClickLabel = playPauseLabel,
                                 onClick = onTogglePlayPause
                             )
                             .tvFocusable(shape = CircleShape)
                             .then(if (playPauseFocusRequester != null) Modifier.focusRequester(playPauseFocusRequester) else Modifier)
-                            .clip(CircleShape)
-                            .background(Color.White),
+                            .videoOverlayGlass(
+                                shape = PlayerTokens.RadiusCircle,
+                                pressState = playPressState,
+                                pressProgress = playPressProgress
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         // Play/Pause crossfade (160 ms with 90%->100% scale on incoming icon)
@@ -702,7 +708,7 @@ fun PlayerCenterCluster(
                                 contentDescription = stringResource(
                                     if (playing) R.string.library_action_pause else R.string.details_play
                                 ),
-                                tint = PlayerTokens.LabelDark,
+                                tint = Color.White,
                                 modifier = Modifier.size(PlayerTokens.IconPlayPause)
                             )
                         }

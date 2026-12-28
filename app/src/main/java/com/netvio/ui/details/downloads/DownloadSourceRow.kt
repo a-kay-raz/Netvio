@@ -36,12 +36,14 @@ import com.netvio.ui.components.StreamMetadataPill
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.Motion
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.netvio.ui.player.videoOverlayGlass
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
  * Editorial source row:
- * - 64dp min height, 15dp vertical padding, flat tappable surface.
+ * - 64dp min height, nav glass card surface.
  * - Left: size numeral 28sp Medium + "GB" unit (13sp textMuted, baseline aligned).
  * - Right: seeds count (22sp Medium) + "seeds" (11sp textMuted) or "Direct" + source name.
  * - Seed health tiers applied together to size numeral, seeds numeral, and arrow icon.
@@ -128,9 +130,10 @@ fun DownloadSourceRow(
                 alpha = rowAlpha.value
                 translationY = rowTranslateY.value.dp.toPx()
             }
+            .videoOverlayGlass(shape = RoundedCornerShape(16.dp))
             .editorialPress(
                 pressedScale = 0.98f,
-                pressedColor = DownloadTokens.pressedSurface,
+                pressedColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.10f),
                 enabled = enabled && downloadState != StreamDownloadState.ADDED,
                 isReduceMotion = reduceMotion,
                 onClick = onClick,
@@ -140,7 +143,7 @@ fun DownloadSourceRow(
                 this.role = Role.Button
                 this.contentDescription = accessibilityLabel
             }
-            .padding(vertical = DownloadTokens.rowPaddingVertical),
+            .padding(horizontal = 12.dp, vertical = DownloadTokens.rowPaddingVertical),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Left column: Size numeral + unit (and resolution if mixed)
