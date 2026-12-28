@@ -1059,9 +1059,21 @@ fun PlayerScrubber(
     val currentOnScrubCancel by rememberUpdatedState(onScrubCancel)
     val currentDurationMs by rememberUpdatedState(durationMs)
 
-    val activeFraction = if (isDragging) dragFraction else (currentPositionMs.toFloat() / effectiveDuration).coerceIn(0f, 1f)
+    // Unknown duration (source switch loading): never
+    // render the end just because position > 0.
+    val activeFraction = when {
+        isDragging -> dragFraction
+        durationMs <= 0L -> 0f
+        else -> (currentPositionMs.toFloat() / effectiveDuration)
+            .coerceIn(0f, 1f)
+    }
     val displayPositionMs = if (isDragging) (dragFraction * effectiveDuration).toLong() else (if (isScrubbing) scrubPositionMs else currentPositionMs)
-    val bufferedFraction = (bufferedPositionMs.toFloat() / effectiveDuration).coerceIn(0f, 1f)
+    val bufferedFraction = if (durationMs <= 0L) {
+        0f
+    } else {
+        (bufferedPositionMs.toFloat() / effectiveDuration)
+            .coerceIn(0f, 1f)
+    }
 
     val reduceMotion = LocalReduceMotion.current
     val trackHeight by animateDpAsState(

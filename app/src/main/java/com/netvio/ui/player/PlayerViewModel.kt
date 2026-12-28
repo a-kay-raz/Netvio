@@ -5596,6 +5596,16 @@ class PlayerViewModel(
         // fake-land the guard on the old position.
         awaitingSourceLoad = true
         seekDebounceJob?.cancel()
+        // Hold the UI at the carried position from the
+        // switch decision until the new source lands
+        // there; without this the ticker could publish
+        // the old engine position (or, with duration
+        // reset below, a position past a zero duration,
+        // which the scrubber renders as the end).
+        armSeekHold(
+            targetPosForNewServer,
+            targetPosForNewServer
+        )
 
         // 1. Pause immediately to prevent old audio/video bleed;
         // the new load replaces the current one on the engine.
@@ -5639,10 +5649,17 @@ class PlayerViewModel(
                 currentPositionMs = targetPosForNewServer
             )
         }
+        // Progress duration keeps the previous source's
+        // length as a display placeholder until the new
+        // source reports its own: publishing position
+        // with a zero duration made the scrubber jump to
+        // the end, then back to the resume position once
+        // the real duration arrived. Logic duration
+        // (uiState) stays zeroed above.
         updatePlaybackProgressState(
             positionMs = targetPosForNewServer,
             bufferedMs = 0L,
-            durationMs = 0L
+            durationMs = _playbackProgress.value.durationMs
         )
         rebuildUnifiedQualityOptions()
         playStreamSource(
@@ -7111,8 +7128,14 @@ class PlayerViewModel(
                             }
                         val resolvedDurationMs = when {
                             currentState.isLiveStream ||
-                                isCurrentLiveStream ||
-                                awaitingSourceLoad -> 0L
+                                isCurrentLiveStream -> 0L
+                            // Switch awaiting its load: keep
+                            // the previous duration as the
+                            // display placeholder (position is
+                            // held at the carry); zero here
+                            // rendered the scrubber at the end.
+                            awaitingSourceLoad ->
+                                prevProgress.durationMs
                             engineDuration > 0L -> engineDuration
                             else -> maxOf(
                                 currentState.durationMs,
@@ -7131,7 +7154,8 @@ class PlayerViewModel(
                         )
                         if ((currentState.currentPositionMs == 0L &&
                                 effectivePos > 0L) ||
-                            (resolvedDurationMs > 0L &&
+                            (!awaitingSourceLoad &&
+                                resolvedDurationMs > 0L &&
                                 currentState.durationMs != resolvedDurationMs)
                         ) {
                             _uiState.update {
