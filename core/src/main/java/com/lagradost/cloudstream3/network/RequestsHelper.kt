@@ -68,10 +68,30 @@ fun buildDefaultClient(context: Context): OkHttpClient {
         .followSslRedirects(true)
         .cache(
             Cache(
-                directory = File(context.cacheDir, "cloudstream_http_cache"),
+                directory = File(context.cacheDir, "cloudstream_http_cache_v2"),
                 maxSize = 50L * 1024L * 1024L,
             ),
         )
+        // Never disk-cache HTML/JSON pages: a plugin search/load page
+        // that once came back empty or blocked (Cloudflare etc.) was
+        // served from cache on every reopen, so links stayed empty
+        // forever. Static assets keep caching for speed.
+        .addNetworkInterceptor { chain ->
+            val response = chain.proceed(chain.request())
+            val contentType = response.header("Content-Type")
+                ?.lowercase(java.util.Locale.US).orEmpty()
+            if (contentType.contains("text/html") ||
+                contentType.contains("application/json") ||
+                contentType.contains("text/plain")
+            ) {
+                response.newBuilder()
+                    .header("Cache-Control", "no-store")
+                    .removeHeader("Expires")
+                    .build()
+            } else {
+                response
+            }
+        }
         .build()
 }
 

@@ -134,6 +134,12 @@ object StreamsRepository {
                         isAnyLoading = stillLoading,
                         autoPlayStream = bestAutoPlay,
                         emptyStateReason = if (!stillLoading && allAvailable.isEmpty()) {
+                            // Empty results are never cached: clear the
+                            // loaded key so reopening this title always
+                            // refetches instead of staying empty.
+                            if (activeRequestKey == requestToken) {
+                                lastLoadedKey = null
+                            }
                             StreamsEmptyStateReason.NoStreamsFound
                         } else null
                     )
@@ -636,7 +642,14 @@ object StreamsRepository {
                             extraPathSegment = null
                         )
                         val response = withTimeoutOrNull(20_000L) {
-                            com.netvio.core.network.httpRequestRaw("GET", url, emptyMap(), "", followRedirects = true)
+                            com.netvio.core.network.httpRequestRaw(
+                                "GET", url,
+                                // Stream lists are dynamic: never let a
+                                // CDN/intermediary serve a stale empty
+                                // response on reopen or refresh.
+                                mapOf("Cache-Control" to "no-cache"),
+                                "", followRedirects = true
+                            )
                         }
                         val streamItems = if (response != null && response.status in 200..299 && response.body.isNotBlank()) {
                             StreamParser.parse(
