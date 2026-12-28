@@ -1536,6 +1536,8 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         audioDspManager.updateParameters(
             boostLevel = dspBoostLevel,
             nightModeDrc = dspNightMode,
+            volumeBoostDb = com.netvio.ui.player.AudioDspMath
+                .getMakeupGainDb(dspBoostLevel),
         )
     }
 

@@ -16,8 +16,6 @@ import kotlin.math.roundToInt
 object AudioDspMath {
 
     const val T_LIM = -1.5f       // Safety limiter threshold (dBFS)
-    const val D_MAX = 6.0f        // Max allowed limiter drive (dB)
-    const val ALPHA_CREST = 0.65f // Spectral crest weighting factor
     val BETA = floatArrayOf(0.35f, 1.00f, 0.50f) // MBC band boost weighting
 
     // 6-band HAL Upper Cutoff Frequencies for PreEQ (Hz)
@@ -25,9 +23,18 @@ object AudioDspMath {
 
     // PreEQ Gains for Dialogue Clarity (dB)
     val PRE_EQ_GAINS_OFF = floatArrayOf(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f)
-    val PRE_EQ_GAINS_LOW = floatArrayOf(-6.0f, -1.5f, 1.5f, 3.0f, 1.5f, -1.5f)
-    val PRE_EQ_GAINS_MED = floatArrayOf(-9.0f, -3.0f, 3.0f, 5.5f, 2.5f, -3.0f)
-    val PRE_EQ_GAINS_HIGH = floatArrayOf(-12.0f, -4.5f, 4.5f, 8.0f, 3.5f, -5.0f)
+    val PRE_EQ_GAINS_LOW = floatArrayOf(-6.0f, -1.5f, 2.5f, 4.5f, 2.0f, -1.5f)
+    val PRE_EQ_GAINS_MED = floatArrayOf(-9.0f, -3.0f, 4.5f, 7.0f, 3.5f, -3.0f)
+    val PRE_EQ_GAINS_HIGH = floatArrayOf(-12.0f, -4.5f, 6.0f, 10.0f, 5.0f, -5.0f)
+
+    // Makeup gain per dialogue level (dB): overall loudness
+    // lift on top of the EQ shape, limiter-capped at T_LIM.
+    fun getMakeupGainDb(level: DialogueBoostLevel): Float = when (level) {
+        DialogueBoostLevel.OFF -> 0.0f
+        DialogueBoostLevel.LOW -> 3.0f
+        DialogueBoostLevel.MEDIUM -> 6.0f
+        DialogueBoostLevel.HIGH -> 9.0f
+    }
 
     // 3-band Multi-Band Compressor Parameters
     val MBC_CUTOFFS_HZ = floatArrayOf(220.0f, 4500.0f, 20000.0f)
@@ -49,9 +56,9 @@ object AudioDspMath {
 
     // Legacy Equalizer (API < 28) 5-band Gains (dB)
     val LEGACY_EQ_GAINS_OFF = floatArrayOf(0.0f, 0.0f, 0.0f, 0.0f, 0.0f)
-    val LEGACY_EQ_GAINS_LOW = floatArrayOf(-5.0f, -1.5f, 2.0f, 3.0f, -1.5f)
-    val LEGACY_EQ_GAINS_MED = floatArrayOf(-8.0f, -3.0f, 3.5f, 5.5f, -3.0f)
-    val LEGACY_EQ_GAINS_HIGH = floatArrayOf(-11.0f, -4.5f, 5.0f, 7.5f, -4.5f)
+    val LEGACY_EQ_GAINS_LOW = floatArrayOf(-5.0f, -1.5f, 3.0f, 4.5f, -1.5f)
+    val LEGACY_EQ_GAINS_MED = floatArrayOf(-8.0f, -3.0f, 5.0f, 7.0f, -3.0f)
+    val LEGACY_EQ_GAINS_HIGH = floatArrayOf(-11.0f, -4.5f, 6.5f, 9.5f, -4.5f)
 
     fun getPreEqGains(level: DialogueBoostLevel): FloatArray {
         return when (level) {
@@ -69,16 +76,6 @@ object AudioDspMath {
             DialogueBoostLevel.MEDIUM -> LEGACY_EQ_GAINS_MED
             DialogueBoostLevel.HIGH -> LEGACY_EQ_GAINS_HIGH
         }
-    }
-
-    /**
-     * Calculates input gain for DynamicsProcessing when MBC is disabled.
-     * G_input_applied = min(G_boost, T_lim + D_max - alpha_crest * max_k(G_PreEQ,k))
-     */
-    fun calculateInputGainMbcDisabled(gBoost: Float, preEqGains: FloatArray): Float {
-        val maxPreEq = preEqGains.maxOrNull()?.coerceAtLeast(0.0f) ?: 0.0f
-        val maxAllowed = T_LIM + D_MAX - ALPHA_CREST * maxPreEq
-        return minOf(gBoost, maxAllowed)
     }
 
     /**
@@ -325,9 +322,9 @@ class AudioDspManager(private val context: Context) {
                 dp.setInputGainAllChannelsTo(0.0f)
             } else {
                 dp.setMbcAllChannelsTo(DynamicsProcessing.Mbc(true, false, 3))
-                // Apply input gain scaling to protect limiter
-                val inputGain = AudioDspMath.calculateInputGainMbcDisabled(activeVolumeBoostDb, preEqGains)
-                dp.setInputGainAllChannelsTo(inputGain)
+                // Dialogue makeup gain straight into the
+                // limiter (threshold T_LIM) for loudness.
+                dp.setInputGainAllChannelsTo(activeVolumeBoostDb)
             }
 
             // Master enable: active if Dialogue Clarity, Night Mode DRC, or Volume Boost are non-zero

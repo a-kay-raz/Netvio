@@ -26,36 +26,22 @@ class AudioDspAndMotionTest {
         val lowGains = AudioDspMath.getPreEqGains(DialogueBoostLevel.LOW)
         assertEquals(6, lowGains.size)
         assertEquals(-6.0f, lowGains[0], EPSILON)
-        assertEquals(3.0f, lowGains[3], EPSILON) // 3500 Hz speech resonance peak
+        assertEquals(4.5f, lowGains[3], EPSILON) // 3500 Hz speech resonance peak
 
-        // High profile: +8 dB speech formant boost, -12 dB bass reduction
+        // High profile: +10 dB speech formant boost, -12 dB bass reduction
         val highGains = AudioDspMath.getPreEqGains(DialogueBoostLevel.HIGH)
         assertEquals(6, highGains.size)
         assertEquals(-12.0f, highGains[0], EPSILON)
-        assertEquals(8.0f, highGains[3], EPSILON)
+        assertEquals(10.0f, highGains[3], EPSILON)
         assertEquals(-5.0f, highGains[5], EPSILON)
     }
 
     @Test
-    fun testHeadroomAllocationMbcDisabled() {
-        val offGains = AudioDspMath.getPreEqGains(DialogueBoostLevel.OFF)
-        val highGains = AudioDspMath.getPreEqGains(DialogueBoostLevel.HIGH)
-
-        // With Dialogue OFF (maxPreEq = 0):
-        // maxAllowed = T_lim (-1.5) + D_max (6.0) - alpha_crest (0.65) * 0 = 4.5 dB
-        val gain0BoostOff = AudioDspMath.calculateInputGainMbcDisabled(0.0f, offGains)
-        assertEquals(0.0f, gain0BoostOff, EPSILON)
-
-        val gain12BoostOff = AudioDspMath.calculateInputGainMbcDisabled(12.0f, offGains)
-        assertEquals(4.5f, gain12BoostOff, EPSILON) // Capped at headroom ceiling 4.5 dB
-
-        // With Dialogue HIGH (maxPreEq = 8.0 dB at band 3):
-        // maxAllowed = -1.5 + 6.0 - 0.65 * 8.0 = 4.5 - 5.2 = -0.7 dB
-        val gain0BoostHigh = AudioDspMath.calculateInputGainMbcDisabled(0.0f, highGains)
-        assertEquals(-0.7f, gain0BoostHigh, EPSILON) // Compelled attenuation for safety
-
-        val gain12BoostHigh = AudioDspMath.calculateInputGainMbcDisabled(12.0f, highGains)
-        assertEquals(-0.7f, gain12BoostHigh, EPSILON) // Headroom clamped at -0.7 dB
+    fun testDialogueMakeupGain() {
+        assertEquals(0.0f, AudioDspMath.getMakeupGainDb(DialogueBoostLevel.OFF), EPSILON)
+        assertEquals(3.0f, AudioDspMath.getMakeupGainDb(DialogueBoostLevel.LOW), EPSILON)
+        assertEquals(6.0f, AudioDspMath.getMakeupGainDb(DialogueBoostLevel.MEDIUM), EPSILON)
+        assertEquals(9.0f, AudioDspMath.getMakeupGainDb(DialogueBoostLevel.HIGH), EPSILON)
     }
 
     @Test
@@ -88,21 +74,21 @@ class AudioDspAndMotionTest {
     @Test
     fun testLegacyEqualizerDownwardNormalization() {
         val highGains = AudioDspMath.getLegacyEqGains(DialogueBoostLevel.HIGH)
-        // High profile: [-11, -4.5, 5, 7.5, -4.5] -> max is 7.5 dB
+        // High profile: [-11, -4.5, 6.5, 9.5, -4.5] -> max is 9.5 dB
         val legacyGains = AudioDspMath.calculateLegacyGains(0.0f, highGains)
 
-        // Check normalization: all bands shifted downward by max (7.5 dB)
-        // Band 3 was 7.5 -> becomes 0 mB
-        // Band 0 was -11.0 -> becomes (-11.0 - 7.5) * 100 = -1850 mB
+        // Check normalization: all bands shifted downward by max (9.5 dB)
+        // Band 3 was 9.5 -> becomes 0 mB
+        // Band 0 was -11.0 -> becomes (-11.0 - 9.5) * 100 = -2050 mB
         assertEquals(0.toShort(), legacyGains.normalizedBandGainsMb[3])
-        assertEquals((-1850).toShort(), legacyGains.normalizedBandGainsMb[0])
+        assertEquals((-2050).toShort(), legacyGains.normalizedBandGainsMb[0])
         assertTrue("Normalized EQ bands must not exceed 0 mB", legacyGains.normalizedBandGainsMb.all { it <= 0 })
 
         // LoudnessEnhancer target: min(14.0, gBoost + 0.75 * gEqMax)
-        // With 0 dB boost: 0 + 0.75 * 7.5 = 5.625 dB -> 563 mB (or 562 mB rounded)
-        assertEquals(563, legacyGains.loudnessEnhancerMb)
+        // With 0 dB boost: 0 + 0.75 * 9.5 = 7.125 dB -> 713 mB (or 712 mB rounded)
+        assertEquals(713, legacyGains.loudnessEnhancerMb)
 
-        // With 12 dB boost: 12 + 5.625 = 17.625 dB, clamped to 14.0 dB max (1400 mB)
+        // With 12 dB boost: 12 + 7.125 = 19.125 dB, clamped to 14.0 dB max (1400 mB)
         val legacyGainsBoosted = AudioDspMath.calculateLegacyGains(12.0f, highGains)
         assertEquals(1400, legacyGainsBoosted.loudnessEnhancerMb)
     }

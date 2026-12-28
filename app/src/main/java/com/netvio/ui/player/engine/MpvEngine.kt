@@ -1515,9 +1515,9 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     private fun audioFilterChain(): String {
         val parts = mutableListOf<String>()
         val gains = when (dspBoostLevel) {
-            1 -> floatArrayOf(-6f, -1.5f, 1.5f, 3f, 1.5f, -1.5f)
-            2 -> floatArrayOf(-9f, -3f, 3f, 5.5f, 2.5f, -3f)
-            3 -> floatArrayOf(-12f, -4.5f, 4.5f, 8f, 3.5f, -5f)
+            1 -> floatArrayOf(-6f, -1.5f, 2.5f, 4.5f, 2f, -1.5f)
+            2 -> floatArrayOf(-9f, -3f, 4.5f, 7f, 3.5f, -3f)
+            3 -> floatArrayOf(-12f, -4.5f, 6f, 10f, 5f, -5f)
             else -> null
         }
         if (gains != null) {
@@ -1527,9 +1527,24 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                     ":width_type=o:width=1.5:g=${gains[i]}"
             }
         }
+        if (gains != null) {
+            // Makeup gain: dialogue louder overall, not
+            // just EQ shape (Low +3 / Med +6 / High +9 dB,
+            // matching Exo input gain).
+            val makeupDb = when (dspBoostLevel) {
+                1 -> 3
+                2 -> 6
+                else -> 9
+            }
+            parts += "volume=${makeupDb}dB"
+        }
         if (dspNightMode) {
             parts += "acompressor=threshold=0.063:ratio=4" +
                 ":attack=20:release=300:makeup=2"
+        }
+        if (gains != null) {
+            // Ceiling -1.5 dBFS, same as Exo limiter.
+            parts += "alimiter=limit=0.841:attack=5:release=50"
         }
         return parts.joinToString(",")
     }

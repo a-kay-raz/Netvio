@@ -2084,13 +2084,13 @@ fun ResponsiveDialogueBoostControl(
                         DialogueBoostLevel.OFF -> "Off" to "0 dB"
                         DialogueBoostLevel.LOW -> "Low" to "+3 dB"
                         DialogueBoostLevel.MEDIUM -> "Medium" to "+6 dB"
-                        DialogueBoostLevel.HIGH -> "High" to "+8 dB"
+                        DialogueBoostLevel.HIGH -> "High" to "+9 dB"
                     }
                     PlayerMotionMath.SegmentedControlTier.TIER_2_COMPACT_MICRO -> when (level) {
                         DialogueBoostLevel.OFF -> "Off" to "—"
                         DialogueBoostLevel.LOW -> "Low" to "+3dB"
                         DialogueBoostLevel.MEDIUM -> "Med" to "+6dB"
-                        DialogueBoostLevel.HIGH -> "High" to "+8dB"
+                        DialogueBoostLevel.HIGH -> "High" to "+9dB"
                     }
                     PlayerMotionMath.SegmentedControlTier.TIER_3_NUMERIC_BADGE -> when (level) {
                         DialogueBoostLevel.OFF -> "Off" to null
