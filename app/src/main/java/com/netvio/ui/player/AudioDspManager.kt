@@ -38,19 +38,19 @@ object AudioDspMath {
 
     // 3-band Multi-Band Compressor Parameters
     val MBC_CUTOFFS_HZ = floatArrayOf(220.0f, 4500.0f, 20000.0f)
-    val MBC_THRESHOLDS_DBFS = floatArrayOf(-26.0f, -30.0f, -24.0f)
-    val MBC_RATIOS = floatArrayOf(6.0f, 3.2f, 4.5f)
-    val MBC_KNEE_WIDTHS_DB = floatArrayOf(8.0f, 12.0f, 6.0f)
-    val MBC_ATTACK_TIMES_MS = floatArrayOf(12.0f, 25.0f, 2.5f)
-    val MBC_RELEASE_TIMES_MS = floatArrayOf(280.0f, 400.0f, 140.0f)
+    val MBC_THRESHOLDS_DBFS = floatArrayOf(-30.0f, -34.0f, -28.0f)
+    val MBC_RATIOS = floatArrayOf(8.0f, 5.0f, 6.0f)
+    val MBC_KNEE_WIDTHS_DB = floatArrayOf(10.0f, 14.0f, 8.0f)
+    val MBC_ATTACK_TIMES_MS = floatArrayOf(5.0f, 10.0f, 1.5f)
+    val MBC_RELEASE_TIMES_MS = floatArrayOf(350.0f, 500.0f, 180.0f)
     val MBC_GATE_THRESHOLDS_DBFS = floatArrayOf(-90.0f, -90.0f, -90.0f)
     val MBC_EXPANDER_RATIOS = floatArrayOf(1.0f, 1.0f, 1.0f)
     val MBC_PRE_GAINS_DB = floatArrayOf(0.0f, 0.0f, 0.0f)
-    val MBC_BASE_POST_GAINS_DB = floatArrayOf(1.5f, 7.5f, 2.0f)
+    val MBC_BASE_POST_GAINS_DB = floatArrayOf(2.0f, 9.5f, 3.0f)
 
     // Limiter Parameters
-    const val LIMITER_ATTACK_MS = 1.0f
-    const val LIMITER_RELEASE_MS = 60.0f
+    const val LIMITER_ATTACK_MS = 0.5f
+    const val LIMITER_RELEASE_MS = 80.0f
     const val LIMITER_RATIO = 20.0f
     const val LIMITER_POST_GAIN_DB = 0.0f
 
@@ -354,7 +354,7 @@ class AudioDspManager(private val context: Context) {
 
             loudnessEnhancer?.let { le ->
                 val targetGain = if (activeNightMode && legacySettings.loudnessEnhancerMb == 0) {
-                    350 // Night mode speech boost fallback
+                    600 // Night mode speech boost fallback
                 } else {
                     legacySettings.loudnessEnhancerMb
                 }

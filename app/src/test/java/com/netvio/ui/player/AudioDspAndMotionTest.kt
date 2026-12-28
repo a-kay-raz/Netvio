@@ -49,26 +49,26 @@ class AudioDspAndMotionTest {
         val highGains = AudioDspMath.getPreEqGains(DialogueBoostLevel.HIGH)
 
         // Band 0 (20-220Hz): maxPreEq = 0 (since band 0 gain is -12 dB, coerced to 0)
-        // L_max_comp = -26 + (0 - (-26))/6 = -26 + 4.333 = -21.667 dBFS
-        // H_avail = -1.5 - (-21.667) = +20.167 dB
-        // Base post gain = 1.5 dB, beta = 0.35
+        // L_max_comp = -30 + (0 - (-30))/8 = -26.25 dBFS
+        // H_avail = -1.5 - (-26.25) = +24.75 dB
+        // Base post gain = 2.0 dB, beta = 0.35
         val postGains0Boost = AudioDspMath.calculateMbcPostGains(0.0f, highGains)
-        assertEquals(1.5f, postGains0Boost[0], EPSILON)
+        assertEquals(2.0f, postGains0Boost[0], EPSILON)
 
-        // Band 1 (220-4500Hz): PreEQ bands 1,2,3 -> max is 8.0 dB
-        // L_max_comp = -30 + (0 + 8.0 - (-30))/3.2 = -30 + 38/3.2 = -30 + 11.875 = -18.125 dBFS
-        // H_avail = -1.5 - (-18.125) = +16.625 dB
-        // Base post gain = 7.5 dB, beta = 1.00
-        assertEquals(7.5f, postGains0Boost[1], EPSILON)
+        // Band 1 (220-4500Hz): PreEQ bands 1,2,3 -> max is 10.0 dB
+        // L_max_comp = -34 + (0 + 10.0 - (-34))/5 = -34 + 44/5 = -25.2 dBFS
+        // H_avail = -1.5 - (-25.2) = +23.7 dB
+        // Base post gain = 9.5 dB, beta = 1.00
+        assertEquals(9.5f, postGains0Boost[1], EPSILON)
 
-        // Test with 12 dB Volume Boost:
-        // Band 1 demand: 7.5 + 1.0 * 12.0 = 19.5 dB, but H_avail is 16.625 dB -> clamped to 16.625 dB!
-        val postGains12Boost = AudioDspMath.calculateMbcPostGains(12.0f, highGains)
-        assertTrue("MBC Band 1 must be clamped to H_avail to prevent limiter clipping", postGains12Boost[1] <= 16.626f)
-        assertEquals(16.625f, postGains12Boost[1], 0.01f)
+        // Test with 16 dB Volume Boost:
+        // Band 1 demand: 9.5 + 1.0 * 16.0 = 25.5 dB, but H_avail is 23.7 dB -> clamped to 23.7 dB!
+        val postGains16Boost = AudioDspMath.calculateMbcPostGains(16.0f, highGains)
+        assertTrue("MBC Band 1 must be clamped to H_avail to prevent limiter clipping", postGains16Boost[1] <= 23.701f)
+        assertEquals(23.7f, postGains16Boost[1], 0.01f)
 
-        // Band 0 demand: 1.5 + 0.35 * 12.0 = 5.7 dB, H_avail is 20.167 dB -> 5.7 dB fits within headroom
-        assertEquals(5.7f, postGains12Boost[0], 0.01f)
+        // Band 0 demand: 2.0 + 0.35 * 16.0 = 7.6 dB, H_avail is 24.75 dB -> 7.6 dB fits within headroom
+        assertEquals(7.6f, postGains16Boost[0], 0.01f)
     }
 
     @Test

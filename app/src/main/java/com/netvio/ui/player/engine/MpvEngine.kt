@@ -1508,9 +1508,9 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     // dialogue boost is the same 6-band PreEQ shape
     // (AudioDspMath gains at 110/360/1450/3500/6200/
     // 20000 Hz: bass cut, presence lift), Night DRC is
-    // a compressor at the old MBC thresholds' level
-    // (-24 dB, ratio 4, makeup +6 dB for quiet
-    // dialogue). Both on = EQ first, then compression,
+    // a stronger compressor (-28 dB threshold, ratio 6,
+    // fast 5 ms attack, makeup x2.5 / +8 dB so quiet
+    // dialogue stays audible). Both on = EQ first, then compression,
     // same order as the old DynamicsProcessing chain.
     private fun audioFilterChain(): String {
         val parts = mutableListOf<String>()
@@ -1539,12 +1539,12 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
             parts += "volume=${makeupDb}dB"
         }
         if (dspNightMode) {
-            parts += "acompressor=threshold=0.063:ratio=4" +
-                ":attack=20:release=300:makeup=2"
+            parts += "acompressor=threshold=0.04:ratio=6" +
+                ":attack=5:release=400:makeup=2.5:knee=4"
         }
-        if (gains != null) {
+        if (gains != null || dspNightMode) {
             // Ceiling -1.5 dBFS, same as Exo limiter.
-            parts += "alimiter=limit=0.841:attack=5:release=50"
+            parts += "alimiter=limit=0.841:attack=2:release=80"
         }
         return parts.joinToString(",")
     }
