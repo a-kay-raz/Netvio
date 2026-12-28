@@ -314,7 +314,6 @@ fun AppNavHost(
     val visibleEntries by navController.visibleEntries.collectAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: NavTab.HOME.route
     LaunchedEffect(currentRoute) {
-        com.netvio.core.telemetry.CrashBreadcrumbTracker.recordRoute(currentRoute)
         com.netvio.core.network.VaultCallTelemetry.markScreen(currentRoute)
     }
     val isFullscreenRoute: (String?) -> Boolean = { route ->
@@ -1498,19 +1497,6 @@ fun AppNavHost(
             }
 
             composable(
-                route = "settings/help_feedback",
-                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
-                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
-                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
-                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
-            ) {
-                com.netvio.ui.settings.pages.HelpAndFeedbackSettingsPage(
-                    onBack = { navController.popBackStack() },
-                    onShowMessage = { snackbarController.show(it) }
-                )
-            }
-
-            composable(
                 route = "recommender",
                 enterTransition = {
                     if (reduceMotion) {
@@ -1574,20 +1560,6 @@ fun AppNavHost(
 
             var showNavbarProfileSwitcher by remember { mutableStateOf(false) }
             var showNavbarProfileManagement by remember { mutableStateOf(false) }
-            val feedbackUnreadCount by com.netvio.data.telemetry.FeedbackInboxManager.unreadCount.collectAsState()
-            val pendingReplyAlert by com.netvio.data.telemetry.FeedbackInboxManager.pendingReplyAlert.collectAsState()
-
-            LaunchedEffect(pendingReplyAlert) {
-                val msg = pendingReplyAlert ?: return@LaunchedEffect
-                com.netvio.data.telemetry.FeedbackInboxManager.consumePendingReplyAlert()
-                snackbarController.show(
-                    message = msg,
-                    actionLabel = "View"
-                ) {
-                    navController.navigateSafely("settings/help_feedback")
-                }
-            }
-
             if (windowDimensions.useSideNavigationRail && !currentRoute.startsWith("player")) {
                 FrostedNavigationRail(
                     currentRoute = currentRoute,
@@ -1596,7 +1568,6 @@ fun AppNavHost(
                     isVisible = navbarVisible.value && !isAnyFullscreenVisible,
                     profileAvatarId = activeProfile.avatarId,
                     profileName = activeProfile.name,
-                    showProfileUnreadDot = feedbackUnreadCount > 0,
                     onTabSelected = onSelectNavTab,
                     onTabReselected = onReselectNavTab,
                     onProfileLongPress = { showNavbarProfileSwitcher = true },
@@ -1616,7 +1587,6 @@ fun AppNavHost(
                     isVisible = navbarVisible.value && !isAnyFullscreenVisible,
                     profileAvatarId = activeProfile.avatarId,
                     profileName = activeProfile.name,
-                    showProfileUnreadDot = feedbackUnreadCount > 0,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .then(ignitionNavModifier)

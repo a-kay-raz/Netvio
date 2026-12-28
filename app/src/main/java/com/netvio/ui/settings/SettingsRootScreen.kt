@@ -101,8 +101,6 @@ fun SettingsRootScreen(
     val isAmoled = LocalAmoledMode.current
     val reduceMotion = LocalReduceMotion.current
 
-    val unreadSupportReplies by com.netvio.data.telemetry.FeedbackInboxManager.unreadCount.collectAsState()
-
     var showProfileSheet by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -570,26 +568,7 @@ fun SettingsRootScreen(
                     SettingsRowHairline()
                 }
 
-                item(key = "row_help_feedback") {
-                    Box(
-                        modifier = Modifier.gpuStaggeredEntrance(
-                            key = "row_help_feedback",
-                            index = 8,
-                            revealedKeys = revealedKeys
-                        )
-                    ) {
-                        val helpSubtitle = when {
-                            unreadSupportReplies == 1 -> "${SettingsPage.HelpFeedback.subtitle} · 1 unread reply"
-                            unreadSupportReplies > 1 -> "${SettingsPage.HelpFeedback.subtitle} · $unreadSupportReplies unread replies"
-                            else -> SettingsPage.HelpFeedback.subtitle
-                        }
-                        SettingsHairlineRow(
-                            title = SettingsPage.HelpFeedback.title,
-                            subtitle = helpSubtitle,
-                            icon = SettingsPage.HelpFeedback.icon,
-                            onClick = { onNavigateToPage(SettingsPage.HelpFeedback.route) }
-                        )
-                    }
+                item(key = "settings_bottom_spacer") {
                     Spacer(modifier = Modifier.height(Dimens.spacing24))
                 }
 

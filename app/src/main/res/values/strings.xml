@@ -337,8 +337,6 @@
     <string name="settings_page_supporters_title">Supporters Wall</string>
     <string name="settings_page_supporters_subtitle">Members &amp; community supporters</string>
     <string name="settings_page_storage_subtitle">Caches, downloads and config backup</string>
-    <string name="settings_page_help_feedback_title">Help &amp; Feedback</string>
-    <string name="settings_page_help_feedback_subtitle">Report bugs, request features, tickets &amp; crash logs</string>
     <string name="settings_page_updates_title">Application Updates</string>
     <string name="settings_page_updates_subtitle">Check for updates, changelog and release channel</string>
     <string name="settings_page_about_title">About Netvio</string>

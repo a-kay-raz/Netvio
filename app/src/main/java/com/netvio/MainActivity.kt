@@ -178,9 +178,6 @@ class MainActivity : ComponentActivity() {
             try {
                 com.netvio.data.sync.MediaSyncManager.getInstance(applicationContext).syncAll()
             } catch (_: Exception) {}
-            try {
-                com.netvio.data.telemetry.FeedbackInboxManager.checkForRepliesAsync(applicationContext)
-            } catch (_: Exception) {}
         }
         setContent {
             NetvioTheme {
@@ -229,7 +226,6 @@ class MainActivity : ComponentActivity() {
                 delay(250L)
             }
             com.netvio.data.sync.supabase.SupabaseSyncManager.getInstance(applicationContext).syncAll()
-            com.netvio.data.telemetry.FeedbackInboxManager.checkForRepliesAsync(applicationContext)
         }
     }
 

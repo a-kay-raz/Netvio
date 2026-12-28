@@ -37,7 +37,6 @@ class NetvioApp : Application(), SingletonImageLoader.Factory {
         try {
             androidx.compose.foundation.ComposeFoundationFlags.isNewContextMenuEnabled = false
         } catch (_: Throwable) {}
-        com.netvio.data.telemetry.AppCrashReporter.install(this)
         com.netvio.data.preferences.AppFontManager.restoreSync(this)
         // Lightweight non-blocking reference wiring on main thread
         com.netvio.core.util.TmdbBridge.initDiskCache(cacheDir)
@@ -91,13 +90,6 @@ class NetvioApp : Application(), SingletonImageLoader.Factory {
                 com.netvio.data.badges.StreamBadgeManager.getInstance(this@NetvioApp).warmUp()
             } catch (_: Exception) {}
 
-            try {
-                val crashEnabled = PreferencesRepository.getInstance(this@NetvioApp).crashReportingEnabled.first()
-                com.netvio.data.telemetry.AppCrashReporter.setEnabledSync(this@NetvioApp, crashEnabled)
-                if (crashEnabled) {
-                    com.netvio.data.telemetry.AppCrashReporter.flushPendingAsync(this@NetvioApp)
-                }
-            } catch (_: Exception) {}
         }
 
         // Critical startup path: initialize addons immediately

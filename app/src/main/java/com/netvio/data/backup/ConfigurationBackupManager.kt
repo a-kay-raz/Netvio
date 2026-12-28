@@ -130,7 +130,6 @@ class ConfigurationBackupManager(private val context: Context) {
             "extra_content_enabled" to KeyType.BOOLEAN,
             "reduce_motion" to KeyType.BOOLEAN,
             "haptic_feedback_enabled" to KeyType.BOOLEAN,
-            "crash_reporting_enabled" to KeyType.BOOLEAN,
             "library_offline_only" to KeyType.BOOLEAN,
             "trakt_scrobble_enabled" to KeyType.BOOLEAN,
             "trakt_sync_watchlist" to KeyType.BOOLEAN,

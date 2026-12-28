@@ -209,7 +209,6 @@ fun FloatingNavbar(
     isVisible: Boolean = true,
     profileAvatarId: String = com.netvio.data.profile.DEFAULT_AVATAR_ID,
     profileName: String = "",
-    showProfileUnreadDot: Boolean = false,
     onProfileLongPress: (() -> Unit)? = null,
 ) {
     val hazeState = LocalNavbarHazeState.current
@@ -483,7 +482,6 @@ fun FloatingNavbar(
                     visibilityProgress = visibilityProgress,
                     isLiquidGlass = isLiquidGlass,
                     reduceMotion = reduceMotion,
-                    showUnreadDot = showProfileUnreadDot,
                     onClick = {
                         if (isProfileSelected) {
                             onTabReselected?.invoke(NavTab.PROFILE)
@@ -572,7 +570,6 @@ private fun DetachedProfileAvatarOrb(
     visibilityProgress: Float,
     isLiquidGlass: Boolean,
     reduceMotion: Boolean,
-    showUnreadDot: Boolean = false,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
@@ -704,18 +701,6 @@ private fun DetachedProfileAvatarOrb(
                     modifier = Modifier.clip(CircleShape)
                 )
             }
-        }
-        // Rendered as an unclipped sibling so the circular orb mask never cuts off the unread dot.
-        if (showUnreadDot) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 2.dp, end = 2.dp)
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF6EF2B7))
-                    .border(1.5.dp, Color(0xFF0A0A0D), CircleShape)
-            )
         }
     }
 }
@@ -1478,7 +1463,6 @@ fun FrostedNavigationRail(
     modifier: Modifier = Modifier,
     profileAvatarId: String = com.netvio.data.profile.DEFAULT_AVATAR_ID,
     profileName: String = "",
-    showProfileUnreadDot: Boolean = false,
     onProfileLongPress: (() -> Unit)? = null,
 ) {
     val hazeState = LocalNavbarHazeState.current
@@ -1687,8 +1671,7 @@ fun FrostedNavigationRail(
                         visibilityProgress = visibilityProgress,
                         isLiquidGlass = isLiquidGlass,
                         reduceMotion = reduceMotion,
-                        showUnreadDot = showProfileUnreadDot,
-                        onClick = {
+                            onClick = {
                             if (isProfileSelected) {
                                 onTabReselected?.invoke(NavTab.PROFILE)
                             } else {

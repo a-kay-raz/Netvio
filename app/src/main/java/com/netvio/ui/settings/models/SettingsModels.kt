@@ -87,13 +87,6 @@ enum class SettingsPage(
         subtitle = "Caches, downloads and config backup",
         category = SettingsCategory.Advanced,
         icon = androidx.compose.material.icons.Icons.Outlined.Storage
-    ),
-    HelpFeedback(
-        route = "settings/help_feedback",
-        title = "Help & Feedback",
-        subtitle = "Bug reports, feature requests and support tickets",
-        category = SettingsCategory.Advanced,
-        icon = androidx.compose.material.icons.Icons.Outlined.SupportAgent
     );
 
     companion object {
