@@ -844,8 +844,6 @@ fun PlayerScreen(
                 isScrubbing = uiState.isScrubbing,
                 title = uiState.mediaTitle,
                 subtitle = uiState.episodeTitle,
-                logoUrl = uiState.logoUrl,
-                isLoading = uiState.isLoading,
                 isTvSeries = isMultiEpisode,
                 isLiveStream = uiState.isLiveStream,
                 seasonNumber = uiState.seasonNumber,
@@ -882,6 +880,22 @@ fun PlayerScreen(
                 else -> null
             }
 
+            // Loading/buffering indicator: breathing title logo in the
+            // center; center transport buttons hide while it shows.
+            // Startup loading shows it at once; mid-playback buffering
+            // waits BufferingDelayMs so sub-second stalls don't flash it.
+            var showLoadingLogo by remember { mutableStateOf(false) }
+            LaunchedEffect(uiState.isLoading, uiState.isBuffering) {
+                when {
+                    uiState.isLoading -> showLoadingLogo = true
+                    uiState.isBuffering -> {
+                        delay(PlayerTokens.BufferingDelayMs)
+                        showLoadingLogo = true
+                    }
+                    else -> showLoadingLogo = false
+                }
+            }
+
             // Layer 7: Center Cluster (optically centered at ~44% height in landscape)
             val playerConfig = androidx.compose.ui.platform.LocalConfiguration.current
             val isLandscapePlayer = playerConfig.screenWidthDp > playerConfig.screenHeightDp
@@ -900,7 +914,7 @@ fun PlayerScreen(
                 (uiState.showUpNextCard && !uiState.isLiveStream)
 
             PlayerCenterCluster(
-                visible = showHud && !uiState.isScreenLocked,
+                visible = showHud && !uiState.isScreenLocked && !showLoadingLogo,
                 isScrubbing = uiState.isScrubbing,
                 isPlaying = uiState.isPlaying,
                 isLoading = uiState.isLoading,
@@ -915,11 +929,6 @@ fun PlayerScreen(
                 onSeekRelative = { deltaMs -> viewModel.seekRelative(deltaMs) },
                 onTryAnotherSource = { viewModel.openSidePanel(PlayerSidePanelType.SOURCES) },
                 playPauseFocusRequester = playPauseFocusRequester,
-                isP2p = uiState.isP2pStream,
-                p2pPhaseLabel = uiState.p2pPhaseLabel,
-                p2pPeers = uiState.p2pPeers,
-                p2pSeeds = uiState.p2pSeeds,
-                p2pDownloadSpeed = uiState.p2pDownloadSpeed,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .graphicsLayer {
@@ -927,12 +936,13 @@ fun PlayerScreen(
                     }
             )
 
-            // Layer 7.5: Standalone Centered 56 dp Glass Buffering Spinner (Section 3.3)
-            // When controls are hidden and video is buffering/loading
-            if (!showHud && !isEpisodeOverlayActive && (uiState.isBuffering || uiState.isLoading) && !uiState.isScreenLocked) {
-                BufferingSpinner(
-                    isStartup = uiState.isLoading,
-                    onTryAnotherSource = { viewModel.openSidePanel(PlayerSidePanelType.SOURCES) },
+            // Layer 7.5: Breathing title logo while loading/buffering
+            // (replaces the old center spinner; error UI takes over
+            // when loading ends in failure, so the logo never blocks it)
+            if (showLoadingLogo && !isEpisodeOverlayActive && !uiState.isScreenLocked && activeError == null) {
+                BreathingTitleLogo(
+                    title = uiState.mediaTitle,
+                    logoUrl = uiState.logoUrl,
                     isP2p = uiState.isP2pStream,
                     p2pPhaseLabel = uiState.p2pPhaseLabel,
                     p2pPeers = uiState.p2pPeers,

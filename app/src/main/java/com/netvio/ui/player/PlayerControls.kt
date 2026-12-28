@@ -221,8 +221,6 @@ fun PlayerTopBar(
     isScrubbing: Boolean,
     title: String,
     subtitle: String?,
-    logoUrl: String? = null,
-    isLoading: Boolean = false,
     isTvSeries: Boolean,
     isLiveStream: Boolean = false,
     seasonNumber: Int?,
@@ -327,39 +325,13 @@ fun PlayerTopBar(
                 modifier = Modifier.weight(1f, fill = true)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    // While the stream loads, show the title logo instead of
-                    // title text; text returns once playback starts, and is
-                    // the fallback when no logo exists or it fails to load.
-                    var isLogoFailed by remember(logoUrl) { mutableStateOf(false) }
-                    val showLoadingLogo = isLoading && !logoUrl.isNullOrBlank() && !isLogoFailed
-                    AnimatedContent(
-                        targetState = showLoadingLogo,
-                        transitionSpec = {
-                            fadeIn(tween(200)) togetherWith fadeOut(tween(200))
-                        },
-                        label = "TopBarTitleLogo",
+                    Text(
+                        text = title,
+                        style = PlayerTokens.HeaderTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
-                    ) { logoVisible ->
-                        if (logoVisible) {
-                            AsyncImage(
-                                model = logoUrl,
-                                contentDescription = title,
-                                onError = { isLogoFailed = true },
-                                contentScale = ContentScale.Fit,
-                                alignment = Alignment.CenterStart,
-                                modifier = Modifier
-                                    .heightIn(min = 20.dp, max = 30.dp)
-                                    .widthIn(max = 190.dp)
-                            )
-                        } else {
-                            Text(
-                                text = title,
-                                style = PlayerTokens.HeaderTitle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                    )
                     if (isLiveStream) {
                         Spacer(modifier = Modifier.width(Dimens.spacing8))
                         Box(
@@ -566,7 +538,7 @@ fun PlayerTopBar(
  * Horizontally centered at ~43% height.
  * Three elements: Rewind 10s (56 dp glass), Play/Pause (76 dp solid white circle), Forward 10s (56 dp glass).
  * Portrait: Play 68 dp, side buttons 48 dp, gaps 32 dp.
- * Buffering: thin spinner (2.5 dp stroke, 36 dp arc, 1.1s linear), 76 dp faint outer ring. Rewind/forward dim to 40%.
+ * Hidden while the breathing title logo shows (loading/buffering); rewind/forward dim to 40% in the brief pre-logo window.
  */
 @Composable
 fun PlayerCenterCluster(
@@ -585,11 +557,6 @@ fun PlayerCenterCluster(
     onSeekRelative: (deltaMs: Long) -> Unit,
     onTryAnotherSource: (() -> Unit)? = null,
     playPauseFocusRequester: androidx.compose.ui.focus.FocusRequester? = null,
-    isP2p: Boolean = false,
-    p2pPhaseLabel: String? = null,
-    p2pPeers: Int = 0,
-    p2pSeeds: Int = 0,
-    p2pDownloadSpeed: Long = 0L,
     modifier: Modifier = Modifier
 ) {
     val configuration = LocalConfiguration.current
@@ -613,17 +580,6 @@ fun PlayerCenterCluster(
         animationSpec = if (reduceMotion) snap() else tween(150),
         label = "centerScrubAlpha"
     )
-
-    // Delay showing buffering spinner by 300 ms to prevent flashing on sub-second stalls
-    var showBufferingSpinner by remember { mutableStateOf(false) }
-    LaunchedEffect(isSpinning) {
-        if (isSpinning) {
-            delay(PlayerTokens.BufferingDelayMs)
-            showBufferingSpinner = true
-        } else {
-            showBufferingSpinner = false
-        }
-    }
 
     AnimatedVisibility(
         visible = visible,
@@ -702,15 +658,6 @@ fun PlayerCenterCluster(
                     modifier = Modifier.size(playSize),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Faint outer ring while buffering (76 dp, white 14%, 1 dp)
-                    if (showBufferingSpinner) {
-                        Box(
-                            modifier = Modifier
-                                .size(playSize)
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                        )
-                    }
-
                     // Solid White Play/Pause Circle (THE ONLY solid white element)
                     val playPauseLabel = stringResource(
                         if (isPlaying) R.string.library_action_pause else R.string.details_play
@@ -733,28 +680,23 @@ fun PlayerCenterCluster(
                             .background(Color.White),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (showBufferingSpinner) {
-                            // Thin spinner: 2.5 dp stroke, 36 dp arc, linear 1.1s rotation
-                            BufferingSpinnerArc()
-                        } else {
-                            // Play/Pause crossfade (160 ms with 90%->100% scale on incoming icon)
-                            AnimatedContent(
-                                targetState = isPlaying,
-                                transitionSpec = {
-                                    (fadeIn(tween(PlayerTokens.PlayPauseCrossfadeMs)) + scaleIn(tween(PlayerTokens.PlayPauseCrossfadeMs), initialScale = 0.90f))
-                                        .togetherWith(fadeOut(tween(PlayerTokens.PlayPauseCrossfadeMs)))
-                                },
-                                label = "PlayPauseMorph"
-                            ) { playing ->
-                                Icon(
-                                    imageVector = if (playing) LucideIcons.Pause else LucideIcons.Play,
-                                    contentDescription = stringResource(
-                                        if (playing) R.string.library_action_pause else R.string.details_play
-                                    ),
-                                    tint = PlayerTokens.LabelDark,
-                                    modifier = Modifier.size(PlayerTokens.IconPlayPause)
-                                )
-                            }
+                        // Play/Pause crossfade (160 ms with 90%->100% scale on incoming icon)
+                        AnimatedContent(
+                            targetState = isPlaying,
+                            transitionSpec = {
+                                (fadeIn(tween(PlayerTokens.PlayPauseCrossfadeMs)) + scaleIn(tween(PlayerTokens.PlayPauseCrossfadeMs), initialScale = 0.90f))
+                                    .togetherWith(fadeOut(tween(PlayerTokens.PlayPauseCrossfadeMs)))
+                            },
+                            label = "PlayPauseMorph"
+                        ) { playing ->
+                            Icon(
+                                imageVector = if (playing) LucideIcons.Pause else LucideIcons.Play,
+                                contentDescription = stringResource(
+                                    if (playing) R.string.library_action_pause else R.string.details_play
+                                ),
+                                tint = PlayerTokens.LabelDark,
+                                modifier = Modifier.size(PlayerTokens.IconPlayPause)
+                            )
                         }
                     }
                 }
@@ -813,16 +755,6 @@ fun PlayerCenterCluster(
                     }
                 }
             }
-
-            if (showBufferingSpinner && isP2p) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    P2pSwarmTelemetryBadge(
-                        phaseLabel = p2pPhaseLabel,
-                        peers = p2pPeers,
-                        seeds = p2pSeeds,
-                        downloadSpeed = p2pDownloadSpeed
-                    )
-                }
             }
         }
     }
@@ -945,12 +877,15 @@ fun BufferingSpinnerArc(
 }
 
 /**
- * Centered 56 dp Video-Overlay Glass Spinner for hidden controls buffering and startup.
+ * Loading / buffering indicator: the title clearlogo, breathing
+ * (gentle scale + alpha pulse). Falls back to the title text when
+ * no logo exists or it fails to load. P2P telemetry badge sits
+ * under the logo for torrent streams.
  */
 @Composable
-fun BufferingSpinner(
-    isStartup: Boolean = false,
-    onTryAnotherSource: (() -> Unit)? = null,
+fun BreathingTitleLogo(
+    title: String,
+    logoUrl: String?,
     isP2p: Boolean = false,
     p2pPhaseLabel: String? = null,
     p2pPeers: Int = 0,
@@ -959,46 +894,66 @@ fun BufferingSpinner(
     modifier: Modifier = Modifier
 ) {
     val reduceMotion = LocalReduceMotion.current
+    var isLogoFailed by remember(logoUrl) { mutableStateOf(false) }
+    val showLogo = !logoUrl.isNullOrBlank() && !isLogoFailed
+
+    val scale: Float
+    val alpha: Float
+    if (reduceMotion) {
+        scale = 1f
+        alpha = 1f
+    } else {
+        val transition = rememberInfiniteTransition(label = "breathingLogo")
+        val breath by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "breath"
+        )
+        scale = 1f + 0.06f * breath
+        alpha = 0.75f + 0.25f * breath
+    }
 
     Column(
-        modifier = modifier,
+        modifier = modifier.padding(horizontal = Dimens.spacing32),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            modifier = Modifier
-                .size(Dimens.spacing56)
-                .videoOverlayGlass(shape = PlayerTokens.RadiusCircle),
+            modifier = Modifier.graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                this.alpha = alpha
+            },
             contentAlignment = Alignment.Center
         ) {
-            val angle = if (reduceMotion) {
-                0f
-            } else {
-                val infiniteTransition = rememberInfiniteTransition(label = "glassSpinner")
-                val anim by infiniteTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 360f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(PlayerTokens.BufferingCycleMs, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart
-                    ),
-                    label = "glassSpinnerAngle"
+            if (showLogo) {
+                AsyncImage(
+                    model = logoUrl,
+                    contentDescription = title,
+                    onError = { isLogoFailed = true },
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .widthIn(max = 320.dp)
+                        .heightIn(min = 40.dp, max = 90.dp)
                 )
-                anim
-            }
-
-            Canvas(modifier = Modifier.size(36.dp)) {
-                drawArc(
-                    color = Color.White.copy(alpha = 0.90f),
-                    startAngle = angle,
-                    sweepAngle = 270f,
-                    useCenter = false,
-                    style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+            } else {
+                Text(
+                    text = title,
+                    style = PlayerTokens.HeaderTitle.copy(fontSize = 28.sp, lineHeight = 32.sp),
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 420.dp)
                 )
             }
         }
 
         if (isP2p) {
-            Spacer(modifier = Modifier.height(Dimens.spacing12))
+            Spacer(modifier = Modifier.height(Dimens.spacing16))
             P2pSwarmTelemetryBadge(
                 phaseLabel = p2pPhaseLabel,
                 peers = p2pPeers,
