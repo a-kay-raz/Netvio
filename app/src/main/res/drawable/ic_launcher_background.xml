@@ -37,7 +37,7 @@
         </aapt:attr>
     </path>
 
-    <!-- Curved diagonal smoked-glass reflection band matching the monochrome Play+E tile -->
+    <!-- Curved diagonal smoked-glass reflection band matching the monochrome N tile -->
     <path android:pathData="M14,108 C42,84 78,60 108,34 L108,108 Z">
         <aapt:attr name="android:fillColor">
             <gradient

@@ -109,7 +109,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.intellij.lang.annotations.Language
 
 /**
- * Canonical timing, curves, and optical tokens for **The Play-E Gate** App Ignition (v3).
+ * Canonical timing, curves, and optical tokens for **The N Gate** App Ignition (v3).
  * Critic-approved (9.52/10) across API 33+ AGSL, API 26–32 Canvas, Android 10 (API 29) low-end,
  * Reduce Motion (including Slow-Hold), and TalkBack semantics.
  */
@@ -140,63 +140,35 @@ object AppIgnitionTokens {
     val StrikeEase = CubicBezierEasing(0.16f, 1f, 0.30f, 1f)
     val QuintEase = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
     val SheenEase = CubicBezierEasing(0.45f, 0f, 0.25f, 1f)
-    // Gentle launch & long coast so E-bar shutter vanes glide across ~25 frames at 60Hz (zero teleport impulse!)
+    // Gentle launch & long coast so N-facet shutter vanes glide across ~25 frames at 60Hz (zero teleport impulse!)
     val VaneEase = CubicBezierEasing(0.22f, 0.62f, 0.32f, 1f)
     // Even, cinema-paced expansion without a sharp mid-timeline 5-frame spike
     val PortalEase = CubicBezierEasing(0.28f, 0.0f, 0.22f, 1.0f)
     val BreathEase = CubicBezierEasing(0.32f, 0f, 0.24f, 1f)
 
-    // Authentic 4-facet smooth cubic Bezier Play-E contours (viewBox -4 -4 232 187)
+    // 4-facet N contours (left stem, split diagonal, right stem) (viewBox -4 -4 232 187)
     internal const val VB_X: Float = -4f
     internal const val VB_Y: Float = -4f
     internal const val VB_W: Float = 232f
     internal const val VB_H: Float = 187f
-    internal const val HOLE_CX: Float = 61.5f
-    internal const val HOLE_CY: Float = 92.6f
+    internal const val HOLE_CX: Float = 112f
+    internal const val HOLE_CY: Float = 93.5f
     internal const val HOLE_HALF_W: Float = 29.9f
     internal const val HOLE_HALF_H: Float = 34.95f
 
-    internal const val PLAY_PATH_DATA: String =
-        "M11.40,-0.05 C14.43,-0.75 16.68,-0.94 19.99,-0.47 C22.87,-0.07 23.93,0.58 26.43,2.06 " +
-            "C51.46,16.86 109.13,51.78 133.73,66.78 C135.78,68.03 136.60,68.63 138.26,70.26 " +
-            "C139.75,71.73 140.22,72.41 141.28,74.21 C142.42,76.14 142.83,76.93 143.46,79.07 " +
-            "C144.15,81.45 144.44,82.48 144.43,85.00 C144.43,87.83 144.06,89.48 143.44,91.93 " +
-            "C142.98,93.80 142.61,94.47 141.64,96.14 C140.60,97.96 140.12,98.66 138.67,100.20 " +
-            "C137.07,101.90 136.36,102.58 134.36,103.88 C109.07,120.17 49.11,158.24 23.74,174.24 " +
-            "C21.87,175.42 20.97,175.92 19.04,176.61 C17.42,177.20 16.73,177.35 15.00,177.40 " +
-            "C12.93,177.46 11.79,177.62 9.67,176.89 C7.23,176.05 5.91,175.34 3.93,173.57 " +
-            "C2.12,171.97 1.58,171.09 0.63,168.87 C-0.37,166.55 -0.60,165.52 -0.62,163.00 " +
-            "C-0.89,129.15 -0.78,48.48 -0.57,15.00 C-0.56,13.21 -0.35,12.49 0.31,10.83 " +
-            "C1.13,8.78 1.85,7.45 3.15,5.66 C4.20,4.22 4.75,3.74 6.22,2.72 C8.03,1.46 8.99,0.51 11.40,-0.05 Z " +
-            "M46.12,57.74 C44.70,58.18 43.27,59.29 42.32,59.80 C41.90,60.86 40.72,62.12 40.66,64.01 " +
-            "C40.29,77.26 40.31,106.50 40.62,120.00 C40.68,122.34 41.73,124.04 42.10,125.39 " +
-            "C42.67,125.81 43.29,126.60 44.36,127.09 C45.39,127.56 45.88,127.75 47.00,127.60 " +
-            "C48.60,127.40 49.89,127.19 51.64,126.14 C62.51,119.61 85.86,104.77 96.40,97.91 " +
-            "C97.90,96.93 98.64,96.28 99.52,94.98 C100.25,93.90 100.19,92.74 100.41,92.00 " +
-            "L98.81,87.67 C97.63,86.87 96.13,85.71 94.07,84.46 C83.95,78.30 62.78,65.55 52.82,59.69 " +
-            "C51.20,58.73 50.25,58.23 48.77,57.80 C47.70,57.49 47.18,57.41 46.12,57.74 Z"
+    internal const val N_LEFT_PATH_DATA: String =
+        "M18,160 L18,27 C18,23 21,20 25,20 L60,20 L60,148 L40,167 L25,167 " +
+            "C21,167 18,164 18,160 Z"
 
-    internal const val E_TOP_PATH_DATA: String =
-        "M95.20,28.03 C97.65,27.85 100.88,27.37 105.00,27.33 C120.80,27.17 147.79,27.13 167.00,27.31 " +
-            "C177.64,27.40 185.38,27.31 192.32,28.12 C195.17,28.45 196.16,29.35 198.53,30.96 " +
-            "C200.98,32.63 201.91,33.43 203.65,35.83 C209.05,43.26 218.21,57.51 223.06,64.74 " +
-            "L152.26,65.10 C150.01,63.13 147.49,59.94 143.28,57.20 C130.73,49.05 107.22,35.32 95.20,28.03 Z"
+    internal const val N_DIAG_TOP_PATH_DATA: String =
+        "M64,20 L108,20 L140,88 L82,88 L64,50 Z"
 
-    internal const val E_MID_PATH_DATA: String =
-        "M157.91,88.26 L159.10,87.30 C160.07,87.25 161.36,87.09 163.00,87.08 " +
-            "C174.42,87.03 199.81,87.01 211.00,87.09 C212.21,87.10 213.14,87.35 213.86,87.43 " +
-            "L214.52,88.26 C207.81,96.24 195.15,112.27 187.71,120.17 C185.40,122.64 183.99,123.29 180.73,124.19 " +
-            "C176.84,125.28 174.52,125.05 170.00,125.11 C158.84,125.27 139.25,125.16 130.00,124.94 " +
-            "C129.07,124.91 128.46,124.31 127.95,124.10 C132.05,121.29 139.62,116.41 144.36,112.87 " +
-            "C146.74,111.08 147.67,110.34 149.51,107.99 C151.83,105.03 153.23,103.32 154.90,99.40 " +
-            "C156.75,95.06 157.16,91.05 157.91,88.26 Z"
+    internal const val N_DIAG_BOT_PATH_DATA: String =
+        "M85,94 L143,94 L160,128 L160,167 L116,167 Z"
 
-    internal const val E_BOT_PATH_DATA: String =
-        "M94.49,145.02 C124.87,144.88 188.38,144.43 216.00,144.46 C217.72,144.46 219.03,144.98 220.04,145.15 " +
-            "C214.32,152.03 203.36,165.79 197.17,172.66 C195.35,174.68 194.32,175.16 191.91,176.41 " +
-            "C189.57,177.63 188.62,178.44 185.98,178.48 C154.76,179.02 81.22,178.80 50.00,178.85 " +
-            "C47.50,178.86 45.60,178.90 44.05,178.72 C43.52,178.66 43.24,178.22 42.97,178.05 " +
-            "C43.14,177.82 43.24,177.39 43.65,177.13 C54.98,169.86 81.78,153.05 94.49,145.02 Z"
+    internal const val N_RIGHT_PATH_DATA: String =
+        "M164,20 L199,20 C203,20 206,23 206,27 L206,160 C206,164 203,167 199,167 " +
+            "L164,167 Z"
 }
 
 private enum class AppIgnitionPhase {
@@ -209,7 +181,7 @@ private enum class AppIgnitionPhase {
 }
 
 @Language("AGSL")
-private const val PLAY_E_GATE_AGSL = """
+private const val N_GATE_AGSL = """
 uniform float2 uViewport;
 uniform float2 uCenter;
 uniform float2 uTriSize;
@@ -288,17 +260,17 @@ half4 main(float2 fragCoord) {
 private class PortalShaderHolder(val shader: RuntimeShader?)
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private object Api33PlayEGateFactory {
+private object Api33NGateFactory {
     fun createOrNull(): RuntimeShader? = runCatching {
-        RuntimeShader(PLAY_E_GATE_AGSL)
+        RuntimeShader(N_GATE_AGSL)
     }.getOrNull()
 }
 
-private data class PlayEFacetPaths(
-    val playOuter: Path,
-    val eTop: Path,
-    val eMid: Path,
-    val eBot: Path,
+private data class NFacetPaths(
+    val nLeft: Path,
+    val nDiagTop: Path,
+    val nDiagBot: Path,
+    val nRight: Path,
     val unionClip: Path,
     val svgLeft: Float,
     val svgTop: Float,
@@ -324,7 +296,7 @@ private fun parseScaledPath(data: String, matrix: Matrix, evenOdd: Boolean = fal
     return path
 }
 
-private fun buildPlayEFacetPaths(size: Size, densityPx: Float): PlayEFacetPaths {
+private fun buildNFacetPaths(size: Size, densityPx: Float): NFacetPaths {
     val wDp = size.width / densityPx
     val hDp = size.height / densityPx
     val isLandscape = wDp > hDp * 1.15f
@@ -365,24 +337,24 @@ private fun buildPlayEFacetPaths(size: Size, densityPx: Float): PlayEFacetPaths 
         scale(sx, sy)
     }
 
-    val playOuter = parseScaledPath(AppIgnitionTokens.PLAY_PATH_DATA, m, evenOdd = true)
-    val eTop = parseScaledPath(AppIgnitionTokens.E_TOP_PATH_DATA, m)
-    val eMid = parseScaledPath(AppIgnitionTokens.E_MID_PATH_DATA, m)
-    val eBot = parseScaledPath(AppIgnitionTokens.E_BOT_PATH_DATA, m)
+    val nLeft = parseScaledPath(AppIgnitionTokens.N_LEFT_PATH_DATA, m, evenOdd = true)
+    val nDiagTop = parseScaledPath(AppIgnitionTokens.N_DIAG_TOP_PATH_DATA, m)
+    val nDiagBot = parseScaledPath(AppIgnitionTokens.N_DIAG_BOT_PATH_DATA, m)
+    val nRight = parseScaledPath(AppIgnitionTokens.N_RIGHT_PATH_DATA, m)
 
     val unionClip = Path().apply {
         fillType = PathFillType.EvenOdd
-        addPath(playOuter)
-        addPath(eTop)
-        addPath(eMid)
-        addPath(eBot)
+        addPath(nLeft)
+        addPath(nDiagTop)
+        addPath(nDiagBot)
+        addPath(nRight)
     }
 
-    return PlayEFacetPaths(
-        playOuter = playOuter,
-        eTop = eTop,
-        eMid = eMid,
-        eBot = eBot,
+    return NFacetPaths(
+        nLeft = nLeft,
+        nDiagTop = nDiagTop,
+        nDiagBot = nDiagBot,
+        nRight = nRight,
         unionClip = unionClip,
         svgLeft = svgLeft,
         svgTop = svgTop,
@@ -445,7 +417,7 @@ private fun updatePortalAperturePath(
         )
         return
     }
-    // Rounded morphing aperture used strictly for zero-saveLayer E-bar ClipOp.Difference & API 26–32 fallback
+    // Rounded morphing aperture used strictly for zero-saveLayer N-facet ClipOp.Difference & API 26–32 fallback
     val boxHW = lerp(triHW * 1.34f, targetHW, m)
     val boxHH = lerp(triHH * 1.18f, targetHH, m)
     val p0x = lerp(cx - triHW * 0.72f, cx - boxHW, m)
@@ -472,14 +444,14 @@ private fun updatePortalAperturePath(
 }
 
 /**
- * **The Play-E Gate** — Netvio's cinema startup sequence.
+ * **The N Gate** — Netvio's cinema startup sequence.
  *
  * - **Frame 0:** Flat `#000000` matching `colors.xml` `velvet_black` (zero flash on Android 10 & 12+).
  *   Obsidian gently lifts `#000000 → #0B0B0F` over `0→140ms`.
  * - **API 33+:** Analytical `sdTriangleExact` → viewport-aspect rounded frame AGSL shader
  *   with symmetric `abs(dist)` `softLip` and Porter-Duff premultiplied `OVER` pearl rim.
- * - **Zero nested `saveLayer`s:** Curtain-masked E-bar shutter vanes clip directly via
- *   `ClipOp.Difference` outside the opening aperture so zero E-bar pixel crosses the hero subject.
+ * - **Zero nested `saveLayer`s:** Curtain-masked N-facet shutter vanes clip directly via
+ *   `ClipOp.Difference` outside the opening aperture so zero N-facet pixel crosses the hero subject.
  * - **API 26–32 / Android 10 Low-End:** Pure-Compose `Canvas` + `graphicsLayer` (zero AGSL, zero
  *   blur, zero `BlurMaskFilter`, explicit `PathFillType.EvenOdd`, blur-free `+1.5dp` underlay).
  * - **Slow-Hold & Recovery:** Delayed `2000ms` `#E50914` filament + `TextWhite54` `Polite` live
@@ -502,7 +474,7 @@ fun AppIgnitionSequence(
 
     val shaderHolder = remember(useAgsl) {
         if (useAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            PortalShaderHolder(Api33PlayEGateFactory.createOrNull())
+            PortalShaderHolder(Api33NGateFactory.createOrNull())
         } else {
             PortalShaderHolder(null)
         }
@@ -828,7 +800,7 @@ fun AppIgnitionSequence(
             (lockupTopPx + total + AppIgnitionTokens.FilamentGapBelowWordmarkDp * density.density).toDp()
         }
 
-        // 1. Curtain + AGSL Portal / API 26–32 Fallback + Play-E 4-Facet Canvas (zero nested saveLayer!)
+        // 1. Curtain + AGSL Portal / API 26–32 Fallback + N 4-Facet Canvas (zero nested saveLayer!)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -857,7 +829,7 @@ fun AppIgnitionSequence(
                     }
                 )
                 .drawWithCache {
-                    val paths = buildPlayEFacetPaths(size, density.density)
+                    val paths = buildNFacetPaths(size, density.density)
                     val pearlBrush = Brush.verticalGradient(pearlColors, startY = paths.lockupTop, endY = paths.markBottom)
                     val bevelBrush = Brush.linearGradient(
                         bevelColors,
@@ -920,7 +892,7 @@ fun AppIgnitionSequence(
                             0f
                         }
 
-                        // Compute portal geometry once for both shader and zero-saveLayer E-bar ClipOp.Difference
+                        // Compute portal geometry once for both shader and zero-saveLayer N-facet ClipOp.Difference
                         // Safe off-screen defaults keep AGSL shader compiled from frame 0 with zero NaN or visible hole!
                         var finalCX = -9999f
                         var finalCY = -9999f
@@ -1018,7 +990,7 @@ fun AppIgnitionSequence(
                             }
                         }
 
-                        // Horizontal Lamp Strike (0 -> 320ms) aligned straight through Play apex
+                        // Horizontal Lamp Strike (0 -> 320ms) aligned straight through the N center
                         if (!reduceMotion && !isLowEnd && phase != AppIgnitionPhase.NON_HOME_EXIT && t <= 320f && !inExit) {
                             val strikeOut = AppIgnitionTokens.StrikeEase.transform((t / 190f).coerceIn(0f, 1f))
                             val strikeInA = (t / 85f).coerceIn(0f, 1f)
@@ -1037,22 +1009,22 @@ fun AppIgnitionSequence(
 
                         // Facet arrival & shutter anticipation (1.0 -> 0.986 right before exit)
                         val isFastWarm = phase == AppIgnitionPhase.NON_HOME_EXIT
-                        val pPlay = when {
+                        val pLeft = when {
                             reduceMotion || isLowEnd && inExit -> 1f
                             isFastWarm -> 1f
                             t <= 0f -> 0f
                             else -> AppIgnitionTokens.StrikeEase.transform(((t - 50f) / 210f).coerceIn(0f, 1f))
                         }
                         val stagger = if (isLowEnd) 18f else 28f
-                        val pET = when {
+                        val pDiagTop = when {
                             reduceMotion || isFastWarm -> 1f
                             else -> AppIgnitionTokens.StrikeEase.transform(((t - 100f) / 210f).coerceIn(0f, 1f))
                         }
-                        val pEM = when {
+                        val pDiagBot = when {
                             reduceMotion || isFastWarm -> 1f
                             else -> AppIgnitionTokens.StrikeEase.transform(((t - (100f + stagger)) / 210f).coerceIn(0f, 1f))
                         }
-                        val pEB = when {
+                        val pRight = when {
                             reduceMotion || isFastWarm -> 1f
                             else -> AppIgnitionTokens.StrikeEase.transform(((t - (100f + stagger * 2f)) / 210f).coerceIn(0f, 1f))
                         }
@@ -1070,33 +1042,33 @@ fun AppIgnitionSequence(
                         val pivotX = paths.svgLeft + paths.svgW * 0.5f
                         val pivotY = paths.svgTop + paths.svgH * 0.5f
 
-                        // Play chevron (hides early inside PORTAL_ZOOM so aperture takes over seamlessly)
-                        val playAlpha = pPlay * (if (inExit && !isLowEnd && !reduceMotion) 1f - smoothstep(0f, 0.12f, exitT) else 1f)
-                        if (playAlpha > 0.005f) {
+                        // N left stem (hides early inside PORTAL_ZOOM so aperture takes over seamlessly)
+                        val leftAlpha = pLeft * (if (inExit && !isLowEnd && !reduceMotion) 1f - smoothstep(0f, 0.12f, exitT) else 1f)
+                        if (leftAlpha > 0.005f) {
                             drawContext.canvas.save()
                             drawContext.canvas.translate(pivotX, pivotY)
                             drawContext.canvas.scale(combinedScale, combinedScale)
-                            drawContext.canvas.translate(-pivotX + lerp(-6f * density.density, 0f, pPlay), -pivotY)
+                            drawContext.canvas.translate(-pivotX + lerp(-6f * density.density, 0f, pLeft), -pivotY)
                             translate(underlayOffset.x, underlayOffset.y) {
-                                drawPath(paths.playOuter, underlayColor.copy(alpha = 0.45f * playAlpha))
+                                drawPath(paths.nLeft, underlayColor.copy(alpha = 0.45f * leftAlpha))
                             }
-                            drawPath(paths.playOuter, brush = pearlBrush, alpha = playAlpha)
+                            drawPath(paths.nLeft, brush = pearlBrush, alpha = leftAlpha)
                             if (!isLowEnd) {
-                                drawPath(paths.playOuter, brush = bevelBrush, alpha = playAlpha, style = bevelStroke)
+                                drawPath(paths.nLeft, brush = bevelBrush, alpha = leftAlpha, style = bevelStroke)
                             }
                             drawContext.canvas.restore()
                         }
 
-                        // 3 Sheared E-bars: solid rest -> curtain-masked parting shutter vanes (ZERO saveLayer, ClipOp.Difference!)
-                        val ePaths = arrayOf(paths.eTop, paths.eMid, paths.eBot)
-                        val eArrive = floatArrayOf(pET, pEM, pEB)
-                        val eFadeOut = floatArrayOf(
+                        // 3 remaining N facets: solid rest -> curtain-masked parting shutter vanes (ZERO saveLayer, ClipOp.Difference!)
+                        val nPaths = arrayOf(paths.nDiagTop, paths.nDiagBot, paths.nRight)
+                        val nArrive = floatArrayOf(pDiagTop, pDiagBot, pRight)
+                        val nFadeOut = floatArrayOf(
                             if (inExit && !isLowEnd) 1f - smoothstep(0.28f, 0.64f, exitT) else 1f,
                             if (inExit && !isLowEnd) 1f - smoothstep(0.32f, 0.68f, exitT) else 1f,
                             if (inExit && !isLowEnd) 1f - smoothstep(0.36f, 0.72f, exitT) else 1f
                         )
 
-                        if (inExit && !isLowEnd && !reduceMotion && eFadeOut[2] > 0.005f) {
+                        if (inExit && !isLowEnd && !reduceMotion && nFadeOut[2] > 0.005f) {
                             updatePortalAperturePath(
                                 apertureClipPath, finalCX, finalCY, triHW, triHH,
                                 targetHW, targetHH, morph, cornerR
@@ -1121,16 +1093,16 @@ fun AppIgnitionSequence(
                             )
                             clipPath(apertureClipPath, clipOp = ClipOp.Difference) {
                                 for (i in 0..2) {
-                                    val a = eArrive[i] * eFadeOut[i]
+                                    val a = nArrive[i] * nFadeOut[i]
                                     if (a <= 0.005f) continue
                                     translate(dxArr[i], dyArr[i]) {
                                         if (glowMix < 0.99f) {
-                                            drawPath(ePaths[i], brush = pearlBrush, alpha = a * (1f - glowMix))
+                                            drawPath(nPaths[i], brush = pearlBrush, alpha = a * (1f - glowMix))
                                         }
                                         if (glowMix > 0.01f) {
-                                            drawPath(ePaths[i], brush = vaneBrush, alpha = a * glowMix)
+                                            drawPath(nPaths[i], brush = vaneBrush, alpha = a * glowMix)
                                         }
-                                        drawPath(ePaths[i], brush = bevelBrush, alpha = a * 0.75f, style = bevelStroke)
+                                        drawPath(nPaths[i], brush = bevelBrush, alpha = a * 0.75f, style = bevelStroke)
                                     }
                                 }
                             }
@@ -1140,21 +1112,21 @@ fun AppIgnitionSequence(
                             drawContext.canvas.scale(combinedScale, combinedScale)
                             drawContext.canvas.translate(-pivotX, -pivotY)
                             for (i in 0..2) {
-                                val a = eArrive[i]
+                                val a = nArrive[i]
                                 if (a <= 0.005f) continue
-                                val arriveDx = lerp(14f * density.density, 0f, eArrive[i])
+                                val arriveDx = lerp(14f * density.density, 0f, nArrive[i])
                                 translate(arriveDx + underlayOffset.x, underlayOffset.y) {
-                                    drawPath(ePaths[i], underlayColor.copy(alpha = 0.45f * a))
+                                    drawPath(nPaths[i], underlayColor.copy(alpha = 0.45f * a))
                                 }
                                 translate(arriveDx, 0f) {
-                                    drawPath(ePaths[i], brush = pearlBrush, alpha = a)
+                                    drawPath(nPaths[i], brush = pearlBrush, alpha = a)
                                     if (!isLowEnd) {
-                                        drawPath(ePaths[i], brush = bevelBrush, alpha = a, style = bevelStroke)
+                                        drawPath(nPaths[i], brush = bevelBrush, alpha = a, style = bevelStroke)
                                     }
                                 }
                             }
 
-                            // Diagonal pearl specular sheen clipped tightly to assembled 4 facets
+                            // Diagonal pearl specular sheen clipped tightly to assembled 4 N facets
                             var sheenA = 0f
                             var sheenFrac = -0.6f
                             if (!reduceMotion && !isLowEnd && phase != AppIgnitionPhase.NON_HOME_EXIT) {
@@ -1179,7 +1151,7 @@ fun AppIgnitionSequence(
                                     }
                                 }
                             }
-                            if (sheenA > 0.01f && pEB > 0.7f) {
+                            if (sheenA > 0.01f && pRight > 0.7f) {
                                 clipPath(paths.unionClip) {
                                     val bandW = paths.svgW * 0.44f
                                     val bandX = paths.svgLeft + sheenFrac * paths.svgW - bandW * 0.5f
