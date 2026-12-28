@@ -58,12 +58,10 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.Forward10
-import androidx.compose.material.icons.outlined.Forward15
 import androidx.compose.material.icons.outlined.Forward30
 import androidx.compose.material.icons.outlined.Forward5
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Replay10
-import androidx.compose.material.icons.outlined.Replay15
 import androidx.compose.material.icons.outlined.Replay30
 import androidx.compose.material.icons.outlined.Replay5
 import androidx.compose.material.icons.outlined.SkipNext
@@ -797,7 +795,7 @@ private fun SeekIntervalButton(
 
     val icon = when (intervalSeconds) {
         5 -> if (isForward) Icons.Outlined.Forward5 else Icons.Outlined.Replay5
-        15 -> if (isForward) Icons.Outlined.Forward15 else Icons.Outlined.Replay15
+        15 -> if (isForward) Icons.Outlined.Forward10 else Icons.Outlined.Replay10
         30 -> if (isForward) Icons.Outlined.Forward30 else Icons.Outlined.Replay30
         else -> if (isForward) Icons.Outlined.Forward10 else Icons.Outlined.Replay10
     }
