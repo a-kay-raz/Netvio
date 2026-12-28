@@ -240,7 +240,12 @@ fun PlayerScreen(
             uiState.isEpisodeSelectorOpen -> viewModel.setEpisodeSelectorOpen(false)
             uiState.activeSidePanel != PlayerSidePanelType.NONE -> viewModel.closeSidePanel()
             uiState.isScreenLocked -> triggerShowUnlockButton()
-            else -> onBack()
+            else -> {
+                com.netvio.core.logs.NetvioLog.playerEvent(
+                    "Player back pressed: exiting"
+                )
+                onBack()
+            }
         }
     }
 
@@ -478,7 +483,7 @@ fun PlayerScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            viewModel.onExitPlayer()
+            viewModel.onExitPlayer("screen-disposed")
             (activity as? MainActivity)?.disableAutoPip()
         }
     }

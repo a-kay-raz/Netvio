@@ -6239,6 +6239,10 @@ class PlayerViewModel(
     }
 
     fun onAppStoppedWhileVisible() {
+        com.netvio.core.logs.NetvioLog.playerEvent(
+            "App stopped while player visible playing=" +
+                "${engine?.isPlaying?.value}"
+        )
         val live = engine
         if (live != null && live.isPlaying.value &&
             BackgroundPlaybackController.shouldKeepPlayingInBackground()
@@ -6256,6 +6260,7 @@ class PlayerViewModel(
     }
 
     fun onPipDismissed() {
+        com.netvio.core.logs.NetvioLog.playerEvent("PiP dismissed")
         onAppStoppedWhileVisible()
     }
 
@@ -7514,6 +7519,9 @@ class PlayerViewModel(
             }
 
             if (isActive) {
+                com.netvio.core.logs.NetvioLog.playerEvent(
+                    "Sleep timer fired: pausing (no exit)"
+                )
                 engine?.pause()
                 sleepFadeVolumeFactor = 1.0f
                 applyComposedVolume()
@@ -8297,9 +8305,19 @@ class PlayerViewModel(
         _uiState.update { it.copy(resumeNotice = null) }
     }
 
-    fun onExitPlayer() {
-        if (!hasExitedPlayer.compareAndSet(false, true)) return
-        com.netvio.core.logs.NetvioLog.playerEvent("Player exit")
+    fun onExitPlayer(reason: String = "unknown") {
+        if (!hasExitedPlayer.compareAndSet(false, true)) {
+            com.netvio.core.logs.NetvioLog.playerEvent(
+                "Player exit ignored (already exited) reason=$reason"
+            )
+            return
+        }
+        com.netvio.core.logs.NetvioLog.playerEvent(
+            "Player exit reason=$reason pos=" +
+                "${engine?.positionMs?.value} dur=" +
+                "${engine?.durationMs?.value} playing=" +
+                "${engine?.isPlaying?.value}"
+        )
         backgroundPlaybackActive = false
         stopBackgroundAudioService()
         BackgroundPlaybackController.clearCallbacks()
@@ -8981,7 +8999,7 @@ class PlayerViewModel(
     }
 
     override fun onCleared() {
-        onExitPlayer()
+        onExitPlayer("vm-cleared")
         super.onCleared()
     }
 }

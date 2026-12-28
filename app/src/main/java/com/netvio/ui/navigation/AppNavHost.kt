@@ -1035,6 +1035,9 @@ fun AppNavHost(
                         if (currentEntry != null && currentEntry.lifecycle.currentState != Lifecycle.State.RESUMED) {
                             return@PlayerScreen
                         }
+                        com.netvio.core.logs.NetvioLog.playerEvent(
+                            "Player nav pop requested"
+                        )
                         val popped = navController.popBackStack()
                         if (!popped) {
                             navController.navigateSafely(NavTab.HOME.route) {
