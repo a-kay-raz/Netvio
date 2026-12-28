@@ -586,15 +586,21 @@ fun SettingsRootScreen(
                     } else {
                         "Netvio (Production)"
                     }
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = Dimens.spacing12),
-                        contentAlignment = Alignment.Center
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
                             text = appVersionCaption,
                             style = AppTypography.labelSmall.tabularNumbers().copy(
+                                color = NetvioColors.TextWhite42
+                            )
+                        )
+                        Text(
+                            text = "by RAJA",
+                            style = AppTypography.labelSmall.copy(
                                 color = NetvioColors.TextWhite42
                             )
                         )
