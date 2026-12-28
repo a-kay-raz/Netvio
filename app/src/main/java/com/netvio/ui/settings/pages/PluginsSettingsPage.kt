@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -647,12 +648,41 @@ private fun Cs3Tab(
     val clipboardManager = LocalClipboardManager.current
     var expandedPluginIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    val pluginsByRepo = remember(repos, plugins) {
-        repos.map { repo -> repo to plugins.filter { it.repoUrl == repo.url } }
+    // Installed plugins live in their own section at the top; the
+    // repository lists below only show plugins that are not installed,
+    // so an installed plugin never appears twice.
+    val installedPlugins = remember(plugins) {
+        plugins.filter { it.installed }.distinctBy { it.id }.sortedBy { it.name.lowercase() }
     }
-    val orphanPlugins = remember(repos, plugins) {
+    val availablePlugins = remember(plugins) {
+        plugins.filter { !it.installed }
+    }
+    val pluginsByRepo = remember(repos, availablePlugins) {
+        repos.map { repo -> repo to availablePlugins.filter { it.repoUrl == repo.url } }
+    }
+    val orphanPlugins = remember(repos, availablePlugins) {
         val repoUrls = repos.map { it.url }.toSet()
-        plugins.filter { it.repoUrl !in repoUrls }
+        availablePlugins.filter { it.repoUrl !in repoUrls }
+    }
+
+    fun install(plugin: Cs3PluginState) {
+        viewModel.installPlugin(plugin) { success, msg ->
+            onStatusDialogChange(
+                if (success) {
+                    StatusDialogState.Success(msg ?: plugin.name)
+                } else {
+                    StatusDialogState.Error(msg ?: "Failed to install ${plugin.name}")
+                }
+            )
+        }
+    }
+
+    fun toggleProviders(pluginId: String) {
+        expandedPluginIds = if (expandedPluginIds.contains(pluginId)) {
+            expandedPluginIds - pluginId
+        } else {
+            expandedPluginIds + pluginId
+        }
     }
 
     fun addRepo(url: String) {
@@ -790,6 +820,28 @@ private fun Cs3Tab(
                     onCheckedChange = { viewModel.setAdultContentEnabled(it) }
                 )
             }
+        }
+
+        if (installedPlugins.isNotEmpty()) {
+            item(key = "installed-header") {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Installed (${installedPlugins.size})",
+                    style = AppGlassTypography.sectionLabel.copy(
+                        color = NetvioColors.TextWhite45
+                    ).tabularNumbers()
+                )
+            }
+            cs3PluginItems(
+                plugins = installedPlugins,
+                keyPrefix = "installed",
+                installingPluginIds = installingPluginIds,
+                expandedPluginIds = expandedPluginIds,
+                onToggleProviders = ::toggleProviders,
+                onInstall = ::install,
+                viewModel = viewModel,
+                onRequestRemove = onRequestRemovePlugin,
+            )
         }
 
         item {
@@ -964,14 +1016,14 @@ private fun Cs3Tab(
         item {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Plugins (${plugins.size})",
+                text = "Available plugins (${availablePlugins.size})",
                 style = AppGlassTypography.sectionLabel.copy(
                     color = NetvioColors.TextWhite45
                 ).tabularNumbers()
             )
         }
 
-        if (plugins.isEmpty()) {
+        if (availablePlugins.isEmpty()) {
             item {
                 Box(
                     modifier = Modifier
@@ -997,13 +1049,13 @@ private fun Cs3Tab(
                             )
                         }
                         Text(
-                            text = "No CS3 plugins available",
+                            text = if (installedPlugins.isEmpty()) "No CS3 plugins available" else "All plugins installed",
                             color = Color.White,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "Plugins from your repositories will appear here.",
+                            text = if (installedPlugins.isEmpty()) "Plugins from your repositories will appear here." else "Every plugin from your repositories is in the Installed section above.",
                             color = PluginsGlassTokens.TextSecondary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Normal
@@ -1026,42 +1078,22 @@ private fun Cs3Tab(
                             modifier = Modifier.padding(top = Dimens.spacing8)
                         )
                     }
-                    items(repoPlugins.distinctBy { it.id }, key = { "plugin:${it.id}" }) { plugin ->
-                        Cs3PluginRow(
-                            plugin = plugin,
-                            isInstalling = installingPluginIds.contains(plugin.id),
-                            providersExpanded = expandedPluginIds.contains(plugin.id),
-                            onToggleProviders = {
-                                expandedPluginIds = if (expandedPluginIds.contains(plugin.id)) {
-                                    expandedPluginIds - plugin.id
-                                } else {
-                                    expandedPluginIds + plugin.id
-                                }
-                            },
-                            onInstall = {
-                                viewModel.installPlugin(plugin) { success, msg ->
-                                    onStatusDialogChange(
-                                        if (success) {
-                                            StatusDialogState.Success(msg ?: plugin.name)
-                                        } else {
-                                            StatusDialogState.Error(msg ?: "Failed to install ${plugin.name}")
-                                        }
-                                    )
-                                }
-                            },
-                            viewModel = viewModel,
-                            onRequestRemove = { onRequestRemovePlugin(plugin) },
-                        )
-                        if (plugin != repoPlugins.lastOrNull()) {
-                            PluginsHairlineDivider()
-                        }
-                    }
+                    cs3PluginItems(
+                        plugins = repoPlugins,
+                        keyPrefix = "plugin",
+                        installingPluginIds = installingPluginIds,
+                        expandedPluginIds = expandedPluginIds,
+                        onToggleProviders = ::toggleProviders,
+                        onInstall = ::install,
+                        viewModel = viewModel,
+                        onRequestRemove = onRequestRemovePlugin,
+                    )
                 }
             }
             if (orphanPlugins.isNotEmpty()) {
-                item(key = "repo-header:installed") {
+                item(key = "repo-header:available") {
                     Text(
-                        text = "Installed",
+                        text = "Available",
                         style = AppTypography.bodyMedium.copy(
                             color = NetvioColors.TextWhite72,
                             fontWeight = FontWeight.Medium
@@ -1069,41 +1101,48 @@ private fun Cs3Tab(
                         modifier = Modifier.padding(top = Dimens.spacing8)
                     )
                 }
-                items(orphanPlugins.distinctBy { it.id }, key = { "plugin:${it.id}" }) { plugin ->
-                    Cs3PluginRow(
-                        plugin = plugin,
-                        isInstalling = installingPluginIds.contains(plugin.id),
-                        providersExpanded = expandedPluginIds.contains(plugin.id),
-                        onToggleProviders = {
-                            expandedPluginIds = if (expandedPluginIds.contains(plugin.id)) {
-                                expandedPluginIds - plugin.id
-                            } else {
-                                expandedPluginIds + plugin.id
-                            }
-                        },
-                        onInstall = {
-                            viewModel.installPlugin(plugin) { success, msg ->
-                                onStatusDialogChange(
-                                    if (success) {
-                                        StatusDialogState.Success(msg ?: plugin.name)
-                                    } else {
-                                        StatusDialogState.Error(msg ?: "Failed to install ${plugin.name}")
-                                    }
-                                )
-                            }
-                        },
-                        viewModel = viewModel,
-                        onRequestRemove = { onRequestRemovePlugin(plugin) },
-                    )
-                    if (plugin != orphanPlugins.lastOrNull()) {
-                        PluginsHairlineDivider()
-                    }
-                }
+                cs3PluginItems(
+                    plugins = orphanPlugins,
+                    keyPrefix = "plugin",
+                    installingPluginIds = installingPluginIds,
+                    expandedPluginIds = expandedPluginIds,
+                    onToggleProviders = ::toggleProviders,
+                    onInstall = ::install,
+                    viewModel = viewModel,
+                    onRequestRemove = onRequestRemovePlugin,
+                )
             }
         }
 
         item {
             Spacer(modifier = Modifier.height(36.dp))
+        }
+    }
+}
+
+private fun LazyListScope.cs3PluginItems(
+    plugins: List<Cs3PluginState>,
+    keyPrefix: String,
+    installingPluginIds: Set<String>,
+    expandedPluginIds: Set<String>,
+    onToggleProviders: (String) -> Unit,
+    onInstall: (Cs3PluginState) -> Unit,
+    viewModel: Cs3AddonsViewModel,
+    onRequestRemove: (Cs3PluginState) -> Unit,
+) {
+    val rows = plugins.distinctBy { it.id }
+    items(rows, key = { "$keyPrefix:${it.id}" }) { plugin ->
+        Cs3PluginRow(
+            plugin = plugin,
+            isInstalling = installingPluginIds.contains(plugin.id),
+            providersExpanded = expandedPluginIds.contains(plugin.id),
+            onToggleProviders = { onToggleProviders(plugin.id) },
+            onInstall = { onInstall(plugin) },
+            viewModel = viewModel,
+            onRequestRemove = { onRequestRemove(plugin) },
+        )
+        if (plugin != rows.lastOrNull()) {
+            PluginsHairlineDivider()
         }
     }
 }
