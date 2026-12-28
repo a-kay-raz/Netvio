@@ -2,6 +2,7 @@ package com.netvio.core.cs3
 
 import android.app.Activity
 import android.content.Context
+import com.netvio.core.logs.NetvioLog
 import com.netvio.core.network.DohDns
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -839,13 +840,36 @@ object Cs3Manager {
     }
 
     fun openPluginSettings(pluginId: String) {
-        val record = findRecord(pluginId)
-        if (record == null) {
-            Cs3PluginHost.settingsToast("Plugin settings unavailable: plugin not found")
-            return
-        }
-        scope.launch {
-            Cs3PluginHost.openSettings(pluginId, record.name)
+        // Nothing on this path may crash the app: host catches
+        // sync + async dialog failures, this catches the rest.
+        runCatching {
+            val record = findRecord(pluginId)
+            if (record == null) {
+                Cs3PluginHost.settingsToast(
+                    "Plugin settings unavailable: plugin not found",
+                )
+                return
+            }
+            scope.launch {
+                runCatching {
+                    Cs3PluginHost.openSettings(pluginId, record.name)
+                }.onFailure { t ->
+                    runCatching {
+                        NetvioLog.app(
+                            "E", "Cs3Settings",
+                            "settings fail " + record.name + ": " +
+                                t.javaClass.name + ": " + t.message,
+                        )
+                        t.stackTraceToString().lineSequence().take(40)
+                            .forEach {
+                                NetvioLog.app("E", "Cs3Settings", it)
+                            }
+                    }
+                    Cs3PluginHost.settingsToast(
+                        "Plugin settings unavailable",
+                    )
+                }
+            }
         }
     }
 }

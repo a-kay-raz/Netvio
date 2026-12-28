@@ -29,6 +29,7 @@ import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.plugins.PluginData
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.utils.extractorApis
+import com.netvio.core.logs.NetvioLog
 import com.netvio.core.network.DohDns
 import com.netvio.core.util.ImageHeaderRegistry
 import dalvik.system.DexClassLoader
@@ -68,7 +69,12 @@ internal object Cs3PluginHost {
         val supportedTypes: List<String>,
     )
 
-    private class Loaded(val file: File, val instance: BasePlugin, val providers: List<MainAPI>)
+    private class Loaded(
+        val file: File,
+        val instance: BasePlugin,
+        val providers: List<MainAPI>,
+        val loader: ClassLoader,
+    )
 
     // Strong reference is essential: CloudStreamApp and setContext
     // both keep a WeakReference, so a GC'd identity context makes
@@ -527,7 +533,7 @@ internal object Cs3PluginHost {
             runCatching { APIHolder.initAll() }
             extractorInitDone = true
         }
-        val lp = Loaded(file, instance, providers)
+        val lp = Loaded(file, instance, providers, loader)
         synchronized(loaded) { loaded[id] = lp }
         return lp
     }
@@ -986,8 +992,194 @@ internal object Cs3PluginHost {
             .map { e -> e.message ?: e.javaClass.simpleName }
             .distinct().joinToString(" <- ")
 
+    /** Full stack into App logs so a settings failure is diagnosable. */
+    private fun logSettingsFailure(pluginName: String, t: Throwable) {
+        runCatching {
+            NetvioLog.app(
+                "E", "Cs3Settings",
+                "settings fail " + pluginName + ": " +
+                    t.javaClass.name + ": " + t.message,
+            )
+            t.stackTraceToString().lineSequence().take(40)
+                .forEach { NetvioLog.app("E", "Cs3Settings", it) }
+        }
+    }
+
+    // ---- async settings crash guard ----------------------------------
+    // runCatching around open() only sees synchronous failures.
+    // Plugin settings dialogs fail ASYNC on the main thread:
+    // Compose composition runs on the next frame, DialogFragment
+    // show/onStart and lifecycleScope/Handler posts dispatch as
+    // later main-looper messages, and a toggle tap is later still.
+    // Any of those throwing (NoClassDefFoundError for a host class
+    // R8 obfuscated, missing shim class, resource NotFound) was an
+    // uncaught main-thread crash killing the app.
+    //
+    // Guard: a nested Looper.loop() posted BEFORE open() runs, so
+    // every message the plugin queues afterwards dispatches inside
+    // our try/catch. A caught failure logs the stack to App logs,
+    // toasts, dismisses the broken plugin fragment and keeps
+    // looping. A delayed sentinel ends the guard after the window
+    // (extended while a plugin fragment is still showing, so a
+    // late toggle tap stays covered, capped). The sentinel only
+    // throws while its generation is the live guard, so a stale
+    // sentinel dispatched by the outer loop is a no-op, never a
+    // crash. Background-thread/native plugin crashes cannot be
+    // caught this way; those need process isolation.
+    private class SettingsGuardStop : RuntimeException()
+
+    private val mainHandler =
+        android.os.Handler(android.os.Looper.getMainLooper())
+
+    @Volatile private var settingsGuardActive = false
+    @Volatile private var settingsGuardGeneration = 0
+    @Volatile private var settingsGuardStartedAt = 0L
+    @Volatile private var settingsGuardPluginName = ""
+
+    private fun hasPluginFragment(activity: Activity): Boolean {
+        val fm = (activity as?
+            androidx.fragment.app.FragmentActivity)
+            ?.supportFragmentManager ?: return false
+        val hostLoader = Cs3PluginHost::class.java.classLoader
+        return runCatching {
+            fm.fragments.any {
+                it.javaClass.classLoader !== hostLoader
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun dismissPluginFragments(activity: Activity) {
+        val fm = (activity as?
+            androidx.fragment.app.FragmentActivity)
+            ?.supportFragmentManager ?: return
+        val hostLoader = Cs3PluginHost::class.java.classLoader
+        val pluginFragments = runCatching {
+            fm.fragments.filter {
+                it.javaClass.classLoader !== hostLoader
+            }
+        }.getOrDefault(emptyList())
+        pluginFragments.forEach { frag ->
+            runCatching {
+                if (frag is androidx.fragment.app.DialogFragment) {
+                    frag.dismissAllowingStateLoss()
+                } else {
+                    fm.beginTransaction().remove(frag)
+                        .commitAllowingStateLoss()
+                }
+            }
+        }
+        runCatching { fm.executePendingTransactions() }
+    }
+
+    private fun scheduleSettingsGuardStop(
+        activity: Activity,
+        generation: Int,
+        delayMs: Long,
+    ) {
+        mainHandler.postDelayed({
+            if (!settingsGuardActive ||
+                generation != settingsGuardGeneration
+            ) {
+                return@postDelayed
+            }
+            val elapsed =
+                System.currentTimeMillis() - settingsGuardStartedAt
+            if (elapsed < SETTINGS_GUARD_MAX_MS &&
+                hasPluginFragment(activity)
+            ) {
+                scheduleSettingsGuardStop(
+                    activity, generation, SETTINGS_GUARD_EXTEND_MS,
+                )
+                return@postDelayed
+            }
+            throw SettingsGuardStop()
+        }, delayMs)
+    }
+
+    /** Main thread only; call before invoking plugin openSettings. */
+    private fun installSettingsGuard(
+        activity: Activity,
+        pluginName: String,
+    ) {
+        settingsGuardPluginName = pluginName
+        val generation = ++settingsGuardGeneration
+        if (!settingsGuardActive) {
+            settingsGuardStartedAt = System.currentTimeMillis()
+            mainHandler.post { runSettingsGuard(activity) }
+        }
+        scheduleSettingsGuardStop(
+            activity, generation, SETTINGS_GUARD_WINDOW_MS,
+        )
+    }
+
+    private fun runSettingsGuard(activity: Activity) {
+        if (settingsGuardActive) return
+        settingsGuardActive = true
+        var catches = 0
+        try {
+            while (true) {
+                try {
+                    android.os.Looper.loop()
+                } catch (_: SettingsGuardStop) {
+                    break
+                } catch (t: Throwable) {
+                    catches++
+                    logSettingsFailure(settingsGuardPluginName, t)
+                    settingsToast(
+                        "Plugin settings unavailable: " +
+                            failureReason(t),
+                    )
+                    // Posted, not inline: the crash may have
+                    // happened mid fragment transaction, where
+                    // removing fragments immediately throws.
+                    mainHandler.post {
+                        dismissPluginFragments(activity)
+                    }
+                    if (catches >= SETTINGS_GUARD_MAX_CATCHES) break
+                }
+            }
+        } finally {
+            settingsGuardActive = false
+        }
+    }
+
+    private fun installPluginFragmentFactory(activity: Activity) {
+        val fm = (activity as?
+            androidx.fragment.app.FragmentActivity)
+            ?.supportFragmentManager ?: return
+        if (fm.fragmentFactory is PluginFragmentFactory) return
+        runCatching { fm.fragmentFactory = PluginFragmentFactory() }
+    }
+
+    private class PluginFragmentFactory :
+        androidx.fragment.app.FragmentFactory() {
+        override fun instantiate(
+            classLoader: ClassLoader,
+            className: String,
+        ): androidx.fragment.app.Fragment {
+            try {
+                return super.instantiate(classLoader, className)
+            } catch (t: Throwable) {
+                val loaders = synchronized(loaded) {
+                    loaded.values.map { it.loader }
+                }
+                for (loader in loaders) {
+                    try {
+                        return super.instantiate(loader, className)
+                    } catch (_: Throwable) {
+                        // Try the next plugin loader.
+                    }
+                }
+                throw t
+            }
+        }
+    }
+
     /** Open the plugin's own settings UI on the UI thread. */
     fun openSettings(pluginId: String, pluginName: String): Boolean {
+        runCatching {
+            NetvioLog.app("I", "Cs3Settings", "open " + pluginName)
+        }
         val activity = activityRef?.get()
         if (activity == null) {
             settingsToast("Plugin settings unavailable: no active screen")
@@ -997,6 +1189,7 @@ internal object Cs3PluginHost {
             prepare()
             loadPlugin(pluginId, pluginName, null)
         } catch (t: Throwable) {
+            logSettingsFailure(pluginName, t)
             settingsToast("Plugin settings unavailable: " + failureReason(t))
             return false
         }
@@ -1009,6 +1202,10 @@ internal object Cs3PluginHost {
             // Plugins read CommonActivity.activity for their
             // dialog host; it can still point at a stale activity.
             CommonActivity.setActivityInstance(activity)
+            installPluginFragmentFactory(activity)
+            // Guard first: its looper message must be queued ahead
+            // of anything open() posts (dialog show, composition).
+            installSettingsGuard(activity, pluginName)
             runCatching {
                 open(activity)
                 // Plugin settings are usually a dialog fragment
@@ -1019,6 +1216,8 @@ internal object Cs3PluginHost {
                 (activity as? androidx.fragment.app.FragmentActivity)
                     ?.supportFragmentManager?.executePendingTransactions()
             }.onFailure {
+                logSettingsFailure(pluginName, it)
+                mainHandler.post { dismissPluginFragments(activity) }
                 settingsToast(
                     "Plugin settings unavailable: " + failureReason(it),
                 )
@@ -1026,4 +1225,9 @@ internal object Cs3PluginHost {
         }
         return true
     }
+
+    private const val SETTINGS_GUARD_WINDOW_MS = 120_000L
+    private const val SETTINGS_GUARD_EXTEND_MS = 60_000L
+    private const val SETTINGS_GUARD_MAX_MS = 15 * 60_000L
+    private const val SETTINGS_GUARD_MAX_CATCHES = 5
 }

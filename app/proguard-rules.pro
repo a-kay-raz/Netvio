@@ -13,61 +13,23 @@
 -keep class io.github.anilbeesetti.** { *; }
 -dontwarn io.github.anilbeesetti.**
 
-# AndroidX: plugin-visible packages kept whole (CS3 plugin
-# dex looks host classes up by name); app-only packages
-# (media3, navigation, room, datastore, palette, material
-# icons) shrink/obfuscate normally for APK size.
--keep class androidx.core.** { *; }
--keep class androidx.lifecycle.** { *; }
--keep class androidx.activity.** { *; }
--keep class androidx.fragment.** { *; }
--keep class androidx.appcompat.** { *; }
--keep class androidx.savedstate.** { *; }
--keep class androidx.collection.** { *; }
--keep class androidx.annotation.** { *; }
--keep class androidx.arch.core.** { *; }
--keep class androidx.compose.runtime.** { *; }
--keep class androidx.compose.ui.** { *; }
--keep class androidx.compose.foundation.** { *; }
--keep class androidx.compose.animation.** { *; }
--keep class androidx.compose.material3.** { *; }
--keep class androidx.recyclerview.** { *; }
--keep class androidx.viewpager2.** { *; }
--keep class androidx.coordinatorlayout.** { *; }
--keep class androidx.customview.** { *; }
--keep class androidx.drawerlayout.** { *; }
--keep class androidx.slidingpanelayout.** { *; }
--keep class androidx.emoji2.** { *; }
--keep class androidx.vectordrawable.** { *; }
--keep class androidx.transition.** { *; }
--keep class androidx.cursoradapter.** { *; }
--keep class androidx.loader.** { *; }
-# Plugin-visible AndroidX the settings dialog toggle path
-# touches (preference write, webview, custom tabs, layouts,
-# datastore): obfuscating/stripping these crashes on toggle.
--keep class androidx.preference.** { *; }
--keep class androidx.cardview.** { *; }
--keep class androidx.constraintlayout.** { *; }
--keep class androidx.webkit.** { *; }
--keep class androidx.browser.** { *; }
--keep class androidx.datastore.** { *; }
--keep class androidx.percentlayout.** { *; }
--keep class androidx.print.** { *; }
--keep class androidx.compose.material.* { *; }
--keep class androidx.compose.material.ripple.** { *; }
--keep interface androidx.preference.** { *; }
--keep interface androidx.webkit.** { *; }
--keep interface androidx.browser.** { *; }
--keep interface androidx.datastore.** { *; }
--keep interface androidx.compose.material.* { *; }
--keep interface androidx.core.** { *; }
--keep interface androidx.lifecycle.** { *; }
--keep interface androidx.fragment.** { *; }
--keep interface androidx.compose.runtime.** { *; }
--keep interface androidx.compose.ui.** { *; }
--keep interface androidx.compose.foundation.** { *; }
--keep interface androidx.compose.animation.** { *; }
--keep interface androidx.compose.material3.** { *; }
+# AndroidX: plugin dex looks host classes up by name, and the
+# exact surface a plugin settings screen touches is unknowable
+# ahead of time (icons, navigation, room, media3, palette,
+# concurrent, tracing...). An enumerated keep list obfuscated
+# everything not named -- e.g. androidx.compose.material.icons.**
+# (only material.* + ripple were kept) -- so plugin settings
+# crashed with NoClassDefFoundError, async in composition where
+# no try/catch around openSettings can see it. Keep all of
+# AndroidX whole, exactly like the StremBox host. APK size
+# tradeoff accepted: a settings crash is worse.
+-keep class androidx.** { *; }
+-keep interface androidx.** { *; }
+# Coil3: plugin Compose settings may build AsyncImage against
+# the host Coil; obfuscating it breaks that resolution.
+-keep class coil3.** { *; }
+-keep interface coil3.** { *; }
+-keep class com.google.common.** { *; }
 -dontwarn androidx.**
 -dontwarn androidx.compose.ui.tooling.**
 

@@ -69,10 +69,16 @@
 -keep class androidx.webkit.** { *; }
 -keep class androidx.browser.** { *; }
 -keep class androidx.datastore.** { *; }
--keep class androidx.compose.material.* { *; }
+-keep class androidx.compose.material.** { *; }
 -keep class androidx.compose.material.ripple.** { *; }
 -keep interface androidx.preference.** { *; }
 -keep interface androidx.webkit.** { *; }
 -keep interface androidx.browser.** { *; }
 -keep interface androidx.datastore.** { *; }
--keep interface androidx.compose.material.* { *; }
+-keep interface androidx.compose.material.** { *; }
+# All AndroidX whole (see app rules): enumerated keeps
+# obfuscated plugin-visible packages and crashed settings.
+-keep class androidx.** { *; }
+-keep interface androidx.** { *; }
+-keep class coil3.** { *; }
+-keep interface coil3.** { *; }
