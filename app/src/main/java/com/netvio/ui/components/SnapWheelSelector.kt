@@ -236,7 +236,7 @@ fun SnapWheelSelector(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(36.dp)
             .then(hairlineModifier),
         contentAlignment = Alignment.Center
     ) {
@@ -336,7 +336,7 @@ fun SnapWheelSelector(
                             text = option,
                             style = TextStyle(
                                 fontFamily = com.netvio.ui.theme.AppFontFamily,
-                                fontSize = 20.sp,
+                                fontSize = 17.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White
                             ),
@@ -344,7 +344,7 @@ fun SnapWheelSelector(
                             softWrap = false,
                             textAlign = TextAlign.Center
                         )
-                        Spacer(modifier = Modifier.height(3.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                         Box(
                             modifier = Modifier
                                 .size(3.5.dp)
