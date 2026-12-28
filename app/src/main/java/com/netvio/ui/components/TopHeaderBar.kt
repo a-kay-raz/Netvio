@@ -95,10 +95,14 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 
 /**
- * Washout mask for the header backdrop: full strength at the top, fading to
- * fully transparent at the bottom edge so the blur dissolves into the feed
- * with no hard line or seam. Applied only to the backdrop layer; header
- * content (wordmark, icons, avatar) is drawn outside it and stays opaque.
+ * Washout mask for the header backdrop: full strength through the header
+ * band, fading to fully transparent at the band's bottom edge so the blur
+ * dissolves with no hard line or seam. The backdrop container is exactly
+ * the header band (status-bar inset + bar height, `matchParentSize` of the
+ * wrap-content header Box), so the effect exists only inside that band and
+ * never overlays content below it. Applied only to the backdrop layer;
+ * header content (wordmark, icons, avatar) is drawn outside it and stays
+ * opaque.
  */
 private fun Modifier.headerWashoutMask(): Modifier = this
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -107,9 +111,9 @@ private fun Modifier.headerWashoutMask(): Modifier = this
         drawRect(
             brush = Brush.verticalGradient(
                 0.00f to Color.Black,
-                0.55f to Color.Black,
-                0.75f to Color.Black.copy(alpha = 0.62f),
-                0.88f to Color.Black.copy(alpha = 0.28f),
+                0.70f to Color.Black,
+                0.85f to Color.Black.copy(alpha = 0.50f),
+                0.94f to Color.Black.copy(alpha = 0.18f),
                 1.00f to Color.Transparent
             ),
             blendMode = BlendMode.DstIn
