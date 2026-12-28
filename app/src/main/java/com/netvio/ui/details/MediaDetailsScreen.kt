@@ -555,6 +555,7 @@ fun MediaDetailsScreen(
                         title = state?.title ?: initialTitle,
                         posterUrl = state?.posterUrl ?: initialPosterUrl,
                         logoUrl = resolvedLogo,
+                        isSeries = parsedType == MediaType.TV_SERIES || parsedType == MediaType.ANIME,
                         screenBg = screenBg,
                         onBack = onBack
                     )
@@ -2669,155 +2670,201 @@ private fun DetailsBackdropHero(
 }
 
 /**
- * Cinematic loading view with content logo (or clean title + calm progress fallback),
- * motion-safe breathing animation, atmospheric backdrop, and escapable back button.
+ * Skeleton loading view shaped like the details page itself: hero artwork,
+ * title, meta, Play + actions, overview, then episodes (series) or cast
+ * (movie). Known poster/title/logo render for real; the rest shimmers.
  */
 @Composable
 private fun MediaDetailsLoadingView(
     title: String?,
     posterUrl: String?,
     logoUrl: String?,
+    isSeries: Boolean,
     screenBg: Color,
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val reduceMotion = LocalReduceMotion.current
+    val perfMode = com.netvio.ui.theme.LocalGlassPerformanceMode.current
     val cleanTitle = remember(title) { title?.let { sanitizeTitle(it) }.orEmpty() }
-
-    val breatheAlpha: Float
-    val breatheScale: Float
-    if (reduceMotion) {
-        breatheAlpha = 1f
-        breatheScale = 1f
-    } else {
-        val infiniteTransition = rememberInfiniteTransition(label = "LoadingBreathe")
-        breatheAlpha = infiniteTransition.animateFloat(
-            initialValue = 0.82f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1400, easing = EaseInOutCubic),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "BreatheAlpha"
-        ).value
-        breatheScale = infiniteTransition.animateFloat(
-            initialValue = 0.985f,
-            targetValue = 1.015f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1400, easing = EaseInOutCubic),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "BreatheScale"
-        ).value
-    }
-
     val loadingBackdropHaze = remember { HazeState() }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
+    val shimmerAlpha: Float = if (reduceMotion || perfMode) {
+        0.09f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "SkeletonShimmer")
+        infiniteTransition.animateFloat(
+            initialValue = 0.05f,
+            targetValue = 0.14f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = EaseInOutCubic),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "SkeletonAlpha"
+        ).value
+    }
+    val blockColor = Color.White.copy(alpha = shimmerAlpha)
+
+    @Composable
+    fun SkeletonBlock(modifier: Modifier, radius: Dp = 8.dp) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .hazeSource(state = loadingBackdropHaze)
-                .background(screenBg)
-        ) {
-        // 1. Atmospheric Ambient Backdrop (Dimmed & Scrimmed)
-        if (!posterUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(posterUrl)
-                    .crossfade(250)
-                    .build(),
-                contentDescription = null,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = 0.16f },
-                contentScale = ContentScale.Crop
-            )
+            modifier = modifier.background(blockColor, RoundedCornerShape(radius))
+        )
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(screenBg)
+    ) {
+        val heroHeight = (maxHeight * 0.38f).coerceIn(240.dp, 340.dp)
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Hero: real poster when known, shimmer block otherwise
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                screenBg.copy(alpha = 0.82f),
-                                screenBg.copy(alpha = 0.94f),
-                                screenBg
-                            )
-                        )
+                    .fillMaxWidth()
+                    .height(heroHeight)
+                    .hazeSource(state = loadingBackdropHaze)
+            ) {
+                if (!posterUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(posterUrl)
+                            .crossfade(250)
+                            .build(),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
                     )
-            )
-        }
-        }
-
-        // 2. Optical Center Breathing Content Custom Logo (with title/spinner fallback)
-        var isLogoFailed by remember(logoUrl) { mutableStateOf(false) }
-
-        Box(
-            modifier = Modifier
-                .padding(horizontal = Dimens.spacing32)
-                .graphicsLayer {
-                    scaleX = breatheScale
-                    scaleY = breatheScale
-                    alpha = breatheAlpha
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            if (!logoUrl.isNullOrBlank() && !isLogoFailed) {
+                } else {
+                    SkeletonBlock(Modifier.fillMaxSize(), radius = 0.dp)
+                }
                 Box(
                     modifier = Modifier
-                        .size(width = 300.dp, height = 130.dp)
+                        .fillMaxSize()
                         .background(
-                            Brush.radialGradient(
+                            Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = 0.04f),
-                                    Color.Transparent
+                                    Color.Transparent,
+                                    screenBg.copy(alpha = 0.55f),
+                                    screenBg
                                 )
                             )
                         )
                 )
+            }
 
-                val loadingLogoRequest = rememberSharedClearLogoRequest(logoUrl, crossfadeMs = 260)
-                AsyncImage(
-                    model = loadingLogoRequest,
-                    contentDescription = cleanTitle,
-                    onError = { isLogoFailed = true },
-                    modifier = Modifier
-                        .heightIn(min = 40.dp, max = 76.dp)
-                        .widthIn(max = 260.dp),
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.Center
-                )
-            } else {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing16)
-                ) {
-                    if (cleanTitle.isNotBlank()) {
-                        Text(
-                            text = cleanTitle,
-                            style = AppTypography.headlineMedium,
-                            color = TextPrimary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        strokeWidth = 2.dp,
-                        color = TextWhite72,
-                        trackColor = Color.White.copy(alpha = 0.14f)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12)
+            ) {
+                // Title: real logo/text when known
+                var isLogoFailed by remember(logoUrl) { mutableStateOf(false) }
+                if (!logoUrl.isNullOrBlank() && !isLogoFailed) {
+                    val loadingLogoRequest = rememberSharedClearLogoRequest(logoUrl, crossfadeMs = 260)
+                    AsyncImage(
+                        model = loadingLogoRequest,
+                        contentDescription = cleanTitle,
+                        onError = { isLogoFailed = true },
+                        modifier = Modifier
+                            .heightIn(min = 40.dp, max = 64.dp)
+                            .widthIn(max = 260.dp),
+                        contentScale = ContentScale.Fit,
+                        alignment = Alignment.CenterStart
                     )
+                } else if (cleanTitle.isNotBlank()) {
+                    Text(
+                        text = cleanTitle,
+                        style = TextStyle(
+                            fontFamily = AppFontFamily,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    SkeletonBlock(Modifier.width(220.dp).height(30.dp))
+                }
+
+                Spacer(Modifier.height(Dimens.spacing12))
+                // Meta row: year · duration/seasons · genres + rating chips
+                Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)) {
+                    SkeletonBlock(Modifier.width(44.dp).height(14.dp), radius = 7.dp)
+                    SkeletonBlock(Modifier.width(64.dp).height(14.dp), radius = 7.dp)
+                    SkeletonBlock(Modifier.width(92.dp).height(14.dp), radius = 7.dp)
+                }
+                Spacer(Modifier.height(Dimens.spacing8))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SkeletonBlock(Modifier.width(58.dp).height(22.dp), radius = 11.dp)
+                    SkeletonBlock(Modifier.width(72.dp).height(22.dp), radius = 11.dp)
+                }
+
+                Spacer(Modifier.height(Dimens.spacing16))
+                // Play button + action squares
+                SkeletonBlock(Modifier.fillMaxWidth().height(52.dp), radius = 14.dp)
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    repeat(5) {
+                        SkeletonBlock(Modifier.size(46.dp), radius = 15.dp)
+                    }
+                }
+
+                Spacer(Modifier.height(Dimens.spacing16))
+                // Overview lines
+                SkeletonBlock(Modifier.fillMaxWidth().height(14.dp), radius = 7.dp)
+                Spacer(Modifier.height(Dimens.spacing8))
+                SkeletonBlock(Modifier.fillMaxWidth().height(14.dp), radius = 7.dp)
+                Spacer(Modifier.height(Dimens.spacing8))
+                SkeletonBlock(Modifier.fillMaxWidth(0.62f).height(14.dp), radius = 7.dp)
+
+                if (isSeries) {
+                    Spacer(Modifier.height(Dimens.spacing24))
+                    // Season selector
+                    SkeletonBlock(Modifier.width(150.dp).height(38.dp), radius = 19.dp)
+                    Spacer(Modifier.height(Dimens.spacing16))
+                    // Episode rows
+                    repeat(3) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            SkeletonBlock(Modifier.width(112.dp).height(63.dp), radius = 10.dp)
+                            Spacer(Modifier.width(Dimens.spacing12))
+                            Column {
+                                SkeletonBlock(Modifier.fillMaxWidth(0.8f).height(15.dp), radius = 7.dp)
+                                Spacer(Modifier.height(Dimens.spacing8))
+                                SkeletonBlock(Modifier.fillMaxWidth(0.5f).height(13.dp), radius = 6.dp)
+                            }
+                        }
+                        Spacer(Modifier.height(Dimens.spacing16))
+                    }
+                } else {
+                    Spacer(Modifier.height(Dimens.spacing24))
+                    // Cast row
+                    SkeletonBlock(Modifier.width(120.dp).height(18.dp), radius = 9.dp)
+                    Spacer(Modifier.height(Dimens.spacing12))
+                    Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spacing16)) {
+                        repeat(4) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .background(blockColor, CircleShape)
+                                )
+                                Spacer(Modifier.height(Dimens.spacing4))
+                                SkeletonBlock(Modifier.width(64.dp).height(12.dp), radius = 6.dp)
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        // 3. Persistent escapable Back Button during slow metadata/provider loads (matches loaded top-right orb)
+        // Back button stays escapable during slow loads
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
