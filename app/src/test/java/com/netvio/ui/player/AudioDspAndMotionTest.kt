@@ -45,6 +45,34 @@ class AudioDspAndMotionTest {
     }
 
     @Test
+    fun testDefaultVolumeBoostOnlyWhenBothOff() {
+        assertEquals(5.0f, AudioDspMath.DEFAULT_VOLUME_BOOST_DB, EPSILON)
+        // Both off: default lift.
+        assertEquals(
+            5.0f,
+            AudioDspMath.getVolumeBoostDb(DialogueBoostLevel.OFF, false),
+            EPSILON,
+        )
+        // Night on: no default lift stacked on Night makeup.
+        assertEquals(
+            0.0f,
+            AudioDspMath.getVolumeBoostDb(DialogueBoostLevel.OFF, true),
+            EPSILON,
+        )
+        // Dialogue on: dialogue makeup only, no stacking.
+        assertEquals(
+            3.0f,
+            AudioDspMath.getVolumeBoostDb(DialogueBoostLevel.LOW, false),
+            EPSILON,
+        )
+        assertEquals(
+            9.0f,
+            AudioDspMath.getVolumeBoostDb(DialogueBoostLevel.HIGH, true),
+            EPSILON,
+        )
+    }
+
+    @Test
     fun testMbcDynamicMakeupGainAllocation() {
         val highGains = AudioDspMath.getPreEqGains(DialogueBoostLevel.HIGH)
 

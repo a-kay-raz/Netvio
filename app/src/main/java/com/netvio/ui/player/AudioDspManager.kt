@@ -27,6 +27,10 @@ object AudioDspMath {
     val PRE_EQ_GAINS_MED = floatArrayOf(-9.0f, -3.0f, 4.5f, 7.0f, 3.5f, -3.0f)
     val PRE_EQ_GAINS_HIGH = floatArrayOf(-12.0f, -4.5f, 6.0f, 10.0f, 5.0f, -5.0f)
 
+    // Default loudness lift when dialogue boost and
+    // Night mode are both off, limiter-capped at T_LIM.
+    const val DEFAULT_VOLUME_BOOST_DB = 5.0f
+
     // Makeup gain per dialogue level (dB): overall loudness
     // lift on top of the EQ shape, limiter-capped at T_LIM.
     fun getMakeupGainDb(level: DialogueBoostLevel): Float = when (level) {
@@ -34,6 +38,18 @@ object AudioDspMath {
         DialogueBoostLevel.LOW -> 3.0f
         DialogueBoostLevel.MEDIUM -> 6.0f
         DialogueBoostLevel.HIGH -> 9.0f
+    }
+
+    // Volume lift for the current DSP state: default
+    // lift only when both features are off; otherwise
+    // the dialogue makeup alone, never stacked.
+    fun getVolumeBoostDb(
+        level: DialogueBoostLevel,
+        nightModeDrc: Boolean,
+    ): Float = if (level == DialogueBoostLevel.OFF && !nightModeDrc) {
+        DEFAULT_VOLUME_BOOST_DB
+    } else {
+        getMakeupGainDb(level)
     }
 
     // 3-band Multi-Band Compressor Parameters

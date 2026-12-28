@@ -538,8 +538,8 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         surfaceView?.let { exo.setVideoSurfaceView(it) }
         exo.addListener(playerListener)
         player = exo
-        // Dialogue boost / Night DRC attach to the audio
-        // session (no-op while both are off).
+        // DSP attaches to the audio session (default
+        // volume lift when boost and Night are off).
         applyAudioDsp()
         return exo
     }
@@ -1517,7 +1517,8 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     // (DynamicsProcessing PreEQ + 3-band MBC + limiter,
     // legacy Equalizer/LoudnessEnhancer fallback) on the
     // player's audio session, same parameters the old
-    // Netvio player used. Both off releases the effects.
+    // Netvio player used. Both off applies the default
+    // volume lift; passthrough applies no DSP.
     override fun setAudioDsp(
         dialogueBoostLevel: Int,
         nightModeDrc: Boolean,
@@ -1533,11 +1534,20 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
             audioDspManager.setAudioSessionId(sessionId)
         }
+        // Bitstream passthrough: no DSP at all.
         audioDspManager.updateParameters(
-            boostLevel = dspBoostLevel,
-            nightModeDrc = dspNightMode,
-            volumeBoostDb = com.netvio.ui.player.AudioDspMath
-                .getMakeupGainDb(dspBoostLevel),
+            boostLevel = if (audioPassthrough) {
+                DialogueBoostLevel.OFF
+            } else {
+                dspBoostLevel
+            },
+            nightModeDrc = !audioPassthrough && dspNightMode,
+            volumeBoostDb = if (audioPassthrough) {
+                0.0f
+            } else {
+                com.netvio.ui.player.AudioDspMath
+                    .getVolumeBoostDb(dspBoostLevel, dspNightMode)
+            },
         )
     }
 

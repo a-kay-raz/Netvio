@@ -369,8 +369,9 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
             m.setOptionString("tls-ca-file", caFile.path)
         }
         m.init()
-        // Dialogue boost / Night DRC filter chain picked
-        // before init (empty = no filters, the default).
+        // DSP filter chain picked before init (default
+        // volume lift when boost and Night are off;
+        // empty only for passthrough).
         val af = audioFilterChain()
         if (af.isNotEmpty()) {
             m.setPropertyString("af", af)
@@ -1482,17 +1483,21 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     override fun setAudioPassthrough(enabled: Boolean) {
         audioPassthrough = enabled
         if (mpv == null) return
+        val af = audioFilterChain()
         mpvExec { m ->
             m.setPropertyString(
                 "audio-spdif",
                 if (enabled) "ac3,eac3,dts,dts-hd,truehd" else "",
             )
+            // Passthrough clears the DSP chain; turning
+            // it off restores the current chain.
+            m.setPropertyString("af", af)
         }
     }
 
     // Dialogue boost + Night DRC, live via the af
-    // filter chain; both off clears it back to no
-    // filters.
+    // filter chain; both off applies the default
+    // volume lift instead.
     override fun setAudioDsp(
         dialogueBoostLevel: Int,
         nightModeDrc: Boolean,
@@ -1512,7 +1517,10 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     // fast 5 ms attack, makeup x2.5 / +8 dB so quiet
     // dialogue stays audible). Both on = EQ first, then compression,
     // same order as the old DynamicsProcessing chain.
+    // Both off = default +5 dB volume lift only, never
+    // stacked with dialogue makeup. Passthrough = no DSP.
     private fun audioFilterChain(): String {
+        if (audioPassthrough) return ""
         val parts = mutableListOf<String>()
         val gains = when (dspBoostLevel) {
             1 -> floatArrayOf(-6f, -1.5f, 2.5f, 4.5f, 2f, -1.5f)
@@ -1538,11 +1546,15 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
             }
             parts += "volume=${makeupDb}dB"
         }
+        if (gains == null && !dspNightMode) {
+            // Default volume lift, matching Exo input gain.
+            parts += "volume=5dB"
+        }
         if (dspNightMode) {
             parts += "acompressor=threshold=0.04:ratio=6" +
                 ":attack=5:release=400:makeup=2.5:knee=4"
         }
-        if (gains != null || dspNightMode) {
+        if (parts.isNotEmpty()) {
             // Ceiling -1.5 dBFS, same as Exo limiter.
             parts += "alimiter=limit=0.841:attack=2:release=80"
         }
