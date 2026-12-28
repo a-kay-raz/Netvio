@@ -599,7 +599,7 @@ fun SettingsRootScreen(
                             )
                         )
                         Text(
-                            text = "by RAJA",
+                            text = "KingEmperor",
                             style = AppTypography.labelSmall.copy(
                                 color = NetvioColors.TextWhite42
                             )
