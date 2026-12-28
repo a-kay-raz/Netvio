@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -47,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -58,7 +60,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import coil3.request.transformations
 import com.netvio.ui.components.AppAsyncImage
+import com.netvio.ui.util.PosterBlurTransformation
 import com.netvio.core.model.EpisodeItem
 import com.netvio.ui.components.VelvetAlertDialog
 import com.netvio.ui.util.UserError
@@ -127,6 +133,31 @@ fun PlayerScreen(
     val engineVideoSize by viewModel.videoSize.collectAsState()
     val videoWidth = engineVideoSize?.width ?: 0
     val videoHeight = engineVideoSize?.height ?: 0
+
+    // Startup backdrop latch: until the first frame is on screen the
+    // SurfaceView is an opaque black rectangle, so the blurred-poster
+    // backdrop (Layer 1.5, above the surface) covers it. Latches on
+    // playing + decoded video size; a stream that never reports a size
+    // (audio-only) still releases it after a short playing grace.
+    // A fresh load (startup, source switch, next episode) re-arms it;
+    // mid-playback buffering/seek never does, so the paused frame and
+    // the breathing logo stay as they were there.
+    var hasFirstFrame by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.isPlaying, engineVideoSize) {
+        if (uiState.isPlaying) {
+            if (engineVideoSize != null) {
+                hasFirstFrame = true
+            } else {
+                delay(1200L)
+                hasFirstFrame = true
+            }
+        }
+    }
+    LaunchedEffect(uiState.isLoading, uiState.isPlaying) {
+        if (uiState.isLoading && !uiState.isPlaying) {
+            hasFirstFrame = false
+        }
+    }
 
     // Fill scale must match the actual player box, not the
     // raw display: cutout/inset/pip-sized windows differ
@@ -329,7 +360,7 @@ fun PlayerScreen(
         }
     }
 
-    // Forced Immersive Landscape Setup & Teardown (pure #000000 AMOLED canvas including cutout band)
+    // Forced Immersive Landscape Setup & Teardown (AMOLED canvas incl. cutout band)
     DisposableEffect(activity) {
         val window = activity?.window
         val originalOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -344,9 +375,13 @@ fun PlayerScreen(
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        // Hide status & navigation bars (immersive sticky) + extend pure black into display cutout
+        // Hide status & navigation bars (immersive sticky) + extend into
+        // display cutout. Window bg is a near-black tint, not pure black:
+        // it is what shows before the first Compose frame (nav fade,
+        // rotation), and pure black there read as a black box flash.
+        // The root Box still paints the playback letterbox pure black.
         if (window != null) {
-            window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
+            window.setBackgroundDrawable(ColorDrawable(0xFF0B0D12.toInt()))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val lp = window.attributes
                 lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -564,26 +599,6 @@ fun PlayerScreen(
         // Player glass is tint-only: no haze/blur pass over the video
         // surface (haze never captures the SurfaceView hole-punch).
         Box(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.fillMaxSize()) {
-        // Layer 0: Startup Backdrop
-        val showBackdrop = (!uiState.isPlaying && uiState.currentPositionMs == 0L) || uiState.isLoading
-        if (showBackdrop && !uiState.backdropUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = uiState.backdropUrl,
-                contentDescription = null, // decorative
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = 0.35f }
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.50f))
-            )
-        }
-
-        }
         // Layer 1: Engine video surface. Both engines render
         // into a SurfaceView; aspect sizing is done here
         // (HW+ mediacodec_embed and Exo need view sizing,
@@ -670,6 +685,83 @@ fun PlayerScreen(
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.25f))
             )
+        }
+
+        // Layer 1.5: Startup/loading backdrop, ABOVE the surface.
+        // Before the first frame the SurfaceView is an opaque black
+        // rectangle (default 16:9 box); a backdrop behind it (the old
+        // Layer 0) was hidden by that box, so startup showed a black
+        // box with the breathing logo on top. This layer covers the
+        // surface with the blurred backdrop/poster (backdropUrl
+        // already falls back to the poster in the ViewModel), dimmed,
+        // and fades out on first frame/playing (hasFirstFrame latch).
+        // No haze/graphicsLayer/clip touches the SurfaceView itself;
+        // the blur is a load-time Coil transformation on the image.
+        // Enter is instant (no fade-in over the black box); the dark
+        // gradient base is always painted, so even before the image
+        // loads — or with no artwork at all — there is no pure-black
+        // rectangle. Gestures/controls/logo all sit above this layer.
+        AnimatedVisibility(
+            visible = !hasFirstFrame && !isInPip,
+            enter = EnterTransition.None,
+            exit = fadeOut(animationSpec = tween(500))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF232733),
+                                Color(0xFF14161D),
+                                Color(0xFF0B0D12)
+                            )
+                        )
+                    )
+            ) {
+                val backdropUrl = uiState.backdropUrl?.takeIf { it.isNotBlank() }
+                if (backdropUrl != null) {
+                    val backdropRequest = remember(backdropUrl) {
+                        ImageRequest.Builder(context)
+                            .data(backdropUrl)
+                            .crossfade(300)
+                            .transformations(
+                                PosterBlurTransformation(
+                                    targetWidthPx = 96,
+                                    radius = 5,
+                                    passes = 3
+                                )
+                            )
+                            .build()
+                    }
+                    AsyncImage(
+                        model = backdropRequest,
+                        contentDescription = null, // decorative
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            // Slight overscale hides blur edge bleed.
+                            .graphicsLayer {
+                                scaleX = 1.06f
+                                scaleY = 1.06f
+                            }
+                    )
+                }
+                // Dim + vignette so the title logo and HUD stay legible.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.55f),
+                                    Color.Black.copy(alpha = 0.35f),
+                                    Color.Black.copy(alpha = 0.65f)
+                                )
+                            )
+                        )
+                )
+            }
         }
         }
 
@@ -979,7 +1071,9 @@ fun PlayerScreen(
             // when loading ends in failure, so the logo never blocks it)
             if (showLoadingLogo && !isEpisodeOverlayActive && !uiState.isScreenLocked && activeError == null) {
                 BreathingTitleLogo(
-                    title = uiState.mediaTitle,
+                    // Nav title until the ViewModel publishes its own,
+                    // so the logo/text is there from the first frame.
+                    title = uiState.mediaTitle.ifBlank { mediaTitle.orEmpty() },
                     logoUrl = uiState.logoUrl,
                     isP2p = uiState.isP2pStream,
                     p2pPhaseLabel = uiState.p2pPhaseLabel,
