@@ -9,6 +9,7 @@ import coil3.request.ImageRequest
 import coil3.request.transformations
 import com.netvio.core.addons.AddonRepository
 import com.netvio.core.addons.CatalogMetadataMediator
+import com.netvio.core.addons.defaultOnHome
 import com.netvio.core.model.CatalogRow
 import com.netvio.core.model.MediaItem
 import com.netvio.core.model.MediaType
@@ -420,18 +421,34 @@ class HomeViewModel(
         classifyCatalogItem(item, rowTitle)
 
     init {
-        var lastPluginName: String? = null
+        var lastCs3Key: String? = null
         viewModelScope.launch {
-            // Home reloads when the active plugin changes, when the saved
-            // catalog preferences change, AND when the installed addon set
-            // changes (add / remove / enable / disable). Without the addon
-            // set, removing an addon never reloaded Home: the prefs cleanup
-            // is a no-op when that addon had no saved preferences, so the
-            // removed addon's rails stayed on screen until a manual refresh.
-            // The key only covers manifestUrl + enabled, so a manifest
-            // content refresh does not trigger a reload.
+            // Home reloads when the installed CS3 plugin/section set
+            // changes, when the saved catalog preferences change, AND when
+            // the installed addon set changes (add / remove / enable /
+            // disable). Without the addon set, removing an addon never
+            // reloaded Home: the prefs cleanup is a no-op when that addon
+            // had no saved preferences, so the removed addon's rails
+            // stayed on screen until a manual refresh. The keys only cover
+            // identity + enabled, so a content refresh does not trigger a
+            // reload.
             combine(
-                repository.activePlugin,
+                com.netvio.core.cs3.Cs3Manager.plugins
+                    .map { plugins ->
+                        plugins
+                            .filter { it.installed }
+                            .sortedBy { it.id }
+                            .joinToString(",") { "${it.id}:${it.enabled}" }
+                    }
+                    .distinctUntilChanged(),
+                com.netvio.core.cs3.Cs3Manager.knownSections
+                    .map { sections ->
+                        sections
+                            .map { "${it.pluginId}:${it.providerName}:${it.sectionName}" }
+                            .sorted()
+                            .joinToString(",")
+                    }
+                    .distinctUntilChanged(),
                 preferencesRepository.catalogPreferences,
                 addonRepository.uiState
                     .map { state ->
@@ -440,11 +457,11 @@ class HomeViewModel(
                             .joinToString(",") { "${it.manifestUrl}:${it.enabled}" }
                     }
                     .distinctUntilChanged()
-            ) { plugin, _, _ ->
-                plugin.name
-            }.collect { pluginName ->
-                if (lastPluginName != pluginName) {
-                    lastPluginName = pluginName
+            ) { cs3Key, sectionsKey, _, _ ->
+                "$cs3Key|$sectionsKey"
+            }.collect { cs3Key ->
+                if (lastCs3Key != cs3Key) {
+                    lastCs3Key = cs3Key
                     _selectedTab.value = HomeFilterTab.ALL
                 }
                 loadCatalog()
@@ -502,10 +519,10 @@ class HomeViewModel(
         val clearJob = viewModelScope.launch {
             continueWatchingMutationMutex.withLock {
                 if (!undoRequestedBeforeCommit) {
-                    // Clear every provider, not just the active plugin: the Home
-                    // list shows all providers, and the stored rows are TMDB items
-                    // (provider "tmdb"), so scoping the dismiss to the active
-                    // plugin's name matched zero rows and Clear did nothing.
+                    // Clear every provider: the Home list shows all
+                    // providers, and the stored rows are TMDB items
+                    // (provider "tmdb"), so scoping the dismiss to one
+                    // provider name matched zero rows and Clear did nothing.
                     affectedIds = libraryRepository.clearContinueWatching(null)
                 }
             }
@@ -812,8 +829,24 @@ class HomeViewModel(
             // The network fetch below replaces it with fresh rows.
             val diskRows = HomeCatalogDiskCache.load(getApplication())
             if (!diskRows.isNullOrEmpty()) {
-                processAndEmitRows(diskRows)
-                if (!coroutineContext.isActive) return
+                // The disk snapshot was filtered by the preferences (and
+                // defaults) at save time; re-filter by the current ones so
+                // a row the user hid since, or one that is off by default
+                // now, never paints even for the first frame. Keyless rows
+                // are always shown.
+                val preferences = try {
+                    preferencesRepository.getCatalogPreferences()
+                } catch (_: Exception) {
+                    emptyMap()
+                }
+                val visibleDiskRows = diskRows.filter { row ->
+                    val key = row.catalogKey ?: return@filter true
+                    preferences[key]?.onHome ?: defaultOnHome(key)
+                }
+                if (visibleDiskRows.isNotEmpty()) {
+                    processAndEmitRows(visibleDiskRows)
+                    if (!coroutineContext.isActive) return
+                }
             }
         }
         progressiveOffset = 0
@@ -869,8 +902,8 @@ class HomeViewModel(
      * cache for an instant first paint, once with fresh network rows.
      */
     private suspend fun processAndEmitRows(rows: List<CatalogRow>) {
-        // 2. Deterministic provider + session seed ensures carousel & feed change per provider and launch
-        val currentProvider = repository.activePlugin.value.name
+        // 2. Deterministic session seed ensures carousel & feed change per launch
+        val currentProvider = "netvio"
         val providerHash = currentProvider.hashCode().toLong()
         val sessionIdx = AppSessionManager.getSessionIndex().toLong()
         val combinedSeed = (providerHash * 37L) xor (sessionIdx * 10007L)

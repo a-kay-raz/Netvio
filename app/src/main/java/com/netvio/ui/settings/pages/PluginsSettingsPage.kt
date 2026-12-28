@@ -1,13 +1,10 @@
 package com.netvio.ui.settings.pages
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -15,10 +12,9 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,7 +26,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -51,92 +46,77 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import android.content.Intent
-import android.net.Uri
 import com.netvio.core.addons.ManagedAddon
 import com.netvio.core.addons.addonTransportBaseUrl
-import com.netvio.core.model.PluginManifest
-import com.netvio.ui.settings.PluginManagerViewModel
+import com.netvio.core.cs3.Cs3Manager
+import com.netvio.core.cs3.Cs3PluginState
+import com.netvio.core.cs3.Cs3Repo
+import com.netvio.ui.components.AppAsyncImage
+import com.netvio.ui.settings.Cs3AddonsViewModel
 import com.netvio.ui.settings.plugins.*
-import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.AppGlassTypography
 import com.netvio.ui.theme.AppTypography
 import com.netvio.ui.theme.Dimens
-import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalReduceMotion
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.ShapeFull
 import com.netvio.ui.theme.ShapeL
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
 import com.netvio.ui.theme.rememberCenteredContentPadding
 import com.netvio.ui.theme.tabularNumbers
+import com.netvio.ui.util.findActivity
 import kotlinx.coroutines.launch
-import java.net.URLEncoder
 
-enum class PluginsTab(val label: String) {
-    REPOSITORIES("Repositories"),
-    ADDONS("Addons"),
-    SCRAPERS("Scrapers")
+enum class Cs3AddonsTab(val label: String) {
+    CS3("CS3"),
+    ADDONS("Addons")
 }
 
 /**
- * Screen 1: The Hub ("Plugins & Addons").
- * High-performance virtualized architecture with:
- * - Fixed Top Bar (Back & spinning Refresh button + compact title fade)
- * - Collapsible Headline & 3-Column Metric Summary Row with 2dp segmented bar
- * - HorizontalPager supporting fluid left/right swiping between tabs
- * - Dynamic sliding & resizing white underline tracking pager touch drag
- * - Fully virtualized LazyColumns per tab for 120 FPS buttery smooth scrolling
- * - 100% white-on-dark monochrome status language (NO red, green, orange, yellow, gold)
+ * "CS3 & Addons" settings page (route "settings/plugins").
+ *
+ * CS3 tab: CloudStream repositories and their plugins/providers.
+ * Addons tab: Stremio addon management, kept as it was.
  */
 @Composable
 fun PluginsSettingsPage(
     onBack: () -> Unit,
-    onNavigateToRepo: ((String) -> Unit)? = null,
-    viewModel: PluginManagerViewModel = viewModel(),
+    viewModel: Cs3AddonsViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
     val isAmoled = LocalAmoledMode.current
     val reduceMotion = LocalReduceMotion.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
-    val installedPlugins by viewModel.installedPlugins.collectAsState()
-    val providerRepos by viewModel.providerRepos.collectAsState()
-    val repositoryUrls by viewModel.repositoryUrls.collectAsState()
+    val cs3Repos by viewModel.cs3Repos.collectAsState()
+    val cs3Plugins by viewModel.cs3Plugins.collectAsState()
+    val adultContentEnabled by viewModel.adultContentEnabled.collectAsState()
     val addonsUiState by viewModel.addonsUiState.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
-    val testingIds by viewModel.testingPluginIds.collectAsState()
-    val healthMap by viewModel.pluginHealthMap.collectAsState()
+    val addingRepo by viewModel.addingRepo.collectAsState()
+    val installingPluginIds by viewModel.installingPluginIds.collectAsState()
     val p2pStreamsEnabled by viewModel.p2pStreamsEnabled.collectAsState()
     val hasActiveDebrid by viewModel.hasActiveDebrid.collectAsState()
 
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { PluginsTab.entries.size })
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { Cs3AddonsTab.entries.size })
 
     var repoUrlInput by rememberSaveable { mutableStateOf("") }
     var addonUrlInput by rememberSaveable { mutableStateOf("") }
-    var scraperSearchQuery by rememberSaveable { mutableStateOf("") }
 
     var statusDialogState by remember { mutableStateOf<StatusDialogState?>(null) }
     var alreadyInstalledAlert by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var repoToDelete by remember { mutableStateOf<String?>(null) }
-    var pluginToDelete by remember { mutableStateOf<PluginManifest?>(null) }
+    var repoToDelete by remember { mutableStateOf<Cs3Repo?>(null) }
+    var pluginToRemove by remember { mutableStateOf<Cs3PluginState?>(null) }
     var addonToDelete by remember { mutableStateOf<ManagedAddon?>(null) }
-    var isSyncingOfficial by remember { mutableStateOf(false) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
 
-    // Segmented progress numbers
-    val totalAvailableScrapers = remember(providerRepos, installedPlugins) {
-        val repoScraperIds = providerRepos.flatMap { it.plugins }.map { it.id }.toSet()
-        val installedIds = installedPlugins.map { it.id }.toSet()
-        (repoScraperIds + installedIds).size
-    }
-    val downloadedCount = installedPlugins.count { it.isEnabled }
-    val disabledCount = installedPlugins.count { !it.isEnabled }
-    val notDownloadedCount = (totalAvailableScrapers - installedPlugins.size).coerceAtLeast(0)
+    val installedCs3Count = cs3Plugins.count { it.installed }
+    val enabledCs3Count = cs3Plugins.count { it.installed && it.enabled }
+    val disabledCs3Count = installedCs3Count - enabledCs3Count
+    val availableCs3Count = (cs3Plugins.size - installedCs3Count).coerceAtLeast(0)
 
     val pageBg = if (isAmoled) PluginsGlassTokens.AmoledBackground else PluginsGlassTokens.BaseDarkBackground
     val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -174,22 +154,6 @@ fun PluginsSettingsPage(
 
     val collapseFraction = (-collapseOffsetPx / maxCollapsePx).coerceIn(0f, 1f)
 
-    // Live filtering for scrapers tab (matching name, description, types, and language)
-    val filteredScrapers = remember(installedPlugins, scraperSearchQuery) {
-        val base = installedPlugins.distinctBy { it.id }
-        if (scraperSearchQuery.isBlank()) {
-            base
-        } else {
-            val q = scraperSearchQuery.trim().lowercase()
-            base.filter { p ->
-                p.name.lowercase().contains(q) ||
-                p.description.lowercase().contains(q) ||
-                p.supportedTypes.any { it.lowercase().contains(q) } ||
-                p.id.lowercase().contains(q)
-            }
-        }
-    }
-
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -224,7 +188,7 @@ fun PluginsSettingsPage(
                     )
 
                     Text(
-                        text = "Plugins & addons",
+                        text = "CS3 & addons",
                         style = TextStyle(
                             fontFamily = com.netvio.ui.theme.AppHeadingFontFamily,
                             color = Color.White,
@@ -239,7 +203,7 @@ fun PluginsSettingsPage(
                         onClick = {
                             try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
                             statusDialogState = StatusDialogState.Installing
-                            viewModel.updateAllReposAndAddons { success, msg ->
+                            viewModel.refreshAll { success, msg ->
                                 statusDialogState = if (success) {
                                     StatusDialogState.Success(msg)
                                 } else {
@@ -247,24 +211,24 @@ fun PluginsSettingsPage(
                                 }
                             }
                         },
-                        contentDescription = "Update all repositories and addons",
+                        contentDescription = "Refresh CS3 repositories and addons",
                         isLoading = isRefreshing,
                         size = 40.dp
                     )
                 }
             }
 
-            // 2. Collapsible Header Area (GPU-driven collapse without re-measuring inner text)
-            PluginsCollapsibleSummaryHeader(
+            // 2. Collapsible Header Area
+            Cs3AddonsCollapsibleSummaryHeader(
                 collapseFraction = collapseFraction,
-                downloadedCount = downloadedCount,
-                disabledCount = disabledCount,
-                notDownloadedCount = notDownloadedCount,
-                repoCount = repositoryUrls.size,
+                installedCs3Count = installedCs3Count,
+                enabledCs3Count = enabledCs3Count,
+                disabledCs3Count = disabledCs3Count,
+                availableCs3Count = availableCs3Count,
                 addonCount = addonsUiState.addons.size,
             )
 
-            // 3. Tab Row: Repositories / Addons / Scrapers with GPU sliding white underline
+            // 3. Tab Row: CS3 / Addons with sliding white underline
             HubTabRow(
                 pagerState = pagerState,
                 onSelectTab = { tab ->
@@ -276,7 +240,7 @@ fun PluginsSettingsPage(
                 reduceMotion = reduceMotion
             )
 
-            // 4. Horizontal Pager (Virtualized per-page LazyColumns)
+            // 4. Horizontal Pager (virtualized per-page LazyColumns)
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier
@@ -284,25 +248,23 @@ fun PluginsSettingsPage(
                     .weight(1f)
             ) { page ->
                 when (page) {
-                    0 -> PluginsRepositoriesTab(
+                    0 -> Cs3Tab(
                         navBarBottomInset = navBarBottomInset,
                         repoUrlInput = repoUrlInput,
                         onRepoUrlInputChange = { repoUrlInput = it },
-                        repositoryUrls = repositoryUrls,
-                        providerRepos = providerRepos,
+                        repos = cs3Repos,
+                        plugins = cs3Plugins,
+                        adultContentEnabled = adultContentEnabled,
+                        addingRepo = addingRepo,
+                        installingPluginIds = installingPluginIds,
                         statusDialogState = statusDialogState,
                         onStatusDialogChange = { statusDialogState = it },
                         onAlreadyInstalledAlert = { title, msg -> alreadyInstalledAlert = title to msg },
-                        isSyncingOfficial = isSyncingOfficial,
-                        onSyncingOfficialChange = { isSyncingOfficial = it },
-                        isRefreshing = isRefreshing,
-                        p2pStreamsEnabled = p2pStreamsEnabled,
-                        hasActiveDebrid = hasActiveDebrid,
                         viewModel = viewModel,
-                        onNavigateToRepo = onNavigateToRepo,
                         onRequestDeleteRepo = { repoToDelete = it },
+                        onRequestRemovePlugin = { pluginToRemove = it },
                     )
-                    1 -> PluginsAddonsTab(
+                    1 -> AddonsTab(
                         navBarBottomInset = navBarBottomInset,
                         addonUrlInput = addonUrlInput,
                         onAddonUrlInputChange = { addonUrlInput = it },
@@ -316,17 +278,6 @@ fun PluginsSettingsPage(
                         viewModel = viewModel,
                         onShowToast = { toastMessage = it },
                         onRequestDeleteAddon = { addonToDelete = it },
-                    )
-                    2 -> PluginsScrapersTab(
-                        navBarBottomInset = navBarBottomInset,
-                        scraperSearchQuery = scraperSearchQuery,
-                        onScraperSearchQueryChange = { scraperSearchQuery = it },
-                        installedPlugins = installedPlugins,
-                        filteredScrapers = filteredScrapers,
-                        testingIds = testingIds,
-                        healthMap = healthMap,
-                        viewModel = viewModel,
-                        onRequestDeletePlugin = { pluginToDelete = it },
                     )
                 }
             }
@@ -364,24 +315,24 @@ fun PluginsSettingsPage(
         )
     }
 
-    PluginsConfirmationModals(
+    Cs3AddonsConfirmationModals(
         repoToDelete = repoToDelete,
-        pluginToDelete = pluginToDelete,
+        pluginToRemove = pluginToRemove,
         addonToDelete = addonToDelete,
         viewModel = viewModel,
         onClearRepo = { repoToDelete = null },
-        onClearPlugin = { pluginToDelete = null },
+        onClearPlugin = { pluginToRemove = null },
         onClearAddon = { addonToDelete = null },
     )
 }
 
 @Composable
-private fun PluginsCollapsibleSummaryHeader(
+private fun Cs3AddonsCollapsibleSummaryHeader(
     collapseFraction: Float,
-    downloadedCount: Int,
-    disabledCount: Int,
-    notDownloadedCount: Int,
-    repoCount: Int,
+    installedCs3Count: Int,
+    enabledCs3Count: Int,
+    disabledCs3Count: Int,
+    availableCs3Count: Int,
     addonCount: Int,
 ) {
     Box(
@@ -412,7 +363,7 @@ private fun PluginsCollapsibleSummaryHeader(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                 Text(
-                    text = "Plugins",
+                    text = "CS3",
                     style = AppTypography.displaySmall.copy(
                         color = NetvioColors.TextWhite96,
                         fontWeight = FontWeight.Medium,
@@ -441,7 +392,7 @@ private fun PluginsCollapsibleSummaryHeader(
                         verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)
                     ) {
                         Text(
-                            text = "${downloadedCount + disabledCount}",
+                            text = "$installedCs3Count",
                             style = AppTypography.headlineMedium.copy(
                                 color = NetvioColors.TextWhite96,
                                 fontSize = 28.sp,
@@ -449,27 +400,7 @@ private fun PluginsCollapsibleSummaryHeader(
                             ).tabularNumbers()
                         )
                         Text(
-                            text = "Active scrapers",
-                            style = AppTypography.labelSmall.copy(
-                                color = NetvioColors.TextWhite45
-                            )
-                        )
-                    }
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)
-                    ) {
-                        Text(
-                            text = "$repoCount",
-                            style = AppTypography.headlineMedium.copy(
-                                color = NetvioColors.TextWhite96,
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Medium
-                            ).tabularNumbers()
-                        )
-                        Text(
-                            text = "Linked repos",
+                            text = "CS3 plugins",
                             style = AppTypography.labelSmall.copy(
                                 color = NetvioColors.TextWhite45
                             )
@@ -504,27 +435,27 @@ private fun PluginsCollapsibleSummaryHeader(
                         .clip(RoundedCornerShape(1.dp))
                         .background(NetvioColors.HairlineDivider)
                 ) {
-                    val total = (downloadedCount + disabledCount + notDownloadedCount).coerceAtLeast(1).toFloat()
-                    if (downloadedCount > 0) {
+                    val total = (enabledCs3Count + disabledCs3Count + availableCs3Count).coerceAtLeast(1).toFloat()
+                    if (enabledCs3Count > 0) {
                         Box(
                             modifier = Modifier
-                                .weight(downloadedCount / total)
+                                .weight(enabledCs3Count / total)
                                 .fillMaxHeight()
                                 .background(Color.White.copy(alpha = 0.88f))
                         )
                     }
-                    if (disabledCount > 0) {
+                    if (disabledCs3Count > 0) {
                         Box(
                             modifier = Modifier
-                                .weight(disabledCount / total)
+                                .weight(disabledCs3Count / total)
                                 .fillMaxHeight()
                                 .background(Color.White.copy(alpha = 0.30f))
                         )
                     }
-                    if (notDownloadedCount > 0) {
+                    if (availableCs3Count > 0) {
                         Box(
                             modifier = Modifier
-                                .weight(notDownloadedCount / total)
+                                .weight(availableCs3Count / total)
                                 .fillMaxHeight()
                                 .background(Color.White.copy(alpha = 0.14f))
                         )
@@ -532,7 +463,7 @@ private fun PluginsCollapsibleSummaryHeader(
                 }
 
                 Text(
-                    text = "$downloadedCount active, $disabledCount disabled, $notDownloadedCount available",
+                    text = "$enabledCs3Count enabled, $disabledCs3Count disabled, $availableCs3Count available",
                     style = AppTypography.labelMedium.copy(
                         color = NetvioColors.TextWhite72
                     ).tabularNumbers()
@@ -543,24 +474,24 @@ private fun PluginsCollapsibleSummaryHeader(
 }
 
 @Composable
-private fun PluginsConfirmationModals(
-    repoToDelete: String?,
-    pluginToDelete: PluginManifest?,
+private fun Cs3AddonsConfirmationModals(
+    repoToDelete: Cs3Repo?,
+    pluginToRemove: Cs3PluginState?,
     addonToDelete: ManagedAddon?,
-    viewModel: PluginManagerViewModel,
+    viewModel: Cs3AddonsViewModel,
     onClearRepo: () -> Unit,
     onClearPlugin: () -> Unit,
     onClearAddon: () -> Unit,
 ) {
-    // Modal: Delete Repository Confirmation
-    repoToDelete?.let { url ->
+    // Modal: Delete CS3 Repository Confirmation
+    repoToDelete?.let { repo ->
         PluginsSharedGlassDialog(
             title = "Delete repository?",
-            message = "This will remove repository \"$url\" and its registered scrapers.",
+            message = "This will remove repository \"${repo.name}\" and its CS3 plugins.",
             confirmText = "Delete",
             dismissText = "Cancel",
             onConfirm = {
-                viewModel.removeRepository(url)
+                viewModel.removeRepo(repo.url)
                 onClearRepo()
             },
             onDismiss = onClearRepo,
@@ -579,28 +510,38 @@ private fun PluginsConfirmationModals(
                         tint = Color.White,
                         modifier = Modifier.size(20.dp)
                     )
-                    Text(
-                        text = url,
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Column {
+                        Text(
+                            text = repo.name,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = repo.url,
+                            color = PluginsGlassTokens.TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         )
     }
 
-    // Modal: Uninstall Scraper Confirmation
-    pluginToDelete?.let { manifest ->
+    // Modal: Remove CS3 Plugin Confirmation
+    pluginToRemove?.let { plugin ->
         PluginsSharedGlassDialog(
-            title = "Uninstall ${manifest.name}?",
-            message = "This will remove the provider from active resolution.",
-            confirmText = "Uninstall",
+            title = "Remove ${plugin.name}?",
+            message = "This will uninstall the CS3 plugin and its providers.",
+            confirmText = "Remove",
             dismissText = "Cancel",
             onConfirm = {
-                viewModel.uninstallPlugin(manifest) { _ -> }
+                viewModel.removePlugin(plugin.id)
                 onClearPlugin()
             },
             onDismiss = onClearPlugin,
@@ -621,13 +562,13 @@ private fun PluginsConfirmationModals(
                     )
                     Column {
                         Text(
-                            text = manifest.name,
+                            text = plugin.name,
                             color = Color.White,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "v${manifest.versionName.ifBlank { manifest.version.toString() }}",
+                            text = "v${plugin.installedVersion ?: plugin.version}",
                             color = PluginsGlassTokens.TextSecondary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Normal
@@ -686,27 +627,50 @@ private fun PluginsConfirmationModals(
 }
 
 @Composable
-private fun PluginsRepositoriesTab(
+private fun Cs3Tab(
     navBarBottomInset: androidx.compose.ui.unit.Dp,
     repoUrlInput: String,
     onRepoUrlInputChange: (String) -> Unit,
-    repositoryUrls: Set<String>,
-    providerRepos: List<PluginManagerViewModel.ProviderRepoInfo>,
+    repos: List<Cs3Repo>,
+    plugins: List<Cs3PluginState>,
+    adultContentEnabled: Boolean,
+    addingRepo: Boolean,
+    installingPluginIds: Set<String>,
     statusDialogState: StatusDialogState?,
     onStatusDialogChange: (StatusDialogState?) -> Unit,
     onAlreadyInstalledAlert: (String, String) -> Unit,
-    isSyncingOfficial: Boolean,
-    onSyncingOfficialChange: (Boolean) -> Unit,
-    isRefreshing: Boolean,
-    p2pStreamsEnabled: Boolean,
-    hasActiveDebrid: Boolean,
-    viewModel: PluginManagerViewModel,
-    onNavigateToRepo: ((String) -> Unit)?,
-    onRequestDeleteRepo: (String) -> Unit,
+    viewModel: Cs3AddonsViewModel,
+    onRequestDeleteRepo: (Cs3Repo) -> Unit,
+    onRequestRemovePlugin: (Cs3PluginState) -> Unit,
 ) {
-    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val clipboardManager = LocalClipboardManager.current
+    var expandedPluginIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    val pluginsByRepo = remember(repos, plugins) {
+        repos.map { repo -> repo to plugins.filter { it.repoUrl == repo.url } }
+    }
+    val orphanPlugins = remember(repos, plugins) {
+        val repoUrls = repos.map { it.url }.toSet()
+        plugins.filter { it.repoUrl !in repoUrls }
+    }
+
+    fun addRepo(url: String) {
+        onStatusDialogChange(StatusDialogState.Installing)
+        viewModel.addRepo(url) { success, msg ->
+            onStatusDialogChange(
+                if (success) {
+                    onRepoUrlInputChange("")
+                    StatusDialogState.Success(msg ?: url)
+                } else {
+                    StatusDialogState.Error(
+                        message = msg ?: "Failed to add repository",
+                        onRetry = { addRepo(url) }
+                    )
+                }
+            )
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -731,7 +695,7 @@ private fun PluginsRepositoriesTab(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "ADD REPOSITORY",
+                    text = "ADD CS3 REPOSITORY",
                     style = TextStyle(
                         fontFamily = com.netvio.ui.theme.AppSmallFontFamily,
                         color = PluginsGlassTokens.TextTertiary,
@@ -741,7 +705,7 @@ private fun PluginsRepositoriesTab(
                     )
                 )
                 Text(
-                    text = "Supports Netvio Official Plugins & Nuvio-compatible JS repositories. Tap Sync below for official curated sources.",
+                    text = "Add a CloudStream (CS3) repository URL to install its providers.",
                     style = TextStyle(
                         fontFamily = com.netvio.ui.theme.AppFontFamily,
                         color = PluginsGlassTokens.TextSecondary,
@@ -764,127 +728,68 @@ private fun PluginsRepositoriesTab(
                 )
 
                 val installButtonState = when {
-                    statusDialogState is StatusDialogState.Installing -> InstallButtonState.BUSY
+                    addingRepo || statusDialogState is StatusDialogState.Installing -> InstallButtonState.BUSY
                     repoUrlInput.isNotBlank() -> InstallButtonState.READY
                     else -> InstallButtonState.EMPTY
                 }
 
                 PluginsInstallButton(
                     state = installButtonState,
-                    label = "Install repository",
+                    label = "Add repository",
                     onClick = {
                         val url = repoUrlInput.trim()
                         if (url.isNotBlank()) {
-                            if (repositoryUrls.contains(url)) {
+                            if (repos.any { it.url.equals(url, ignoreCase = true) }) {
                                 onAlreadyInstalledAlert(
-                                    "Repository Already Installed",
-                                    "The repository \"$url\" is already installed on your device."
+                                    "Repository Already Added",
+                                    "The repository \"$url\" is already added on your device."
                                 )
                             } else {
                                 try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
-                                onStatusDialogChange(StatusDialogState.Installing)
-                                viewModel.addRepository(url) { success, msg ->
-                                    onStatusDialogChange(
-                                        if (success) {
-                                            onRepoUrlInputChange("")
-                                            StatusDialogState.Success(msg ?: url)
-                                        } else {
-                                            StatusDialogState.Error(
-                                                message = msg ?: "Failed to add repository",
-                                                onRetry = {
-                                                    onStatusDialogChange(StatusDialogState.Installing)
-                                                    viewModel.addRepository(url) { s, m ->
-                                                        onStatusDialogChange(
-                                                            if (s) {
-                                                                onRepoUrlInputChange("")
-                                                                StatusDialogState.Success(m ?: url)
-                                                            } else {
-                                                                StatusDialogState.Error(m ?: "Failed to add repository")
-                                                            }
-                                                        )
-                                                    }
-                                                }
-                                            )
-                                        }
-                                    )
-                                }
+                                addRepo(url)
                             }
                         }
                     }
                 )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(PluginsGlassTokens.RadiusPill))
-                        .background(PluginsGlassTokens.GlassFill)
-                        .border(
-                            PluginsGlassTokens.HairlineWidth,
-                            PluginsGlassTokens.HairlineBorder,
-                            RoundedCornerShape(PluginsGlassTokens.RadiusPill)
-                        )
-                        .pluginsPressable(enabled = !isSyncingOfficial, scaleDown = 0.98f) {
-                            try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
-                            onSyncingOfficialChange(true)
-                            onStatusDialogChange(StatusDialogState.Installing)
-                            viewModel.syncCommunityRepository { success, msg ->
-                                onSyncingOfficialChange(false)
-                                onStatusDialogChange(
-                                    if (success) {
-                                        StatusDialogState.Success(msg ?: "Official repositories installed")
-                                    } else {
-                                        StatusDialogState.Error(msg ?: "Failed to sync repositories")
-                                    }
-                                )
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (isSyncingOfficial) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "Syncing...",
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Outlined.Refresh,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Sync official repositories",
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
             }
         }
 
         item {
-            P2pStreamPreferenceCard(
-                p2pEnabled = p2pStreamsEnabled,
-                hasActiveDebrid = hasActiveDebrid,
-                onToggle = { enabled ->
-                    try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
-                    viewModel.setP2pStreamsEnabled(enabled)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(ShapeL)
+                    .background(NetvioColors.SurfaceLow)
+                    .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeL)
+                    .pluginsPressable(role = Role.Switch) { viewModel.setAdultContentEnabled(!adultContentEnabled) }
+                    .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)
+                ) {
+                    Text(
+                        text = "Adult content",
+                        style = AppTypography.bodyMedium.copy(
+                            color = NetvioColors.TextWhite96,
+                            fontWeight = FontWeight.Medium
+                        )
+                    )
+                    Text(
+                        text = "Show adult CS3 providers and content",
+                        style = AppTypography.bodySmall.copy(
+                            color = NetvioColors.TextWhite54
+                        )
+                    )
                 }
-            )
+
+                PluginsGlassToggle(
+                    checked = adultContentEnabled,
+                    onCheckedChange = { viewModel.setAdultContentEnabled(it) }
+                )
+            }
         }
 
         item {
@@ -895,22 +800,19 @@ private fun PluginsRepositoriesTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Installed (${repositoryUrls.size})",
+                    text = "Repositories (${repos.size})",
                     style = AppGlassTypography.sectionLabel.copy(
                         color = NetvioColors.TextWhite45
                     ).tabularNumbers()
                 )
 
-                if (repositoryUrls.isNotEmpty()) {
+                if (repos.isNotEmpty()) {
                     Box(
                         modifier = Modifier
                             .defaultMinSize(minHeight = Dimens.minTouchTarget)
-                            .pluginsPressable(enabled = !isRefreshing, scaleDown = 0.98f) {
+                            .pluginsPressable(scaleDown = 0.98f) {
                                 try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
-                                onStatusDialogChange(StatusDialogState.Installing)
-                                viewModel.updateAllReposAndAddons { success, msg ->
-                                    onStatusDialogChange(if (success) StatusDialogState.Success(msg) else StatusDialogState.Error(msg))
-                                }
+                                viewModel.refreshRepos()
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -932,13 +834,13 @@ private fun PluginsRepositoriesTab(
                                 horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Sync,
+                                    imageVector = Icons.Outlined.Refresh,
                                     contentDescription = null,
                                     tint = Color.White,
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Text(
-                                    text = "Update all",
+                                    text = "Refresh",
                                     style = AppTypography.labelSmall.copy(
                                         color = NetvioColors.TextWhite96,
                                         fontWeight = FontWeight.Medium
@@ -951,7 +853,7 @@ private fun PluginsRepositoriesTab(
             }
         }
 
-        if (repositoryUrls.isEmpty()) {
+        if (repos.isEmpty()) {
             item {
                 Box(
                     modifier = Modifier
@@ -977,13 +879,13 @@ private fun PluginsRepositoriesTab(
                             )
                         }
                         Text(
-                            text = "No repositories yet",
+                            text = "No CS3 repositories yet",
                             color = Color.White,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "Add a repository URL above to discover scrapers.",
+                            text = "Add a repository URL above to discover CS3 providers.",
                             color = PluginsGlassTokens.TextSecondary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Normal
@@ -992,21 +894,15 @@ private fun PluginsRepositoriesTab(
                 }
             }
         } else {
-            val repoList = repositoryUrls.toList()
-            items(repoList.distinct(), key = { it }) { url ->
-                val repoInfo = providerRepos.find { it.url == url }
-                val repoName = repoInfo?.name ?: url.substringAfterLast("/").substringBefore(".json").ifBlank { url }
-                val host = remember(url) {
-                    url.removePrefix("https://").removePrefix("http://").substringBefore("/")
+            items(repos.distinctBy { it.url }, key = { "repo:${it.url}" }) { repo ->
+                val repoPluginCount = plugins.count { it.repoUrl == repo.url }
+                val host = remember(repo.url) {
+                    repo.url.removePrefix("https://").removePrefix("http://").substringBefore("/")
                 }
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .pluginsPressable(scaleDown = 0.98f) {
-                            val encoded = URLEncoder.encode(url, "UTF-8")
-                            onNavigateToRepo?.invoke("settings/plugins/repo/$encoded")
-                        }
                         .padding(vertical = Dimens.spacing8),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
@@ -1023,7 +919,7 @@ private fun PluginsRepositoriesTab(
                         verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)
                     ) {
                         Text(
-                            text = repoName,
+                            text = repo.name.ifBlank { host },
                             style = AppTypography.bodyLarge.copy(
                                 color = NetvioColors.TextWhite96,
                                 fontWeight = FontWeight.Medium
@@ -1032,7 +928,7 @@ private fun PluginsRepositoriesTab(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${repoInfo?.plugins?.size ?: 0} scrapers — $host",
+                            text = "$repoPluginCount plugins — $host",
                             style = AppTypography.bodySmall.copy(
                                 color = NetvioColors.TextWhite54
                             ).tabularNumbers(),
@@ -1046,49 +942,162 @@ private fun PluginsRepositoriesTab(
                             .size(Dimens.minTouchTarget)
                             .clip(CircleShape)
                             .pluginsPressable(scaleDown = 0.98f) {
-                                try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
-                                onStatusDialogChange(StatusDialogState.Installing)
-                                viewModel.updateRepositoryAndPlugins(url) { success, msg ->
-                                    onStatusDialogChange(if (success) StatusDialogState.Success(msg) else StatusDialogState.Error(msg))
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Sync,
-                            contentDescription = "Update repository plugins",
-                            tint = NetvioColors.TextWhite72,
-                            modifier = Modifier.size(Dimens.iconM)
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(Dimens.minTouchTarget)
-                            .clip(CircleShape)
-                            .pluginsPressable(scaleDown = 0.98f) {
-                                onRequestDeleteRepo(url)
+                                onRequestDeleteRepo(repo)
                             },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Delete,
-                            contentDescription = "Delete",
+                            contentDescription = "Delete repository",
                             tint = NetvioColors.TextWhite45,
                             modifier = Modifier.size(Dimens.iconM)
                         )
                     }
-
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowForwardIos,
-                        contentDescription = "Open",
-                        tint = Color.White.copy(alpha = 0.35f),
-                        modifier = Modifier.size(13.dp)
-                    )
                 }
 
-                if (url != repoList.lastOrNull()) {
+                if (repo != repos.lastOrNull()) {
                     PluginsHairlineDivider()
+                }
+            }
+        }
+
+        item {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Plugins (${plugins.size})",
+                style = AppGlassTypography.sectionLabel.copy(
+                    color = NetvioColors.TextWhite45
+                ).tabularNumbers()
+            )
+        }
+
+        if (plugins.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 36.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .pluginsRowGlass(shape = RoundedCornerShape(PluginsGlassTokens.RadiusProviderIcon)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Extension,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                        Text(
+                            text = "No CS3 plugins available",
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Plugins from your repositories will appear here.",
+                            color = PluginsGlassTokens.TextSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Normal
+                        )
+                    }
+                }
+            }
+        } else {
+            pluginsByRepo.forEach { (repo, repoPlugins) ->
+                if (repoPlugins.isNotEmpty()) {
+                    item(key = "repo-header:${repo.url}") {
+                        Text(
+                            text = repo.name.ifBlank { repo.url },
+                            style = AppTypography.bodyMedium.copy(
+                                color = NetvioColors.TextWhite72,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = Dimens.spacing8)
+                        )
+                    }
+                    items(repoPlugins.distinctBy { it.id }, key = { "plugin:${it.id}" }) { plugin ->
+                        Cs3PluginRow(
+                            plugin = plugin,
+                            isInstalling = installingPluginIds.contains(plugin.id),
+                            providersExpanded = expandedPluginIds.contains(plugin.id),
+                            onToggleProviders = {
+                                expandedPluginIds = if (expandedPluginIds.contains(plugin.id)) {
+                                    expandedPluginIds - plugin.id
+                                } else {
+                                    expandedPluginIds + plugin.id
+                                }
+                            },
+                            onInstall = {
+                                viewModel.installPlugin(plugin) { success, msg ->
+                                    onStatusDialogChange(
+                                        if (success) {
+                                            StatusDialogState.Success(msg ?: plugin.name)
+                                        } else {
+                                            StatusDialogState.Error(msg ?: "Failed to install ${plugin.name}")
+                                        }
+                                    )
+                                }
+                            },
+                            viewModel = viewModel,
+                            onRequestRemove = { onRequestRemovePlugin(plugin) },
+                        )
+                        if (plugin != repoPlugins.lastOrNull()) {
+                            PluginsHairlineDivider()
+                        }
+                    }
+                }
+            }
+            if (orphanPlugins.isNotEmpty()) {
+                item(key = "repo-header:installed") {
+                    Text(
+                        text = "Installed",
+                        style = AppTypography.bodyMedium.copy(
+                            color = NetvioColors.TextWhite72,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        modifier = Modifier.padding(top = Dimens.spacing8)
+                    )
+                }
+                items(orphanPlugins.distinctBy { it.id }, key = { "plugin:${it.id}" }) { plugin ->
+                    Cs3PluginRow(
+                        plugin = plugin,
+                        isInstalling = installingPluginIds.contains(plugin.id),
+                        providersExpanded = expandedPluginIds.contains(plugin.id),
+                        onToggleProviders = {
+                            expandedPluginIds = if (expandedPluginIds.contains(plugin.id)) {
+                                expandedPluginIds - plugin.id
+                            } else {
+                                expandedPluginIds + plugin.id
+                            }
+                        },
+                        onInstall = {
+                            viewModel.installPlugin(plugin) { success, msg ->
+                                onStatusDialogChange(
+                                    if (success) {
+                                        StatusDialogState.Success(msg ?: plugin.name)
+                                    } else {
+                                        StatusDialogState.Error(msg ?: "Failed to install ${plugin.name}")
+                                    }
+                                )
+                            }
+                        },
+                        viewModel = viewModel,
+                        onRequestRemove = { onRequestRemovePlugin(plugin) },
+                    )
+                    if (plugin != orphanPlugins.lastOrNull()) {
+                        PluginsHairlineDivider()
+                    }
                 }
             }
         }
@@ -1100,7 +1109,269 @@ private fun PluginsRepositoriesTab(
 }
 
 @Composable
-private fun PluginsAddonsTab(
+private fun Cs3PluginRow(
+    plugin: Cs3PluginState,
+    isInstalling: Boolean,
+    providersExpanded: Boolean,
+    onToggleProviders: () -> Unit,
+    onInstall: () -> Unit,
+    viewModel: Cs3AddonsViewModel,
+    onRequestRemove: () -> Unit,
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val hasUpdate = plugin.installed && (plugin.installedVersion?.let { it < plugin.version } ?: false)
+    val rowAlpha = if (!plugin.installed || plugin.enabled) 1f else 0.55f
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(rowAlpha)
+            .padding(vertical = Dimens.spacing8),
+        verticalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+        ) {
+            if (!plugin.iconUrl.isNullOrBlank()) {
+                AppAsyncImage(
+                    model = plugin.iconUrl,
+                    contentDescription = null,
+                    titleForFallback = plugin.name,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(PluginsGlassTokens.RadiusProviderIcon))
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .pluginsRowGlass(shape = RoundedCornerShape(PluginsGlassTokens.RadiusProviderIcon)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Extension,
+                        contentDescription = null,
+                        tint = NetvioColors.TextWhite82,
+                        modifier = Modifier.size(Dimens.iconM)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+                ) {
+                    Text(
+                        text = plugin.name,
+                        style = AppTypography.bodyLarge.copy(
+                            color = NetvioColors.TextWhite96,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Text(
+                        text = "v${plugin.installedVersion ?: plugin.version}",
+                        style = AppTypography.bodySmall.copy(
+                            color = NetvioColors.TextWhite54
+                        ).tabularNumbers(),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                val metaParts = listOfNotNull(
+                    plugin.language?.takeIf { it.isNotBlank() },
+                    if (hasUpdate) "Update available: v${plugin.version}" else null
+                )
+                if (metaParts.isNotEmpty()) {
+                    Text(
+                        text = metaParts.joinToString(" — "),
+                        style = AppTypography.bodySmall.copy(
+                            color = NetvioColors.TextWhite54
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (!plugin.installed) {
+                PluginsWhitePillButton(
+                    text = "Install",
+                    onClick = onInstall,
+                    isLoading = isInstalling
+                )
+            } else {
+                PluginsGlassToggle(
+                    checked = plugin.enabled,
+                    onCheckedChange = { viewModel.setPluginEnabled(plugin.id, it) },
+                    modifier = Modifier.alpha(1f / rowAlpha)
+                )
+            }
+        }
+
+        if (!plugin.description.isNullOrBlank()) {
+            Text(
+                text = plugin.description,
+                style = AppTypography.bodySmall.copy(
+                    color = NetvioColors.TextWhite54
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 56.dp)
+            )
+        }
+
+        if (plugin.installed) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 56.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+            ) {
+                if (hasUpdate) {
+                    PluginsWhitePillButton(
+                        text = "Update",
+                        onClick = onInstall,
+                        isLoading = isInstalling
+                    )
+                }
+
+                if (plugin.providers.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                            .pluginsPressable(scaleDown = 0.98f) { onToggleProviders() },
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
+                        ) {
+                            Text(
+                                text = "Providers (${plugin.providers.size})",
+                                style = AppTypography.labelMedium.copy(color = Color.White)
+                            )
+                            Icon(
+                                imageVector = if (providersExpanded) {
+                                    Icons.Outlined.KeyboardArrowDown
+                                } else {
+                                    Icons.AutoMirrored.Outlined.KeyboardArrowRight
+                                },
+                                contentDescription = if (providersExpanded) "Hide providers" else "Show providers",
+                                tint = NetvioColors.TextWhite72,
+                                modifier = Modifier.size(Dimens.iconS)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                Box(
+                    modifier = Modifier
+                        .size(Dimens.minTouchTarget)
+                        .clip(CircleShape)
+                        .pluginsPressable(scaleDown = 0.98f) {
+                            try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
+                            Cs3Manager.attachActivity(context.findActivity())
+                            viewModel.openPluginSettings(plugin.id)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = "Plugin settings",
+                        tint = NetvioColors.TextWhite72,
+                        modifier = Modifier.size(Dimens.iconM)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(Dimens.minTouchTarget)
+                        .clip(CircleShape)
+                        .pluginsPressable(scaleDown = 0.98f) { onRequestRemove() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Delete,
+                        contentDescription = "Remove plugin",
+                        tint = NetvioColors.TextWhite45,
+                        modifier = Modifier.size(Dimens.iconM)
+                    )
+                }
+            }
+
+            if (providersExpanded && plugin.providers.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 56.dp),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing4)
+                ) {
+                    plugin.providers.forEach { provider ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .alpha(if (provider.enabled) 1f else 0.55f)
+                                .padding(vertical = Dimens.spacing4),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)
+                            ) {
+                                Text(
+                                    text = provider.name,
+                                    style = AppTypography.bodyMedium.copy(
+                                        color = NetvioColors.TextWhite96
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val providerMeta = listOfNotNull(
+                                    provider.lang?.takeIf { it.isNotBlank() },
+                                    provider.supportedTypes.takeIf { it.isNotEmpty() }?.joinToString(", ")
+                                )
+                                if (providerMeta.isNotEmpty()) {
+                                    Text(
+                                        text = providerMeta.joinToString(" — "),
+                                        style = AppTypography.bodySmall.copy(
+                                            color = NetvioColors.TextWhite54
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            PluginsGlassToggle(
+                                checked = provider.enabled,
+                                onCheckedChange = { viewModel.setProviderEnabled(plugin.id, provider.name, it) },
+                                modifier = Modifier.alpha(1f / rowAlpha)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddonsTab(
     navBarBottomInset: androidx.compose.ui.unit.Dp,
     addonUrlInput: String,
     onAddonUrlInputChange: (String) -> Unit,
@@ -1111,7 +1382,7 @@ private fun PluginsAddonsTab(
     isRefreshing: Boolean,
     p2pStreamsEnabled: Boolean,
     hasActiveDebrid: Boolean,
-    viewModel: PluginManagerViewModel,
+    viewModel: Cs3AddonsViewModel,
     onShowToast: (String) -> Unit,
     onRequestDeleteAddon: (ManagedAddon) -> Unit,
 ) {
@@ -1493,396 +1764,15 @@ private fun PluginsAddonsTab(
     }
 }
 
-@Composable
-private fun PluginsScrapersTab(
-    navBarBottomInset: androidx.compose.ui.unit.Dp,
-    scraperSearchQuery: String,
-    onScraperSearchQueryChange: (String) -> Unit,
-    installedPlugins: List<PluginManifest>,
-    filteredScrapers: List<PluginManifest>,
-    testingIds: Set<String>,
-    healthMap: Map<String, PluginManagerViewModel.PluginHealth>,
-    viewModel: PluginManagerViewModel,
-    onRequestDeletePlugin: (PluginManifest) -> Unit,
-) {
-    val haptic = LocalHapticFeedback.current
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = rememberCenteredContentPadding(
-            maxContentWidth = Dimens.maxWideContentWidth,
-            baseStart = 20.dp,
-            baseEnd = 20.dp,
-            top = 16.dp,
-            bottom = 24.dp + navBarBottomInset,
-            includeRailClearance = false
-        ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = Dimens.minTouchTarget)
-                    .clip(RoundedCornerShape(PluginsGlassTokens.RadiusInput))
-                    .background(PluginsGlassTokens.GlassFill)
-                    .border(
-                        PluginsGlassTokens.HairlineWidth,
-                        PluginsGlassTokens.HairlineBorder,
-                        RoundedCornerShape(PluginsGlassTokens.RadiusInput)
-                    )
-                    .padding(start = Dimens.spacing12, end = Dimens.spacing4),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = null,
-                        tint = NetvioColors.TextWhite45,
-                        modifier = Modifier.size(Dimens.iconM)
-                    )
-
-                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        if (scraperSearchQuery.isEmpty()) {
-                            Text(
-                                text = "Search ${installedPlugins.size} scrapers",
-                                style = AppTypography.bodyMedium.copy(
-                                    color = NetvioColors.TextWhite45
-                                ).tabularNumbers()
-                            )
-                        }
-                        BasicTextField(
-                            value = scraperSearchQuery,
-                            onValueChange = onScraperSearchQueryChange,
-                            singleLine = true,
-                            textStyle = AppTypography.bodyMedium.copy(
-                                color = NetvioColors.TextWhite96
-                            ),
-                            cursorBrush = SolidColor(Color.White),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    if (scraperSearchQuery.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .size(Dimens.minTouchTarget)
-                                .clip(CircleShape)
-                                .pluginsPressable(scaleDown = 0.98f) {
-                                    onScraperSearchQueryChange("")
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "Clear search",
-                                tint = NetvioColors.TextWhite72,
-                                modifier = Modifier.size(Dimens.iconS)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Spacer(modifier = Modifier.height(Dimens.spacing2))
-            Text(
-                text = "Installed (${filteredScrapers.size})",
-                style = AppGlassTypography.sectionLabel.copy(
-                    color = NetvioColors.TextWhite45
-                ).tabularNumbers()
-            )
-        }
-
-        if (installedPlugins.isEmpty()) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 36.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .pluginsRowGlass(shape = RoundedCornerShape(PluginsGlassTokens.RadiusProviderIcon)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Extension,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                        Text(
-                            text = "No scrapers installed",
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "Install community repositories to discover providers.",
-                            color = PluginsGlassTokens.TextSecondary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Normal
-                        )
-                    }
-                }
-            }
-        } else if (filteredScrapers.isEmpty()) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 36.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "No scrapers matching \"$scraperSearchQuery\"",
-                            color = PluginsGlassTokens.TextSecondary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Normal
-                        )
-                        PluginsGlassPillButton(
-                            text = "Clear search",
-                            onClick = { onScraperSearchQueryChange("") }
-                        )
-                    }
-                }
-            }
-        } else {
-            items(filteredScrapers.distinctBy { it.id }, key = { it.id }) { manifest ->
-                val isTesting = testingIds.contains(manifest.id)
-                val health = healthMap[manifest.id]
-                val isEnabled = manifest.isEnabled
-                val rowAlpha = if (isEnabled) 1f else 0.55f
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateItem()
-                        .alpha(rowAlpha)
-                        .padding(vertical = Dimens.spacing8),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing8)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Extension,
-                            contentDescription = null,
-                            tint = NetvioColors.TextWhite82,
-                            modifier = Modifier.size(Dimens.iconM)
-                        )
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
-                            ) {
-                                Text(
-                                    text = manifest.name,
-                                    style = AppTypography.bodyLarge.copy(
-                                        color = NetvioColors.TextWhite96,
-                                        fontWeight = FontWeight.Medium
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                val vStr = "v${manifest.versionName.ifBlank { manifest.version.toString() }}"
-                                Text(
-                                    text = vStr,
-                                    style = AppTypography.bodySmall.copy(
-                                        color = NetvioColors.TextWhite54
-                                    ).tabularNumbers(),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-
-                            Text(
-                                text = "English — Concurrent scraper",
-                                style = AppTypography.bodySmall.copy(
-                                    color = NetvioColors.TextWhite54
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        PluginsGlassToggle(
-                            checked = isEnabled,
-                            onCheckedChange = { viewModel.togglePluginEnabled(manifest) },
-                            modifier = Modifier.alpha(1f / rowAlpha)
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .size(Dimens.minTouchTarget)
-                                .clip(CircleShape)
-                                .pluginsPressable(scaleDown = 0.98f) {
-                                    onRequestDeletePlugin(manifest)
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Delete,
-                                contentDescription = "Uninstall",
-                                tint = NetvioColors.TextWhite45,
-                                modifier = Modifier.size(Dimens.iconM)
-                            )
-                        }
-                    }
-
-                    if (manifest.description.isNotBlank()) {
-                        Text(
-                            text = manifest.description,
-                            style = AppTypography.bodySmall.copy(
-                                color = NetvioColors.TextWhite54
-                            ),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = Dimens.spacing32)
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = Dimens.spacing32),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = Dimens.minTouchTarget)
-                                .pluginsPressable(enabled = !isTesting, scaleDown = 0.98f) {
-                                    try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
-                                    viewModel.testPlugin(manifest)
-                                },
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .height(Dimens.spacing32)
-                                    .clip(ShapeFull)
-                                    .background(NetvioColors.SurfaceLow)
-                                    .border(
-                                        Dimens.HairlineWidth,
-                                        NetvioColors.HairlineBorder,
-                                        ShapeFull
-                                    )
-                                    .padding(horizontal = Dimens.spacing12),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
-                                ) {
-                                    if (isTesting) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(Dimens.iconXS),
-                                            strokeWidth = 2.dp,
-                                            color = Color.White
-                                        )
-                                        Text(
-                                            text = "Testing...",
-                                            style = AppTypography.labelMedium.copy(color = Color.White)
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Speed,
-                                            contentDescription = null,
-                                            tint = NetvioColors.TextWhite72,
-                                            modifier = Modifier.size(Dimens.iconS)
-                                        )
-                                        Text(
-                                            text = if (health != null) "Retest" else "Test",
-                                            style = AppTypography.labelMedium.copy(color = Color.White)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (health != null) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                if (health.isWorking) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.CheckCircle,
-                                        contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = health.message,
-                                        color = Color.White.copy(alpha = 0.85f),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Outlined.ErrorOutline,
-                                        contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.60f),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "Not responding",
-                                        color = Color.White.copy(alpha = 0.60f),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (manifest != filteredScrapers.lastOrNull()) {
-                    PluginsHairlineDivider()
-                }
-            }
-        }
-
-        item {
-            Spacer(modifier = Modifier.height(36.dp))
-        }
-    }
-}
-
 /**
- * Three text tabs: "Repositories", "Addons", "Scrapers".
+ * Two text tabs: "CS3", "Addons".
  * Left aligned, 22dp spacing between tabs, 13sp medium.
  * Underline dynamically glides and stretches with PagerState touch scroll position.
  */
 @Composable
 private fun HubTabRow(
     pagerState: PagerState,
-    onSelectTab: (PluginsTab) -> Unit,
+    onSelectTab: (Cs3AddonsTab) -> Unit,
     reduceMotion: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -1894,7 +1784,7 @@ private fun HubTabRow(
     }
 
     val continuousPosition = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-        .coerceIn(0f, (PluginsTab.entries.size - 1).toFloat())
+        .coerceIn(0f, (Cs3AddonsTab.entries.size - 1).toFloat())
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -1908,7 +1798,7 @@ private fun HubTabRow(
             horizontalArrangement = Arrangement.spacedBy(Dimens.spacing24),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PluginsTab.entries.forEachIndexed { index, tab ->
+            Cs3AddonsTab.entries.forEachIndexed { index, tab ->
                 val tabDistance = kotlin.math.abs(continuousPosition - index)
                 val activeRatio = (1f - tabDistance).coerceIn(0f, 1f)
                 val textAlpha = 0.45f + (0.55f * activeRatio)
@@ -1964,8 +1854,8 @@ private fun HubTabRow(
                     .fillMaxWidth()
                     .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false)
             ) {
-                val baseIndex = continuousPosition.toInt().coerceIn(0, PluginsTab.entries.size - 1)
-                val nextIndex = (baseIndex + 1).coerceIn(0, PluginsTab.entries.size - 1)
+                val baseIndex = continuousPosition.toInt().coerceIn(0, Cs3AddonsTab.entries.size - 1)
+                val nextIndex = (baseIndex + 1).coerceIn(0, Cs3AddonsTab.entries.size - 1)
                 val fraction = if (reduceMotion) 0f else (continuousPosition - baseIndex).coerceIn(0f, 1f)
 
                 val baseTab = tabPositionsPx[baseIndex]

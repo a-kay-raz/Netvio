@@ -2529,9 +2529,7 @@ class PlayerViewModel(
         shorterCutNoticeShown = false
         _uiState.update { it.copy(userError = null, errorMessage = null) }
 
-        val activeScraper = com.netvio.core.js.JsPluginStorage.getInstanceOrNull()?.scrapersFlow?.value?.find {
-            it.name.equals(currentProvider, ignoreCase = true) || it.id.equals(currentProvider, ignoreCase = true)
-        }
+        val cs3Ref = com.netvio.core.util.parseCs3AddonId(source.addonId)
         currentCanonicalStream = com.netvio.core.model.CanonicalStream(
             mediaId = currentMediaId.orEmpty(),
             title = _uiState.value.mediaTitle,
@@ -2540,8 +2538,11 @@ class PlayerViewModel(
             responseHeaders = source.responseHeaders,
             quality = source.resolutionLabel.ifBlank { source.quality }.ifBlank { "Auto" },
             isM3u8 = source.isM3u8,
-            repoId = activeScraper?.canonicalRepoId,
-            pluginId = activeScraper?.id ?: currentProvider
+            repoId = cs3Ref?.let { ref ->
+                com.netvio.core.cs3.Cs3Manager.plugins.value
+                    .firstOrNull { it.id == ref.pluginId }?.repoUrl
+            },
+            pluginId = cs3Ref?.pluginId ?: currentProvider
         )
 
         val cleanUrl = source.url.trim()
@@ -3022,9 +3023,7 @@ class PlayerViewModel(
         autoAudioAppliedForSourceUrl = null
         pendingDeferredSeekMs = null
 
-        val activeScraper = com.netvio.core.js.JsPluginStorage.getInstanceOrNull()?.scrapersFlow?.value?.find {
-            it.name.equals(currentProvider, ignoreCase = true) || it.id.equals(currentProvider, ignoreCase = true)
-        }
+        val cs3Ref = com.netvio.core.util.parseCs3AddonId(source.addonId)
         currentCanonicalStream = com.netvio.core.model.CanonicalStream(
             mediaId = currentMediaId.orEmpty(),
             title = _uiState.value.mediaTitle,
@@ -3033,15 +3032,18 @@ class PlayerViewModel(
             responseHeaders = source.responseHeaders,
             quality = source.resolutionLabel.ifBlank { source.quality }.ifBlank { "Auto" },
             isM3u8 = source.isM3u8,
-            repoId = activeScraper?.canonicalRepoId,
-            pluginId = activeScraper?.id ?: currentProvider
+            repoId = cs3Ref?.let { ref ->
+                com.netvio.core.cs3.Cs3Manager.plugins.value
+                    .firstOrNull { it.id == ref.pluginId }?.repoUrl
+            },
+            pluginId = cs3Ref?.pluginId ?: currentProvider
         )
 
         val mId = currentMediaId
         if (mId != null && !isOffline) {
             val mType = if (currentType == MediaType.TV_SERIES || currentType == MediaType.ANIME) "tv" else "movie"
             activeRefreshableSource = com.netvio.core.streams.RefreshableSource(
-                scraperId = source.addonId?.removePrefix("plugin:") ?: currentProvider ?: "tmdb",
+                scraperId = source.addonId ?: currentProvider ?: "tmdb",
                 mediaType = mType,
                 videoId = mId,
                 season = _uiState.value.seasonNumber,

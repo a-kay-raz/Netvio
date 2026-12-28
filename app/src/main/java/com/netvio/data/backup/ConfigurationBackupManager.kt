@@ -3,7 +3,6 @@ package com.netvio.data.backup
 import android.content.Context
 import android.net.Uri
 import androidx.datastore.preferences.core.*
-import com.netvio.app.plugin.PluginRepositoryService
 import com.netvio.core.addons.AddonRepository
 import com.netvio.core.addons.ManagedAddon
 import com.netvio.data.local.AppDatabase
@@ -62,7 +61,7 @@ data class BackupInspectionResult(
  * 3. Stream Safety: Mode "wt" prevents trailing garbage overwrite corruption.
  * 4. Memory Boundedness: Enforces 15MB file cap to prevent OOM vulnerabilities while supporting extensive libraries.
  * 5. Module Synchronization: Coordinates DataStore, SharedPreferences fallback, ProfileManager,
- *    AddonRepository, PlaylistRepository, Room Database, and background plugin sync.
+ *    AddonRepository, PlaylistRepository, and Room Database.
  */
 class ConfigurationBackupManager(private val context: Context) {
 
@@ -187,8 +186,6 @@ class ConfigurationBackupManager(private val context: Context) {
             "player_brightness_override" to KeyType.FLOAT,
 
             // StringSet preferences
-            "repository_urls" to KeyType.STRING_SET,
-            "disabled_plugins" to KeyType.STRING_SET,
             "hidden_default_avatar_ids" to KeyType.STRING_SET
         )
 
@@ -294,13 +291,6 @@ class ConfigurationBackupManager(private val context: Context) {
             val historyJsonString = json.encodeToString(allHistory)
             val jsonHistoryArray = JSONArray(historyJsonString)
 
-            // 7. Gather Repositories
-            val rawRepos = allPrefs[stringSetPreferencesKey("repository_urls")] as? Set<*>
-            val repoUrls: List<String> = rawRepos?.map { it.toString() } ?: emptyList()
-            val jsonReposArray = JSONArray().apply {
-                repoUrls.forEach { put(it) }
-            }
-
             // 8. Gather Stremio Addons
             val addonRepository = AddonRepository.getInstance(context)
             val currentAddons = addonRepository.uiState.value.addons
@@ -327,7 +317,6 @@ class ConfigurationBackupManager(private val context: Context) {
                 put("playlists", jsonPlaylistsArray)
                 put("savedContent", jsonSavedContentArray)
                 put("playbackHistory", jsonHistoryArray)
-                put("repositories", jsonReposArray)
                 put("addons", jsonAddonsArray)
             }
 
@@ -463,14 +452,12 @@ class ConfigurationBackupManager(private val context: Context) {
      * - Restores Saved Watchlist items to Room Database.
      * - Restores Playback History & Continue Watching to Room Database.
      * - Restores Stremio Addons to AddonRepository.
-     * - Triggers background repository plugin installation.
-     */
+         */
     suspend fun applyBackup(root: JSONObject): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val jsonPrefs = root.optJSONObject("preferences")
             val profilesArr = root.optJSONArray("profiles")
             val activeProfileId = root.optString("activeProfileId").takeIf { it.isNotBlank() }
-            val reposArr = root.optJSONArray("repositories")
             val addonsArr = root.optJSONArray("addons")
             val searchHistoryObj = root.optJSONObject("searchHistory")
             val playlistsArr = root.optJSONArray("playlists")
@@ -674,33 +661,7 @@ class ConfigurationBackupManager(private val context: Context) {
                 }
             }
 
-            // 9. Sync and Download Repositories in Background
-            val repoUrls = mutableSetOf<String>()
-            if (reposArr != null) {
-                for (i in 0 until reposArr.length()) {
-                    val url = reposArr.optString(i)
-                    if (url.isNotBlank()) repoUrls.add(url)
-                }
-            }
-            val storedRepoUrls = context.preferencesDataStore.data
-                .catch { ex -> if (ex is IOException) emit(emptyPreferences()) else throw ex }
-                .first()[stringSetPreferencesKey("repository_urls")]
-            if (storedRepoUrls != null) {
-                repoUrls.addAll(storedRepoUrls)
-            }
-
-            if (repoUrls.isNotEmpty()) {
-                val pluginService = PluginRepositoryService(context)
-                for (url in repoUrls) {
-                    try {
-                        pluginService.installAllFromRepo(url)
-                    } catch (e: Exception) {
-                        android.util.Log.w("ConfigBackupManager", "Could not sync repo $url: ${e.message}")
-                    }
-                }
-            }
-
-            // 10. Trigger Supabase Safe Sync Replication if authenticated
+            // 9. Trigger Supabase Safe Sync Replication if authenticated
             try {
                 com.netvio.data.sync.supabase.SupabaseSyncManager.getInstance(context).syncAll(forceFull = true)
             } catch (_: Exception) {}

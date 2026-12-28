@@ -284,8 +284,7 @@ fun MediaDetailsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val pluginService = remember { com.netvio.app.plugin.PluginRepositoryService.getInstance(context) }
-    val installedPlugins by pluginService.installedPluginsFlow.collectAsState()
+    val cs3Plugins by com.netvio.core.cs3.Cs3Manager.plugins.collectAsState()
     val addonRepo = remember { com.netvio.core.addons.AddonRepository.getInstance(context) }
     val addonState by addonRepo.uiState.collectAsState()
     var showNoPluginsDialog by remember { mutableStateOf(false) }
@@ -294,8 +293,10 @@ fun MediaDetailsScreen(
         com.netvio.core.p2p.P2pStreamingEngine.prewarmEngine(context)
     }
 
-    val hasAnyStreamProviders = remember(installedPlugins, addonState.addons) {
-        installedPlugins.any { it.isEnabled } || addonState.addons.any { addon ->
+    val hasAnyStreamProviders = remember(cs3Plugins, addonState.addons) {
+        cs3Plugins.any { plugin ->
+            plugin.installed && plugin.enabled && plugin.providers.any { it.enabled }
+        } || addonState.addons.any { addon ->
             addon.enabled &&
                 addon.manifestUrl != com.netvio.core.addons.AddonRepository.DEFAULT_CATALOG_MANIFEST_URL &&
                 addon.manifestUrl != com.netvio.core.addons.AddonRepository.DEFAULT_OPENSUBTITLES_MANIFEST_URL

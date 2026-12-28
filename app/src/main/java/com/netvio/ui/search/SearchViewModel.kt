@@ -66,16 +66,20 @@ class SearchViewModel(
         )
 
     val availableProviders: StateFlow<List<String>> = combine(
-        repository.registry.plugins,
-        repository.registry.disabledPlugins
-    ) { plugins, disabled ->
-        plugins
-            .filter { plugin ->
-                plugin.name.isNotBlank() &&
-                plugin.name != "No Provider" &&
-                !disabled.any { it.equals(plugin.name, ignoreCase = true) }
+        com.netvio.core.cs3.Cs3Manager.plugins,
+        com.netvio.core.addons.AddonRepository.getInstance(application).uiState
+    ) { cs3Plugins, addonState ->
+        val cs3Providers = cs3Plugins
+            .filter { it.installed && it.enabled }
+            .flatMap { plugin ->
+                plugin.providers.filter { it.enabled }.map { it.name }
             }
-            .map { it.name }
+        val addonNames = addonState.addons
+            .filter { it.enabled }
+            .map { it.displayTitle }
+        (cs3Providers + addonNames)
+            .filter { it.isNotBlank() && it != "No Provider" }
+            .distinct()
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),

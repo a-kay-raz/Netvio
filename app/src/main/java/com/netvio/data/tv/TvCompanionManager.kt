@@ -1026,7 +1026,8 @@ class TvCompanionManager private constructor(private val context: Context) {
 
         val prefsRepo = PreferencesRepository.getInstance(context)
         val repoUrls = if (includeAddons) {
-            prefsRepo.repositoryUrls.first().map { it.trim() }.filter { it.isNotEmpty() }
+            com.netvio.core.cs3.Cs3Manager.repos.value
+                .map { it.url.trim() }.filter { it.isNotEmpty() }
         } else {
             emptyList()
         }

@@ -1,16 +1,8 @@
 package com.netvio.core.repository
 
-import com.netvio.core.model.CatalogRow
-import com.netvio.core.model.MediaDetail
 import com.netvio.core.model.MediaItem
 import com.netvio.core.model.MediaType
-import com.netvio.core.model.StreamResult
-import com.netvio.core.model.UniversalPlugin
-import com.netvio.core.registry.PluginRegistry
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GlobalSearchSpeedAndDedupTest {
@@ -117,39 +109,4 @@ class GlobalSearchSpeedAndDedupTest {
         assertEquals(listOf("603", "841", "438631", "2098", "414906", "ch-1", "ch-2"), deduped.map { it.id })
     }
 
-    @Test
-    fun globalSearch_doesNotHangPastSecondaryCap_whenPluginStalls() = runBlocking {
-        val registry = PluginRegistry()
-        registry.registerPlugin(object : UniversalPlugin {
-            override val name = "FastLive"
-            override val mainUrl = "https://fast.local"
-            override val supportedTypes = setOf(MediaType.LIVE_TV)
-            override suspend fun getHomeCatalog(): List<CatalogRow> = emptyList()
-            override suspend fun search(query: String): List<MediaItem> = listOf(
-                MediaItem(id = "fast-1", title = "Fast Live Channel", url = "https://fast.local/1", posterUrl = null, type = MediaType.LIVE_TV)
-            )
-            override suspend fun getDetails(mediaItem: MediaItem): MediaDetail = throw UnsupportedOperationException()
-            override suspend fun getStreamLinks(episodeData: String): StreamResult = throw UnsupportedOperationException()
-        })
-        registry.registerPlugin(object : UniversalPlugin {
-            override val name = "HangingPlugin"
-            override val mainUrl = "https://hang.local"
-            override val supportedTypes = setOf(MediaType.MOVIE)
-            override suspend fun getHomeCatalog(): List<CatalogRow> = emptyList()
-            override suspend fun search(query: String): List<MediaItem> {
-                delay(20_000L)
-                return emptyList()
-            }
-            override suspend fun getDetails(mediaItem: MediaItem): MediaDetail = throw UnsupportedOperationException()
-            override suspend fun getStreamLinks(episodeData: String): StreamResult = throw UnsupportedOperationException()
-        })
-
-        val repo = ProviderRepository(registry)
-        val startMs = System.currentTimeMillis()
-        val results = repo.search("Fast", isGlobal = true)
-        val elapsedMs = System.currentTimeMillis() - startMs
-
-        assertTrue("Expected fast plugin item to survive despite slow peer", results.any { it.id == "fast-1" })
-        assertTrue("Expected bounded wait well under 10s, took ${elapsedMs}ms", elapsedMs < 9_500L)
-    }
 }

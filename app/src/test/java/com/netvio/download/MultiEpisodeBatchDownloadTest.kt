@@ -141,35 +141,35 @@ class MultiEpisodeBatchDownloadTest {
             url = "https://cdn.example.com/4k.mp4",
             quality = "4K 2160p",
             addonName = "Alpha",
-            addonId = "plugin:alpha"
+            addonId = "cs3:alpha:Alpha"
         )
         val stream1080 = StreamItem(
             name = "1080p",
             url = "https://cdn.example.com/1080.mp4",
             quality = "1080p",
             addonName = "Alpha",
-            addonId = "plugin:alpha"
+            addonId = "cs3:alpha:Alpha"
         )
         val stream720 = StreamItem(
             name = "720p",
             url = "https://cdn.example.com/720.mp4",
             quality = "720p",
             addonName = "Beta",
-            addonId = "plugin:beta"
+            addonId = "cs3:beta:Beta"
         )
         val stream480 = StreamItem(
             name = "480p",
             url = "https://cdn.example.com/480.mp4",
             quality = "480p",
             addonName = "Beta",
-            addonId = "plugin:beta"
+            addonId = "cs3:beta:Beta"
         )
         val unsupported = StreamItem(
             name = "Broken FTP",
             url = "ftp://bad.example.com/video.mp4",
             quality = "1080p",
             addonName = "Bad",
-            addonId = "plugin:bad"
+            addonId = "cs3:bad:Bad"
         )
 
         val allStreams = listOf(unsupported, stream480, stream720, stream1080, stream4k)
@@ -227,7 +227,7 @@ class MultiEpisodeBatchDownloadTest {
             url = "https://cdn.example.com/a720.mp4",
             quality = "720p",
             addonName = "Alpha",
-            addonId = "plugin:alpha",
+            addonId = "cs3:alpha:Alpha",
             seeders = 10,
             matchScore = 0.8
         )
@@ -236,7 +236,7 @@ class MultiEpisodeBatchDownloadTest {
             url = "https://cdn.example.com/a1080.mp4",
             quality = "1080p",
             addonName = "Alpha",
-            addonId = "plugin:alpha",
+            addonId = "cs3:alpha:Alpha",
             seeders = 20,
             matchScore = 0.85
         )
@@ -245,7 +245,7 @@ class MultiEpisodeBatchDownloadTest {
             url = "https://cdn.example.com/b1080.mp4",
             quality = "1080p",
             addonName = "Beta",
-            addonId = "plugin:beta",
+            addonId = "cs3:beta:Beta",
             isCached = true,
             seeders = 250,
             matchScore = 0.99
@@ -255,7 +255,7 @@ class MultiEpisodeBatchDownloadTest {
             url = "https://cdn.example.com/b4k.mp4",
             quality = "4K 2160p",
             addonName = "Beta",
-            addonId = "plugin:beta",
+            addonId = "cs3:beta:Beta",
             seeders = 150,
             matchScore = 0.95
         )
@@ -266,7 +266,7 @@ class MultiEpisodeBatchDownloadTest {
             BatchEpisodeDownloadPlanner.selectBestBatchDownloadStream(
                 streams = listOf(providerB1080Direct, providerA1080, providerB4k),
                 preferredQuality = BatchPreferredQuality.Q_1080P,
-                preferredProvider = "plugin:alpha",
+                preferredProvider = "cs3:alpha:Alpha",
                 preferSameProvider = true
             )
         )
@@ -277,7 +277,7 @@ class MultiEpisodeBatchDownloadTest {
             BatchEpisodeDownloadPlanner.selectBestBatchDownloadStream(
                 streams = listOf(providerB4k, providerA720, providerA1080),
                 preferredQuality = BatchPreferredQuality.BEST,
-                preferredProvider = "plugin:alpha",
+                preferredProvider = "cs3:alpha:Alpha",
                 preferSameProvider = true
             )
         )
@@ -288,7 +288,7 @@ class MultiEpisodeBatchDownloadTest {
             BatchEpisodeDownloadPlanner.selectBestBatchDownloadStream(
                 streams = listOf(providerB4k, providerA720, providerA1080),
                 preferredQuality = BatchPreferredQuality.BEST,
-                preferredProvider = "plugin:alpha",
+                preferredProvider = "cs3:alpha:Alpha",
                 preferSameProvider = false
             )
         )

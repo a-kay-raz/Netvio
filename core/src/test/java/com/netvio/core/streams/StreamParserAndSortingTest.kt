@@ -252,60 +252,6 @@ class StreamParserAndSortingTest {
     }
 
     @Test
-    fun testPluginRuntimeUntypedAstParserFaultTolerant() {
-        val payload = """
-            [
-                {
-                    "title": "Malformed Item With No URL Or InfoHash"
-                },
-                {
-                    "name": "Nested Direct Stream",
-                    "url": {
-                        "url": "https://cdn.example.com/movie.mp4",
-                        "headers": {
-                            "Referer": "https://example.com"
-                        },
-                        "cookie": "session=abc123xyz"
-                    },
-                    "quality": "1080p FHD",
-                    "seeders": "Seeds: 42",
-                    "peers": 10
-                },
-                {
-                    "name": "ClientResolve Stream",
-                    "clientResolve": {
-                        "infoHash": "aabbccddeeff00112233445566778899aabbccdd",
-                        "magnetUri": "magnet:?xt=urn:btih:aabbccddeeff00112233445566778899aabbccdd",
-                        "isCached": true
-                    },
-                    "description": "4K REMUX 👤 88"
-                }
-            ]
-        """.trimIndent()
-
-        val results = com.netvio.core.js.PluginRuntime.parseJsonResults(payload, "test-plugin")
-        // Malformed item is skipped, leaving 2 valid items
-        assertEquals(2, results.size)
-
-        // Item 1: nested url hoisted with headers and cookie
-        val directItem = results[0]
-        assertEquals("Nested Direct Stream", directItem.title)
-        assertEquals("https://cdn.example.com/movie.mp4", directItem.url)
-        assertEquals("https://example.com", directItem.headers?.get("Referer"))
-        assertEquals("session=abc123xyz", directItem.headers?.get("Cookie"))
-        assertEquals(42, directItem.seeders)
-        assertEquals(10, directItem.peers)
-        assertEquals("1080p FHD", directItem.quality)
-
-        // Item 2: clientResolve hoisted
-        val crItem = results[1]
-        assertEquals("aabbccddeeff00112233445566778899aabbccdd", crItem.infoHash)
-        assertTrue(crItem.url.startsWith("magnet:?xt=urn:btih:aabbccddeeff00112233445566778899aabbccdd"))
-        assertEquals(88, crItem.seeders)
-        assertEquals("4K", crItem.quality)
-    }
-
-    @Test
     fun testStreamParserClientResolveAndProxyHeadersHoisting() {
         val payload = """
             {

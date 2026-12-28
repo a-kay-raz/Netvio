@@ -51,7 +51,6 @@ import androidx.navigation.navArgument
 import androidx.lifecycle.Lifecycle
 import android.os.SystemClock
 import com.netvio.core.model.MediaItem
-import com.netvio.core.registry.PluginRegistry
 import com.netvio.ui.catalog.CatalogScreen
 import com.netvio.ui.details.MediaDetailsScreen
 import com.netvio.ui.home.HomeScreen
@@ -308,8 +307,7 @@ fun ObserveScrollForNavbar(gridState: androidx.compose.foundation.lazy.grid.Lazy
 
 @Composable
 fun AppNavHost(
-    navController: NavHostController = rememberNavController(),
-    registry: PluginRegistry = PluginRegistry.Default
+    navController: NavHostController = rememberNavController()
 ) {
     val reduceMotion = LocalReduceMotion.current
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -677,7 +675,6 @@ fun AppNavHost(
                 }
             ) {
                 HomeScreen(
-                    registry = registry,
                     liquidBackdropController = if (captureLiquidBackdrop && isHomeActiveRoute) liquidBackdropController else null,
                     onOpenRecommender = { navController.navigateSafely("recommender") },
                     modifier = Modifier
@@ -1122,7 +1119,7 @@ fun AppNavHost(
                         .fillMaxSize()
                         .then(navbarHazeModifier),
                     onMediaClick = { mediaId, type, prov ->
-                        val providerName = prov ?: registry.activePlugin.value.name
+                        val providerName = prov ?: "tmdb"
                         navController.navigateSafely(
                             buildDetailsRoute(
                                 mediaId = mediaId,
@@ -1132,7 +1129,7 @@ fun AppNavHost(
                         )
                     },
                     onPlayMedia = { mediaId, title, epTitle, season, episode, type, prov, epData ->
-                        val providerName = prov ?: registry.activePlugin.value.name
+                        val providerName = prov ?: "tmdb"
                         val isTv = type == com.netvio.core.model.MediaType.TV_SERIES || type == com.netvio.core.model.MediaType.ANIME
                         val streamEpData = if (isTv) {
                             if (!epData.isNullOrBlank() && epData.contains(":")) epData else "$mediaId:${season ?: 1}:${episode ?: 1}"
@@ -1238,7 +1235,7 @@ fun AppNavHost(
                         .fillMaxSize()
                         .then(navbarHazeModifier),
                     onMediaClick = { mediaId, type, prov ->
-                        val providerName = prov ?: registry.activePlugin.value.name
+                        val providerName = prov ?: "tmdb"
                         navController.navigateSafely(
                             buildDetailsRoute(
                                 mediaId = mediaId,
@@ -1248,7 +1245,7 @@ fun AppNavHost(
                         )
                     },
                     onPlayMedia = { mediaId, title, epTitle, season, episode, type, prov, epData ->
-                        val providerName = prov ?: registry.activePlugin.value.name
+                        val providerName = prov ?: "tmdb"
                         val isTv = type == com.netvio.core.model.MediaType.TV_SERIES || type == com.netvio.core.model.MediaType.ANIME
                         val streamEpData = if (isTv) {
                             if (!epData.isNullOrBlank() && epData.contains(":")) epData else "$mediaId:${season ?: 1}:${episode ?: 1}"
@@ -1484,31 +1481,6 @@ fun AppNavHost(
                 popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) {
                 com.netvio.ui.settings.pages.PluginsSettingsPage(
-                    onBack = { navController.popBackStack() },
-                    onNavigateToRepo = { repoRoute -> navController.navigateSafely(repoRoute) }
-                )
-            }
-
-            composable(
-                route = "settings/plugins/repo/{encodedRepoUrl}",
-                arguments = listOf(
-                    androidx.navigation.navArgument("encodedRepoUrl") {
-                        type = androidx.navigation.NavType.StringType
-                    }
-                ),
-                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
-                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
-                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
-                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
-            ) { backStackEntry ->
-                val encodedUrl = backStackEntry.arguments?.getString("encodedRepoUrl") ?: ""
-                val decodedUrl = try {
-                    java.net.URLDecoder.decode(encodedUrl, "UTF-8")
-                } catch (_: Exception) {
-                    encodedUrl
-                }
-                com.netvio.ui.settings.pages.RepoPluginsScreen(
-                    repoUrl = decodedUrl,
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -1521,18 +1493,6 @@ fun AppNavHost(
                 popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) {
                 com.netvio.ui.settings.pages.StorageSettingsPage(
-                    onBack = { navController.popBackStack() }
-                )
-            }
-
-            composable(
-                route = "plugin_manager",
-                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
-                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
-                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
-                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
-            ) {
-                com.netvio.ui.settings.PluginManagerScreen(
                     onBack = { navController.popBackStack() }
                 )
             }

@@ -39,7 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.compose.material3.MaterialTheme
-import com.netvio.core.registry.PluginRegistry
 import com.netvio.ui.navigation.AppNavHost
 import com.netvio.ui.player.PipController
 import com.netvio.ui.splash.AppIgnitionSequence
@@ -103,6 +102,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.netvio.core.cs3.Cs3Manager.attachActivity(this)
         handleDeepLink(intent)
         enableEdgeToEdge()
 
@@ -204,7 +204,7 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .background(MaterialTheme.colorScheme.background)
                     ) {
-                        AppNavHost(registry = PluginRegistry.Default)
+                        AppNavHost()
 
                         if (showSplash) {
                             AppIgnitionSequence(
@@ -460,6 +460,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        com.netvio.core.cs3.Cs3Manager.attachActivity(null)
         super.onDestroy()
         try {
             unregisterReceiver(pipReceiver)

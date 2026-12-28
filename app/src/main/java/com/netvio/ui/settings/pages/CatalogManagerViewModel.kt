@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.netvio.core.addons.CatalogPreference
 import com.netvio.core.addons.HomeCatalogDefinition
+import com.netvio.core.addons.defaultOnHome
 import com.netvio.core.repository.ProviderRepository
 import com.netvio.data.preferences.PreferencesRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,7 +108,7 @@ class CatalogManagerViewModel(application: Application) : AndroidViewModel(appli
             val preference = preferences[definition.key]
             CatalogManagerItem(
                 definition = definition,
-                onHome = preference?.onHome ?: true,
+                onHome = preference?.onHome ?: defaultOnHome(definition.key),
                 orderIndex = preference?.orderIndex ?: Int.MAX_VALUE,
                 customTitle = preference?.customTitle
             )
@@ -176,7 +177,7 @@ class CatalogManagerViewModel(application: Application) : AndroidViewModel(appli
             val existing = saved[catalogKey]
             saved[catalogKey] = CatalogPreference(
                 catalogKey = catalogKey,
-                onHome = existing?.onHome ?: true,
+                onHome = existing?.onHome ?: defaultOnHome(catalogKey),
                 orderIndex = existing?.orderIndex ?: Int.MAX_VALUE,
                 customTitle = newTitle.trim().takeIf { it.isNotEmpty() }
             )

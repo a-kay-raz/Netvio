@@ -23,7 +23,6 @@ import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
-import com.netvio.app.plugin.PluginRepositoryService
 import com.netvio.core.BuildConfig
 import com.netvio.core.sync.supabase.*
 import com.netvio.data.local.AppDatabase
@@ -113,17 +112,11 @@ internal object SyncEfficiencyPolicy {
         if (idx > 0) {
             val prefix = entry.substring(0, idx).trim()
             val url = entry.substring(idx + 1).trim()
-            if ((prefix == "stremio" || prefix == "js_repo") && url.isNotBlank()) {
+            if (prefix == "stremio" && url.isNotBlank()) {
                 return prefix to url
             }
         }
-        val url = entry.trim()
-        val inferredType = if (url.endsWith("/manifest.json", ignoreCase = true) || url.endsWith("manifest.json", ignoreCase = true)) {
-            "stremio"
-        } else {
-            "js_repo"
-        }
-        return inferredType to url
+        return "stremio" to entry.trim()
     }
 
     fun effectiveLocalTimestampMs(clientUpdatedAtMs: Long, lastWatchedTimestamp: Long): Long =
@@ -981,15 +974,10 @@ class SupabaseSyncManager private constructor(
                                 applyRemotePlaylists(userId, bundle.playlists, playlistsWatermark, isInitialSignInRestore)
                             }
                             if (syncSettings) {
-                                val deletedRepoUrls = bundle.addons
-                                    .filter { it.isDeleted && it.addonType == "js_repo" }
-                                    .map { it.manifestUrl.trim() }
-                                    .toSet()
                                 val settingsRes = reconcileSettingsAfterPull(
                                     now = now,
                                     isInitialSignInRestore = isInitialSignInRestore,
-                                    cloudSettings = bundle.settings,
-                                    deletedRepoUrls = deletedRepoUrls
+                                    cloudSettings = bundle.settings
                                 )
                                 if (settingsRes.isFailure) {
                                     recordFailure(settingsRes.exceptionOrNull())
@@ -1020,14 +1008,11 @@ class SupabaseSyncManager private constructor(
                                 recordFailure(pullProfilesRes.exceptionOrNull())
                             }
 
-                            var fallbackDeletedRepoUrls: Set<String> = emptySet()
                             if (syncAddons) {
                                 val addonsRes = syncAddonsDownstreamFallback(userId, addonsWatermark, isInitialSignInRestore)
                                 if (addonsRes.isFailure) {
                                     fallbackHadPullError = true
                                     recordFailure(addonsRes.exceptionOrNull())
-                                } else {
-                                    fallbackDeletedRepoUrls = addonsRes.getOrNull().orEmpty()
                                 }
                             }
 
@@ -1070,8 +1055,7 @@ class SupabaseSyncManager private constructor(
                                     val reconcileRes = reconcileSettingsAfterPull(
                                         now = now,
                                         isInitialSignInRestore = isInitialSignInRestore,
-                                        cloudSettings = pullSettingsRes.getOrNull(),
-                                        deletedRepoUrls = fallbackDeletedRepoUrls
+                                        cloudSettings = pullSettingsRes.getOrNull()
                                     )
                                     if (reconcileRes.isFailure) {
                                         recordFailure(reconcileRes.exceptionOrNull())
@@ -1381,8 +1365,7 @@ class SupabaseSyncManager private constructor(
     private suspend fun reconcileSettingsAfterPull(
         now: Long,
         isInitialSignInRestore: Boolean,
-        cloudSettings: CloudUserSettings?,
-        deletedRepoUrls: Set<String> = emptySet()
+        cloudSettings: CloudUserSettings?
     ): Result<Unit> {
         val remoteEntries = cloudSettings?.settingsJson ?: emptyMap()
         val storedHash = preferencesRepository.supabaseHashSettings.first()
@@ -1390,9 +1373,6 @@ class SupabaseSyncManager private constructor(
         if ((isInitialSignInRestore || storedHash == null) && remoteEntries.isNotEmpty()) {
             val remoteValuesMap = remoteEntries.mapValues { it.value.value }
             preferencesRepository.applySyncableSettings(remoteValuesMap, isInitialRestore = isInitialSignInRestore)
-            if (isInitialSignInRestore) {
-                installRestoredPluginReposIfNeeded(remoteValuesMap["repository_urls"], deletedRepoUrls)
-            }
         }
 
         val localSettings = preferencesRepository.getAllSyncableSettings()
@@ -1403,7 +1383,7 @@ class SupabaseSyncManager private constructor(
             if (isInitialSignInRestore && remoteEntries.isNotEmpty()) {
                 val mergedToPush = localSettings.mapValues { (key, value) ->
                     val existingRemote = remoteEntries[key]
-                    if (existingRemote != null && key != "favorite_media_ids" && key != "repository_urls") {
+                    if (existingRemote != null && key != "favorite_media_ids") {
                         existingRemote
                     } else {
                         CloudSettingEntry(value = value, ts = now)
@@ -1425,27 +1405,6 @@ class SupabaseSyncManager private constructor(
         val finalHash = SyncEfficiencyPolicy.hashSettings(preferencesRepository.getAllSyncableSettings())
         preferencesRepository.setSupabaseHashSettings(finalHash)
         return Result.success(Unit)
-    }
-
-    private fun installRestoredPluginReposIfNeeded(
-        repoUrlsCsv: String?,
-        deletedRepoUrls: Set<String> = emptySet()
-    ) {
-        if (repoUrlsCsv.isNullOrBlank()) return
-        val urls = repoUrlsCsv.split(",")
-            .map { it.trim() }
-            .filter { it.isNotEmpty() && it !in deletedRepoUrls }
-        if (urls.isEmpty()) return
-        scope.launch(Dispatchers.IO) {
-            val pluginService = PluginRepositoryService(context)
-            for (url in urls) {
-                try {
-                    pluginService.installAllFromRepo(url)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Could not auto-install restored repo $url: ${e.message}")
-                }
-            }
-        }
     }
 
     /**
@@ -1500,7 +1459,6 @@ class SupabaseSyncManager private constructor(
     private suspend fun buildActiveCloudAddons(userId: String, now: Long): List<CloudUserAddon> {
         val addonRepository = com.netvio.core.addons.AddonRepository.getInstance(context)
         val installedAddons = addonRepository.uiState.value.addons
-        val installedRepoUrls = preferencesRepository.repositoryUrls.first()
         val activeItems = mutableListOf<CloudUserAddon>()
 
         for (addon in installedAddons) {
@@ -1518,20 +1476,6 @@ class SupabaseSyncManager private constructor(
             )
         }
 
-        for (repoUrl in installedRepoUrls) {
-            val url = repoUrl.trim()
-            if (url.isBlank()) continue
-            activeItems.add(
-                CloudUserAddon(
-                    userId = userId,
-                    manifestUrl = url,
-                    addonType = "js_repo",
-                    name = null,
-                    isDeleted = false,
-                    clientUpdatedAtMs = now
-                )
-            )
-        }
 
         return activeItems
     }
@@ -1540,7 +1484,7 @@ class SupabaseSyncManager private constructor(
         userId: String,
         watermark: String?,
         isInitialSignInRestore: Boolean
-    ): Result<Set<String>> {
+    ): Result<Unit> {
         val pullRes = restClient.pullAddonsDelta(userId, watermark)
         if (pullRes.isFailure) {
             Log.w(TAG, "Failed to pull addons delta: ${pullRes.exceptionOrNull()?.message}")
@@ -1548,11 +1492,7 @@ class SupabaseSyncManager private constructor(
         }
         val items = pullRes.getOrThrow()
         applyRemoteAddons(userId, items, watermark, isInitialSignInRestore)
-        val deletedRepoUrls = items
-            .filter { it.isDeleted && it.addonType == "js_repo" }
-            .map { it.manifestUrl.trim() }
-            .toSet()
-        return Result.success(deletedRepoUrls)
+        return Result.success(Unit)
     }
 
     private suspend fun applyRemoteAddons(
@@ -1562,7 +1502,7 @@ class SupabaseSyncManager private constructor(
         isInitialSignInRestore: Boolean
     ) {
         if (remoteAddons.isEmpty()) return
-        Log.i(TAG, "Applying ${remoteAddons.size} addons/repos from cloud (watermark: $initialWatermark)")
+        Log.i(TAG, "Applying ${remoteAddons.size} addons from cloud (watermark: $initialWatermark)")
         val storedHash = preferencesRepository.supabaseHashAddons.first()
         val pendingDeleted = preferencesRepository.supabasePendingDeletedAddonUrls.first()
         val pendingDeletedRawUrls = pendingDeleted.map { SyncEfficiencyPolicy.parsePendingDeletedAddon(it).second }.toSet()
@@ -1576,8 +1516,6 @@ class SupabaseSyncManager private constructor(
 
         var maxWatermark = initialWatermark
         val addonRepository = com.netvio.core.addons.AddonRepository.getInstance(context)
-        val pluginService = PluginRepositoryService(context)
-        val currentRepoUrls = preferencesRepository.repositoryUrls.first()
         val currentInstalledAddons = addonRepository.uiState.value.addons.map { it.manifestUrl }.toSet()
 
         for (item in remoteAddons) {
@@ -1603,9 +1541,6 @@ class SupabaseSyncManager private constructor(
                         preferencesRepository.removeCatalogPreferencesForManifestId(manifestId)
                     }
                 }
-                if (item.addonType == "js_repo" || currentRepoUrls.contains(url)) {
-                    pluginService.removeRepository(url)
-                }
                 if (url in pendingDeletedRawUrls || norm in pendingDeletedNormUrls) {
                     preferencesRepository.removePendingDeletedAddonUrl(url)
                 }
@@ -1614,12 +1549,6 @@ class SupabaseSyncManager private constructor(
                     if (!currentInstalledAddons.contains(url) && !currentInstalledAddons.contains(norm)) {
                         runCatching { addonRepository.installAddon(url) }
                     }
-                } else if (item.addonType == "js_repo") {
-                    if (!currentRepoUrls.contains(url)) {
-                        preferencesRepository.addRepositoryUrl(url)
-                        runCatching { pluginService.installAllFromRepo(url) }
-                    }
-                }
             }
 
             val serverUpdatedAt = item.updatedAt
@@ -1682,7 +1611,7 @@ class SupabaseSyncManager private constructor(
 
         val pushRes = restClient.upsertAddonsBatch(itemsToPush)
         if (pushRes.isSuccess) {
-            Log.i(TAG, "Successfully synced ${itemsToPush.size} addons & repos to cloud")
+            Log.i(TAG, "Successfully synced ${itemsToPush.size} addons to cloud")
             if (pendingDeleted.isNotEmpty()) {
                 preferencesRepository.clearPendingDeletedAddonUrls(pendingDeleted)
             }

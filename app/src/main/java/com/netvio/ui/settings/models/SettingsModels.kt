@@ -21,9 +21,9 @@ enum class SettingsCategory(
         description = "Playback controls, subtitles, and appearance"
     ),
     Ecosystem(
-        title = "Ecosystem & Plugins",
+        title = "Ecosystem & Addons",
         icon = androidx.compose.material.icons.Icons.Outlined.Extension,
-        description = "External scrapers, stream addons, and sync integrations"
+        description = "CS3 providers, stream addons, and sync integrations"
     ),
     Advanced(
         title = "Advanced",
@@ -69,8 +69,8 @@ enum class SettingsPage(
     ),
     Plugins(
         route = "settings/plugins",
-        title = "Plugins & Scrapers",
-        subtitle = "Repositories, sources, live tester",
+        title = "CS3 & Addons",
+        subtitle = "CS3 providers and Stremio addons",
         category = SettingsCategory.Ecosystem,
         icon = androidx.compose.material.icons.Icons.Outlined.Extension
     ),

@@ -5,7 +5,6 @@ import com.netvio.core.addons.CatalogMetadataMediator
 import com.netvio.core.model.CatalogRow
 import com.netvio.core.model.MediaItem
 import com.netvio.core.model.MediaType
-import com.netvio.core.registry.PluginRegistry
 import com.netvio.core.util.TmdbBridge
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -162,7 +161,7 @@ class CatalogMediatorAndQuotaTest {
             }
         """.trimIndent()
 
-        val repo = ProviderRepository(PluginRegistry()).apply {
+        val repo = ProviderRepository().apply {
             clearSearchAndMetaCachesForTesting()
             metadataClientFactory = { mockClient }
             addonHttpGet = { url ->
@@ -236,7 +235,7 @@ class CatalogMediatorAndQuotaTest {
             }
             .build()
 
-        val repo = ProviderRepository(PluginRegistry()).apply {
+        val repo = ProviderRepository().apply {
             clearSearchAndMetaCachesForTesting()
             metadataClientFactory = { mockClient }
             addonHttpGet = { _ ->
@@ -298,7 +297,7 @@ class CatalogMediatorAndQuotaTest {
             }
         """.trimIndent()
 
-        val repo = ProviderRepository(PluginRegistry()).apply {
+        val repo = ProviderRepository().apply {
             clearSearchAndMetaCachesForTesting()
             metadataClientFactory = { mockClient }
             addonHttpGet = { url ->
@@ -388,7 +387,7 @@ class CatalogMediatorAndQuotaTest {
             }
         """.trimIndent()
 
-        val repo = ProviderRepository(PluginRegistry()).apply {
+        val repo = ProviderRepository().apply {
             clearSearchAndMetaCachesForTesting()
             metadataClientFactory = { mockClient }
             addonHttpGet = { url ->
@@ -508,7 +507,7 @@ class CatalogMediatorAndQuotaTest {
             }
         """.trimIndent()
 
-        val repo = ProviderRepository(PluginRegistry()).apply {
+        val repo = ProviderRepository().apply {
             clearSearchAndMetaCachesForTesting()
             metadataClientFactory = { mockClient }
             addonHttpGet = { url ->
@@ -560,7 +559,7 @@ class CatalogMediatorAndQuotaTest {
             }
         """.trimIndent()
 
-        val repo = ProviderRepository(PluginRegistry()).apply {
+        val repo = ProviderRepository().apply {
             clearSearchAndMetaCachesForTesting()
             metadataClientFactory = { mockClient }
             addonHttpGet = { url ->
@@ -635,7 +634,7 @@ class CatalogMediatorAndQuotaTest {
             }
         """.trimIndent()
 
-        val repo = ProviderRepository(PluginRegistry()).apply {
+        val repo = ProviderRepository().apply {
             clearSearchAndMetaCachesForTesting()
             metadataClientFactory = { mockClient }
             addonHttpGet = { url ->
@@ -702,7 +701,7 @@ class CatalogMediatorAndQuotaTest {
             }
         """.trimIndent()
 
-        val repo = ProviderRepository(PluginRegistry()).apply {
+        val repo = ProviderRepository().apply {
             clearSearchAndMetaCachesForTesting()
             metadataClientFactory = { mockClient }
             addonHttpGet = { url ->

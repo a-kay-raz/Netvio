@@ -1127,7 +1127,8 @@ class DownloadEngine(private val context: Context) {
                 episode = item.episodeNumber,
                 quality = item.qualityLabel,
                 initialUrl = staleUrl,
-                initialHeaders = item.headers
+                initialHeaders = item.headers,
+                title = item.title
             )
             val newUrl = refreshable.refreshOnExpiredToken(staleUrl)
             if (newUrl != null && newUrl != staleUrl) {

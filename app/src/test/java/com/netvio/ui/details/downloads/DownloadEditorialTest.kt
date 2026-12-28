@@ -646,7 +646,7 @@ class DownloadEditorialTest {
             size = "6.4 GB",
             sourceName = "TestProvider",
             addonName = "TestProvider",
-            addonId = "plugin:test",
+            addonId = "cs3:test:Test",
             container = com.netvio.core.model.StreamContainer.MKV,
             audioLanguages = listOf("ENG", "HIN"),
             server = "GDFlix",

@@ -1,7 +1,6 @@
 package com.netvio.core.streams
 
-import com.netvio.core.js.PluginRuntimeResult
-import com.netvio.core.js.PluginScraper
+import com.netvio.core.cs3.Cs3Link
 import com.netvio.core.model.StreamContainer
 
 private val QUALITY_BRAND_NOISE_REGEX =
@@ -41,148 +40,75 @@ internal fun parseNormalizedStreamQuality(
     return matchQualityFromText(combined, allowBareAuto = true)
 }
 
-fun PluginRuntimeResult.toStreamItem(
-    scraper: PluginScraper,
-    addonName: String = scraper.name,
-    addonId: String = "plugin:${scraper.id}",
+/**
+ * Maps one CS3 extractor link onto the generic [StreamItem] the stream
+ * picker and player consume. [Cs3Link.quality] is a pixel height
+ * (0 = unknown); the referer rides in the headers so playback and
+ * downloads send it without special-casing.
+ */
+fun Cs3Link.toStreamItem(
+    addonName: String,
+    addonId: String,
     originalLanguage: String? = null
 ): StreamItem {
-    val combinedText = listOfNotNull(title, name, description, rawTitle, size).joinToString(" ")
-    val detectedQuality = parseNormalizedStreamQuality(quality, combinedText)
-
-    val effectiveTypeHint = streamType ?: type
-    val isTorrent = url.startsWith("magnet:", ignoreCase = true) ||
-            url.startsWith("torrent://", ignoreCase = true) ||
-            url.startsWith("torrent:", ignoreCase = true) ||
-            !infoHash.isNullOrBlank() ||
-            effectiveTypeHint?.equals("torrent", ignoreCase = true) == true ||
-            effectiveTypeHint?.equals("p2p", ignoreCase = true) == true
-
-    val cleanQuality = detectedQuality
-        ?: quality?.ifBlank { null }
-        ?: if (isTorrent) "Torrent" else "Direct Stream"
-
-    // Extract clean file size (avoid multiline strings from torrent descriptions)
-    val sizeRegex = Regex("""(?:💾|size:?|\b)(\d+(?:\.\d+)?\s*(?:GB|MB|GiB|MiB|KB|KiB))\b""", RegexOption.IGNORE_CASE)
-    val cleanSize = if (!size.isNullOrBlank() && size.length <= 25 && !size.contains("\n")) {
-        size.trim()
-    } else {
-        val match = sizeRegex.find(listOfNotNull(size, title, name, description).joinToString(" "))
-        match?.groupValues?.get(1)?.trim() ?: size?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
+    val qualityLabel = when {
+        quality >= 2160 -> "4K 2160p"
+        quality >= 1440 -> "1440p 2K"
+        quality >= 1080 -> "1080p FHD"
+        quality >= 720 -> "720p HD"
+        quality > 0 -> "${quality}p"
+        else -> parseNormalizedStreamQuality(null, name, source) ?: "Direct Stream"
     }
-
-    // Extract seeders count if not directly provided
-    val seedersRegex = Regex("""(?:👤|👥|seeds?:?|seeders?:?)\s*(\d+)""", RegexOption.IGNORE_CASE)
-    val parsedSeeders = seeders?.takeIf { it > 0 } ?: run {
-        val match = seedersRegex.find(listOfNotNull(title, name, description, size).joinToString(" "))
-        match?.groupValues?.get(1)?.toIntOrNull()
-    }
-
-    val subtitleParts = listOfNotNull(
-        scraper.name.takeIf { it.isNotBlank() },
-        cleanQuality.takeIf { it.isNotBlank() },
-        cleanSize?.takeIf { it.isNotBlank() },
-        parsedSeeders?.takeIf { it > 0 }?.let { "$it seeds" },
-        language?.takeIf { it.isNotBlank() }
-    )
-    val finalDescription = description?.trim()?.takeIf { it.isNotBlank() }
-        ?: subtitleParts.joinToString(" • ").ifBlank { null }
-
-    val cleanHeaders = headers
-        .orEmpty()
-        .mapNotNull { (key, value) ->
-            val headerName = key.trim()
-            val headerValue = value.trim()
-            if (headerName.isBlank() || headerValue.isBlank() || headerName.equals("Range", ignoreCase = true)) {
-                null
-            } else {
-                headerName to headerValue
-            }
+    val cleanHeaders = (headers + listOfNotNull(
+        referer?.takeIf { it.isNotBlank() }?.let { "Referer" to it }
+    ).toMap()).mapNotNull { (key, value) ->
+        val headerName = key.trim()
+        val headerValue = value.trim()
+        if (headerName.isBlank() || headerValue.isBlank() ||
+            headerName.equals("Range", ignoreCase = true)
+        ) {
+            null
+        } else {
+            headerName to headerValue
         }
-        .toMap()
-
-    val extSubs = subtitles?.map {
-        StreamSubtitle(
-            url = it.url,
-            language = it.language,
-            name = it.name,
-            headers = it.headers
-        )
-    } ?: emptyList()
-
-    val (cleanStreamUrl, combinedHeaders) = com.netvio.core.network.PlayerPlaybackNetworking.extractUrlAndInlineHeaders(url, cleanHeaders)
-
-    val (detectedStreamType, detectedContainer) = if (isTorrent) {
-        Pair("torrent", StreamContainer.P2P)
-    } else {
-        StreamParser.detectContainer(cleanStreamUrl, rawTitle, effectiveTypeHint, format, "$title ${name.orEmpty()} ${finalDescription.orEmpty()}")
+    }.toMap()
+    val (cleanStreamUrl, combinedHeaders) =
+        com.netvio.core.network.PlayerPlaybackNetworking.extractUrlAndInlineHeaders(url, cleanHeaders)
+    val extSubs = subtitles.map { sub ->
+        StreamSubtitle(url = sub.url, language = sub.lang, name = sub.lang)
     }
-
-    val magnet = if (cleanStreamUrl.startsWith("magnet:", ignoreCase = true)) {
-        cleanStreamUrl
-    } else if (!infoHash.isNullOrBlank()) {
-        "magnet:?xt=urn:btih:$infoHash"
-    } else if (cleanStreamUrl.startsWith("torrent://", ignoreCase = true) || cleanStreamUrl.startsWith("torrent:", ignoreCase = true)) {
-        val raw = cleanStreamUrl.removePrefix("torrent://").removePrefix("TORRENT://")
-            .removePrefix("torrent:").removePrefix("TORRENT:")
-            .substringBefore('/').substringBefore('?').trim()
-        if (raw.isNotEmpty()) "magnet:?xt=urn:btih:$raw" else null
-    } else null
-
-    val structuredLangs = buildList {
-        audioLanguages.orEmpty().forEach { add(it) }
-        audioTag?.let { add(it) }
-        audioPrimary?.let { add(it) }
-        audioBadge?.let { b -> AudioLanguageDiscovery.parseAudioLanguagesFromMetadata(b, originalLanguage).forEach { add(it) } }
-    }.mapNotNull { AudioLanguageDiscovery.normalizeLanguageCode(it) }
-    val discoveredLangs = AudioLanguageDiscovery.parseAudioLanguagesFromMetadata(
-        listOfNotNull(title, name, description, language, audioBadge, audioPrimary, audioTag, size).joinToString(" "),
+    val container = when {
+        isM3u8 || cleanStreamUrl.contains(".m3u8", ignoreCase = true) -> StreamContainer.HLS
+        isDash || cleanStreamUrl.contains(".mpd", ignoreCase = true) -> StreamContainer.DASH
+        else -> StreamParser.detectContainer(cleanStreamUrl, name, null, null, name).second
+    }
+    val audioLangs = AudioLanguageDiscovery.parseAudioLanguagesFromMetadata(
+        listOfNotNull(name, source).joinToString(" "),
         originalLanguage
     )
-    val audioLangs = (structuredLangs + discoveredLangs).distinct()
-    val effectiveIsMultiAudio = (isMultiAudio == true) ||
-        audioLangs.any { it == "MULTI" || it == "DUAL" } ||
-        audioLangs.count { it != "MULTI" && it != "DUAL" && it != "VOSTFR" } >= 2
-
-    val displayName = listOfNotNull(
-        server?.trim()?.takeIf { it.isNotBlank() },
-        subServer?.trim()?.takeIf { it.isNotBlank() && !it.equals(server?.trim(), ignoreCase = true) }
-    ).joinToString(" › ").ifBlank { name ?: title }
-
     return StreamItem(
-        name = displayName,
-        title = title,
-        description = finalDescription,
-        filename = rawTitle,
+        name = name.ifBlank { source.ifBlank { addonName } },
+        title = name.takeIf { it.isNotBlank() },
+        description = listOfNotNull(
+            source.takeIf { it.isNotBlank() },
+            qualityLabel
+        ).joinToString(" \u2022 ").ifBlank { null },
         url = cleanStreamUrl,
-        infoHash = infoHash,
-        fileIdx = fileIdx,
-        magnetUrl = magnet,
-        seeders = parsedSeeders,
-        peers = peers,
-        quality = cleanQuality,
-        size = cleanSize,
-        sourceName = scraper.name,
+        quality = qualityLabel,
+        sourceName = source.ifBlank { addonName },
         addonName = addonName,
         addonId = addonId,
-        streamType = effectiveTypeHint?.trim()?.takeIf { it.isNotBlank() } ?: detectedStreamType,
+        streamType = when {
+            isM3u8 -> "hls"
+            isDash -> "dash"
+            else -> null
+        },
         headers = combinedHeaders,
         externalSubtitles = extSubs,
         audioLanguages = audioLangs,
-        container = detectedContainer,
-        trackers = trackers.orEmpty(),
+        container = container,
         subtitles = extSubs,
-        server = server?.trim()?.takeIf { it.isNotBlank() },
-        subServer = subServer?.trim()?.takeIf { it.isNotBlank() },
-        isAdaptive = isAdaptive,
-        hdrType = hdrType?.trim()?.takeIf { it.isNotBlank() },
-        codec = codec?.trim()?.takeIf { it.isNotBlank() },
-        audioFormat = audioFormat?.trim()?.takeIf { it.isNotBlank() },
-        sourceType = sourceType?.trim()?.takeIf { it.isNotBlank() },
-        tags = tags.orEmpty(),
-        isOfficialProvider = scraper.isOfficialEuthopiar,
-        isSequential = isSequential,
-        isMultiAudio = effectiveIsMultiAudio
+        isMultiAudio = audioLangs.size >= 2
     )
 }
 

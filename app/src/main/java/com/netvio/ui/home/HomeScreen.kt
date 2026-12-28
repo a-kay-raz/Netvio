@@ -55,7 +55,6 @@ import com.netvio.ui.longpress.LocalLongPressHazeState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.netvio.core.model.CatalogRow
 import com.netvio.core.model.MediaItem
-import com.netvio.core.registry.PluginRegistry
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Extension
 import com.netvio.ui.components.EmptyState
@@ -102,7 +101,6 @@ fun HomeScreen(
     onCatalogClick: ((catalogKey: String, title: String, subtitle: String?) -> Unit)? = null,
     onOpenRecommender: (() -> Unit)? = null,
     viewModel: HomeViewModel = viewModel(),
-    registry: PluginRegistry = PluginRegistry.Default,
     liquidBackdropController: LiquidBackdropController? = null,
     modifier: Modifier = Modifier
 ) {
@@ -768,7 +766,6 @@ fun HomeScreen(
                 )
         ) {
             TopHeaderBar(
-                registry = registry,
                 scrollFraction = { headerScrollFraction },
                 hazeState = if (isPreviewActive) null else homeHazeState,
                 liquidBackdropController = if (isPreviewActive) null else liquidBackdropController

@@ -174,7 +174,7 @@ data class CloudUserAccount(
 data class CloudUserAddon(
     @SerialName("user_id") val userId: String,
     @SerialName("manifest_url") val manifestUrl: String,
-    @SerialName("addon_type") val addonType: String = "stremio", // "stremio" or "js_repo"
+    @SerialName("addon_type") val addonType: String = "stremio"
     val name: String? = null,
     @SerialName("is_deleted") val isDeleted: Boolean = false,
     @SerialName("client_updated_at_ms") val clientUpdatedAtMs: Long = System.currentTimeMillis(),

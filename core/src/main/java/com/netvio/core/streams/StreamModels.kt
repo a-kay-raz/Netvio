@@ -206,7 +206,7 @@ data class StreamsUiState(
 
 internal sealed interface StreamLoadCompletion {
     data class Addon(val group: AddonStreamGroup) : StreamLoadCompletion
-    data class PluginScraper(
+    data class Group(
         val addonId: String,
         val addonName: String,
         val streams: List<StreamItem>,

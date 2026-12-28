@@ -1,17 +1,20 @@
 package com.netvio.core.streams
 
 import com.netvio.core.addons.isCustomStremioAddonId
-import com.netvio.core.js.JsPluginStorage
-import com.netvio.core.js.PluginRuntime
-import com.netvio.core.js.normalizePluginType
-import com.netvio.core.js.pluginContentId
+import com.netvio.core.cs3.Cs3Detail
+import com.netvio.core.cs3.Cs3Link
+import com.netvio.core.cs3.Cs3Manager
+import com.netvio.core.util.Cs3EpisodeRef
+import com.netvio.core.util.Cs3MediaRef
+import com.netvio.core.util.cs3AddonId
+import com.netvio.core.util.parseCs3EpisodeData
+import com.netvio.core.util.parseCs3MediaId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -84,7 +87,7 @@ object StreamsRepository {
             imdbId = imdbId
         )
 
-        if (prepared.scrapers.isEmpty() && prepared.addons.isEmpty()) {
+        if (prepared.cs3Providers.isEmpty() && prepared.addons.isEmpty()) {
             _uiState.value = StreamsUiState(
                 requestToken = requestToken,
                 isAnyLoading = false,
@@ -164,7 +167,7 @@ object StreamsRepository {
             originalLanguage = originalLanguage,
             imdbId = imdbId
         )
-        if (prepared.scrapers.isEmpty() && prepared.addons.isEmpty()) return emptyList()
+        if (prepared.cs3Providers.isEmpty() && prepared.addons.isEmpty()) return emptyList()
 
         val collected = java.util.Collections.synchronizedList(mutableListOf<StreamItem>())
         withTimeoutOrNull(timeoutMs) {
@@ -182,6 +185,14 @@ object StreamsRepository {
         }
     }
 
+    private data class Cs3ProviderRef(
+        val pluginId: String,
+        val pluginName: String,
+        val providerName: String
+    ) {
+        val addonId: String get() = cs3AddonId(pluginId, providerName)
+    }
+
     private data class PreparedStreamQuery(
         val normType: String,
         val isCustomId: Boolean,
@@ -193,9 +204,63 @@ object StreamsRepository {
         val title: String?,
         val year: Int?,
         val imdbId: String?,
-        val scrapers: List<com.netvio.core.js.PluginScraper>,
+        val cs3Providers: List<Cs3ProviderRef>,
+        val cs3Origin: Cs3MediaRef?,
+        val cs3Episode: Cs3EpisodeRef?,
         val addons: List<com.netvio.core.addons.ManagedAddon>
     )
+
+    private fun normalizeStreamType(value: String): String =
+        when (value.lowercase().trim()) {
+            "series", "show", "other", "tv_series" -> "tv"
+            "movies" -> "movie"
+            "anime" -> "anime"
+            else -> value.lowercase().trim()
+        }
+
+    private fun streamContentId(
+        videoId: String,
+        season: Int? = null,
+        episode: Int? = null
+    ): String {
+        val trimmed = videoId.trim()
+        if (trimmed.isBlank()) return videoId
+        // CS3 ids are self-contained; never strip their encoded segments.
+        if (trimmed.startsWith("cs3:") || trimmed.startsWith("cs3ep:")) return trimmed
+        val withoutPrefix = when {
+            trimmed.startsWith("tmdb:") -> trimmed.removePrefix("tmdb:")
+            trimmed.startsWith("tmdb/") -> trimmed.removePrefix("tmdb/")
+            else -> trimmed
+        }
+        val withoutEpisodeSuffix = if (season != null && episode != null) {
+            withoutPrefix.removeSuffix(":$season:$episode")
+        } else {
+            withoutPrefix
+        }
+        return withoutEpisodeSuffix.substringBefore('/').ifBlank { trimmed }
+    }
+
+    private fun cs3ProvidersForType(normType: String): List<Cs3ProviderRef> =
+        Cs3Manager.installedEnabledPlugins().flatMap { plugin ->
+            plugin.providers
+                .filter { it.enabled }
+                .filter { provider ->
+                    val types = provider.supportedTypes.map { it.lowercase() }
+                    // supportedTypes carries CS3 TvType names
+                    // (Movie, TvSeries, Anime, AsianDrama, Cartoon, ...).
+                    types.isEmpty() || when (normType) {
+                        "movie" -> types.any { it in setOf("movie", "animemovie") }
+                        "anime" -> types.any {
+                            it in setOf("anime", "animemovie", "series", "tv", "tvseries")
+                        }
+                        "tv", "series" -> types.any {
+                            it in setOf("series", "tv", "tvseries", "anime", "asiandrama", "cartoon")
+                        }
+                        else -> normType in types
+                    }
+                }
+                .map { provider -> Cs3ProviderRef(plugin.id, plugin.name, provider.name) }
+        }
 
     private fun prepareStreamQuery(
         type: String,
@@ -207,17 +272,31 @@ object StreamsRepository {
         originalLanguage: String?,
         imdbId: String?
     ): PreparedStreamQuery {
-        val normType = normalizePluginType(type)
-        val isCustomId = isCustomStremioAddonId(videoId)
+        val normType = normalizeStreamType(type)
+        val cs3Origin = parseCs3MediaId(videoId)
+        val cs3Episode = parseCs3EpisodeData(videoId)
+        val isCs3 = cs3Origin != null || cs3Episode != null
+        val isCustomId = !isCs3 && isCustomStremioAddonId(videoId)
         val isLiveTv = normType == "live" || normType == "channel" || normType == "live_tv" || (normType == "tv" && isCustomId)
-        val cleanTmdbId = if (isLiveTv) videoId.trim() else pluginContentId(videoId, season, episode)
+        val cleanTmdbId = if (isLiveTv) videoId.trim() else streamContentId(videoId, season, episode)
         val effectiveOriginalLanguage = originalLanguage ?: if (normType == "anime") "ja" else null
+        val effectiveSeason = season ?: cs3Episode?.season
+        val effectiveEpisode = episode ?: cs3Episode?.episode
 
-        val storage = JsPluginStorage.getInstanceOrNull()
-        val scrapers = if (isLiveTv) emptyList() else (storage?.getEnabledScrapersForType(normType) ?: emptyList())
+        val cs3Providers = if (isLiveTv) emptyList() else cs3ProvidersForType(normType)
         val addonRepo = com.netvio.core.addons.AddonRepository.getInstanceOrNull()
         val targetAddonType = if (isLiveTv) "live" else normType
-        val addons = addonRepo?.getEnabledAddonsForType(targetAddonType, cleanTmdbId) ?: emptyList()
+        // A CS3 id is not a Stremio id: pass an empty id so addons are
+        // matched by type only, then queried with the resolved IMDb/TMDB id.
+        // Without a title or IMDb id there is nothing to query addons with.
+        val addons = if (isCs3 && title.isNullOrBlank() && imdbId.isNullOrBlank()) {
+            emptyList()
+        } else {
+            addonRepo?.getEnabledAddonsForType(
+                targetAddonType,
+                if (isCs3) "" else cleanTmdbId
+            ) ?: emptyList()
+        }
 
         return PreparedStreamQuery(
             normType = normType,
@@ -225,21 +304,23 @@ object StreamsRepository {
             isLiveTv = isLiveTv,
             cleanTmdbId = cleanTmdbId,
             effectiveOriginalLanguage = effectiveOriginalLanguage,
-            season = season,
-            episode = episode,
+            season = effectiveSeason,
+            episode = effectiveEpisode,
             title = title,
             year = year,
             imdbId = imdbId,
-            scrapers = scrapers,
+            cs3Providers = cs3Providers,
+            cs3Origin = cs3Origin,
+            cs3Episode = cs3Episode,
             addons = addons
         )
     }
 
     private fun buildInitialGroups(prepared: PreparedStreamQuery): List<AddonStreamGroup> {
-        val scraperGroups = prepared.scrapers.map { scraper ->
+        val cs3Groups = prepared.cs3Providers.map { provider ->
             AddonStreamGroup(
-                addonName = scraper.name,
-                addonId = "plugin:${scraper.id}",
+                addonName = provider.providerName,
+                addonId = provider.addonId,
                 streams = emptyList(),
                 isLoading = true
             )
@@ -252,12 +333,12 @@ object StreamsRepository {
                 isLoading = true
             )
         }
-        return scraperGroups + addonGroups
+        return cs3Groups + addonGroups
     }
 
     private suspend fun executeStreamTasks(
         prepared: PreparedStreamQuery,
-        onCompletion: (StreamLoadCompletion.PluginScraper) -> Unit
+        onCompletion: (StreamLoadCompletion.Group) -> Unit
     ) {
         coroutineScope {
             val normType = prepared.normType
@@ -270,13 +351,14 @@ object StreamsRepository {
             val title = prepared.title
             val year = prepared.year
             val imdbId = prepared.imdbId
-            val scrapers = prepared.scrapers
+            val cs3Providers = prepared.cs3Providers
             val addons = prepared.addons
 
-            val totalTasks = scrapers.size + addons.size
+            val totalTasks = cs3Providers.size + addons.size
             val completions = Channel<StreamLoadCompletion>(capacity = Channel.BUFFERED)
 
-            val baseId = if (isLiveTv || isCustomId) cleanTmdbId else cleanTmdbId.substringBefore(':')
+            val isCs3 = prepared.cs3Origin != null || prepared.cs3Episode != null
+            val baseId = if (isLiveTv || isCustomId || isCs3) cleanTmdbId else cleanTmdbId.substringBefore(':')
             val isTv = !isLiveTv && (normType == "series" || normType == "tv")
             val p2pEnabled = com.netvio.core.p2p.P2pSettingsRepository.isP2pEnabled()
             val hasActiveDebrid = com.netvio.core.debrid.DebridManager.hasActiveDebrid()
@@ -293,7 +375,7 @@ object StreamsRepository {
                 effectiveTitle = title
                 effectiveYear = year
             } else {
-                var resolvedTmdbId = if (baseId.startsWith("tt") && scrapers.isNotEmpty()) {
+                var resolvedTmdbId = if (baseId.startsWith("tt") && cs3Providers.isNotEmpty()) {
                     com.netvio.core.util.TmdbBridge.findTmdbIdByImdb(
                         client = com.netvio.core.network.DohDns.metadataClient,
                         imdbId = baseId,
@@ -396,74 +478,32 @@ object StreamsRepository {
                 absoluteEpisode = absoluteEpisode
             )
 
-            // Concurrently query each enabled JS scraper using 3-tier priority scheduling
-            // Tier 0: Official Plugins (0ms)
-            // Tier 1: Healthy non-anime-specialist 3rd-party scrapers (150ms yield when official present)
-            // Tier 2: Degraded scrapers or anime-specialist 3rd-party scrapers on non-anime lookups (400ms yield)
-            val isAnimeLookup = normType.equals("anime", ignoreCase = true)
-            val hasOfficial = scrapers.any { it.isOfficialEuthopiar }
-            val prioritizedScrapers = scrapers.map { scraper ->
-                val tier = when {
-                    scraper.isOfficialEuthopiar -> 0
-                    !isAnimeLookup && scraper.isAnimeSpecialized -> 2
-                    PluginRuntime.isScraperDegraded(scraper.id) -> 2
-                    else -> 1
-                }
-                scraper to tier
-            }.sortedBy { it.second }
-            val hasTier0Or1 = prioritizedScrapers.any { it.second <= 1 }
-
-            prioritizedScrapers.forEach { (scraper, tier) ->
-                val addonId = "plugin:${scraper.id}"
-                val jsMediaType = when {
-                    normType.equals("movie", ignoreCase = true) && (season == null || season <= 0) -> "movie"
-                    scraper.supportedTypes.any { it.equals("tv", ignoreCase = true) } -> "tv"
-                    scraper.supportedTypes.any { it.equals("series", ignoreCase = true) } -> "tv"
-                    else -> normType.lowercase()
-                }
+            // Concurrently query each enabled CS3 provider. A CS3-origin
+            // item resolves through its owning provider directly; any
+            // other item is cross-searched by title in every provider.
+            cs3Providers.forEach { provider ->
                 launch(Dispatchers.IO) {
                     try {
-                        if (tier == 1 && hasOfficial) {
-                            delay(150L)
-                        } else if (tier == 2 && hasTier0Or1) {
-                            delay(400L)
-                        }
-                        val results = withTimeoutOrNull(120_000L) {
-                            PluginRuntime.executePlugin(
-                                code = scraper.code,
-                                tmdbId = canonicalTmdbId,
-                                mediaType = jsMediaType,
+                        val links = withTimeoutOrNull(90_000L) {
+                            resolveCs3ProviderLinks(
+                                provider = provider,
+                                origin = prepared.cs3Origin,
+                                episodeRef = prepared.cs3Episode,
                                 season = season,
                                 episode = episode,
-                                scraperId = scraper.id,
-                                imdbId = effectiveImdbId,
-                                absoluteEpisode = absoluteEpisode,
                                 title = effectiveTitle,
-                                year = effectiveYear,
-                                repoId = scraper.canonicalRepoId,
-                                originalTitle = cachedEnriched?.originalTitle,
-                                alternativeTitles = cachedEnriched?.alternativeTitles ?: emptySet(),
-                                tvdbId = cachedEnriched?.tvdbId,
-                                seasonYear = season?.let { cachedEnriched?.seasonYears?.get(it) },
-                                seasonName = season?.let { cachedEnriched?.seasonNames?.get(it) },
-                                malId = cachedEnriched?.malId,
-                                anilistId = cachedEnriched?.anilistId,
-                                romajiTitle = cachedEnriched?.romajiTitle,
-                                englishTitle = cachedEnriched?.englishTitle,
-                                seasonSpecificTitle = season?.let { cachedEnriched?.seasonSpecificTitles?.get(it)?.firstOrNull() },
-                                isOfficial = scraper.isOfficialEuthopiar
+                                year = effectiveYear
                             )
                         } ?: emptyList()
-
-                        val streamItems = results.map { res ->
-                            res.toStreamItem(
-                                scraper = scraper,
-                                addonName = scraper.name,
-                                addonId = addonId,
-                                originalLanguage = effectiveOriginalLanguage
-                            )
-                        }
-                        val verifiedStreams = com.netvio.core.matcher.MatchScorer.filterAndRankStreams(streamHints, streamItems)
+                        val streamItems = links
+                            .filter { it.url.isNotBlank() }
+                            .map { link ->
+                                link.toStreamItem(
+                                    addonName = provider.providerName,
+                                    addonId = provider.addonId,
+                                    originalLanguage = effectiveOriginalLanguage
+                                )
+                            }
                             .filter { item ->
                                 com.netvio.core.p2p.P2pStreamPolicy.shouldIncludeStream(
                                     isTorrentStream = item.isTorrentStream,
@@ -471,21 +511,20 @@ object StreamsRepository {
                                     hasActiveDebrid = hasActiveDebrid
                                 )
                             }
-
                         completions.trySend(
-                            StreamLoadCompletion.PluginScraper(
-                                addonId = addonId,
-                                addonName = scraper.name,
-                                streams = verifiedStreams,
+                            StreamLoadCompletion.Group(
+                                addonId = provider.addonId,
+                                addonName = provider.providerName,
+                                streams = streamItems,
                                 error = null
                             )
                         )
                     } catch (t: Throwable) {
                         if (t is kotlinx.coroutines.CancellationException) throw t
                         completions.trySend(
-                            StreamLoadCompletion.PluginScraper(
-                                addonId = addonId,
-                                addonName = scraper.name,
+                            StreamLoadCompletion.Group(
+                                addonId = provider.addonId,
+                                addonName = provider.providerName,
                                 streams = emptyList(),
                                 error = t.localizedMessage ?: "Failed to resolve streams"
                             )
@@ -578,7 +617,7 @@ object StreamsRepository {
                             extraPathSegment = null
                         )
                         val response = withTimeoutOrNull(20_000L) {
-                            com.netvio.core.js.network.httpRequestRaw("GET", url, emptyMap(), "", followRedirects = true)
+                            com.netvio.core.network.httpRequestRaw("GET", url, emptyMap(), "", followRedirects = true)
                         }
                         val streamItems = if (response != null && response.status in 200..299 && response.body.isNotBlank()) {
                             StreamParser.parse(
@@ -616,7 +655,7 @@ object StreamsRepository {
                         }
 
                         completions.trySend(
-                            StreamLoadCompletion.PluginScraper(
+                            StreamLoadCompletion.Group(
                                 addonId = addonId,
                                 addonName = addon.displayTitle,
                                 streams = verifiedStreams,
@@ -626,7 +665,7 @@ object StreamsRepository {
                     } catch (t: Throwable) {
                         if (t is kotlinx.coroutines.CancellationException) throw t
                         completions.trySend(
-                            StreamLoadCompletion.PluginScraper(
+                            StreamLoadCompletion.Group(
                                 addonId = addonId,
                                 addonName = addon.displayTitle,
                                 streams = emptyList(),
@@ -639,11 +678,116 @@ object StreamsRepository {
 
             repeat(totalTasks) {
                 val completion = completions.receive()
-                if (completion is StreamLoadCompletion.PluginScraper) {
+                if (completion is StreamLoadCompletion.Group) {
                     onCompletion(completion)
                 }
             }
         }
+    }
+
+    /**
+     * Resolves the loadLinks payload for one CS3 provider: the episode
+     * payload for a CS3 episode, the loaded detail's episode/movie data
+     * for a CS3 item, or a title cross-search match for anything else.
+     */
+    private suspend fun resolveCs3ProviderData(
+        provider: Cs3ProviderRef,
+        origin: Cs3MediaRef?,
+        episodeRef: Cs3EpisodeRef?,
+        season: Int?,
+        episode: Int?,
+        title: String?,
+        year: Int?
+    ): String? {
+        if (episodeRef != null &&
+            episodeRef.pluginId == provider.pluginId &&
+            episodeRef.providerName.equals(provider.providerName, ignoreCase = true)
+        ) {
+            return episodeRef.data
+        }
+        if (origin != null &&
+            origin.pluginId == provider.pluginId &&
+            origin.providerName.equals(provider.providerName, ignoreCase = true)
+        ) {
+            val detail = Cs3Manager.load(origin.pluginId, origin.providerName, origin.url)
+                ?: return origin.url
+            return cs3DetailData(detail, season, episode) ?: origin.url
+        }
+        if (title.isNullOrBlank()) return null
+        val results = Cs3Manager.search(provider.pluginId, provider.providerName, title, 1)
+        if (results.isEmpty()) return null
+        val normalizedTitle = normalizeCs3Title(title)
+        val match = results.firstOrNull {
+            normalizeCs3Title(it.name) == normalizedTitle && (year == null || it.year == null || it.year == year)
+        } ?: results.firstOrNull {
+            normalizeCs3Title(it.name) == normalizedTitle
+        } ?: results.firstOrNull {
+            normalizeCs3Title(it.name).contains(normalizedTitle) ||
+                normalizedTitle.contains(normalizeCs3Title(it.name))
+        } ?: return null
+        val detail = Cs3Manager.load(match.pluginId, match.providerName, match.url) ?: return null
+        return cs3DetailData(detail, season, episode)
+    }
+
+    private fun cs3DetailData(detail: Cs3Detail, season: Int?, episode: Int?): String? {
+        if (season == null || episode == null) {
+            return detail.dataUrl ?: detail.episodes.firstOrNull()?.data
+        }
+        val match = detail.episodes.firstOrNull {
+            (it.season ?: 1) == season && it.episode == episode
+        } ?: detail.episodes.firstOrNull { it.episode == episode }
+        return match?.data ?: detail.dataUrl
+    }
+
+    private fun normalizeCs3Title(title: String): String = title
+        .lowercase(java.util.Locale.US)
+        .replace(Regex("""[:'\u2019\-.,!?/()\[\]]+"""), " ")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+
+    private suspend fun resolveCs3ProviderLinks(
+        provider: Cs3ProviderRef,
+        origin: Cs3MediaRef?,
+        episodeRef: Cs3EpisodeRef?,
+        season: Int?,
+        episode: Int?,
+        title: String?,
+        year: Int?
+    ): List<Cs3Link> {
+        val data = resolveCs3ProviderData(provider, origin, episodeRef, season, episode, title, year)
+            ?: return emptyList()
+        return Cs3Manager.loadLinks(provider.pluginId, provider.providerName, data) { }
+    }
+
+    /**
+     * Direct CS3 link resolution for a `cs3:` media id or `cs3ep:` episode
+     * payload. Returns null when [episodeData] is not CS3-carried, so
+     * callers can fall back to the unified stream pipeline.
+     */
+    suspend fun resolveCs3Links(episodeData: String): List<Cs3Link>? {
+        parseCs3EpisodeData(episodeData)?.let { ref ->
+            return try {
+                withTimeoutOrNull(90_000L) {
+                    Cs3Manager.loadLinks(ref.pluginId, ref.providerName, ref.data) { }
+                } ?: emptyList()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                emptyList()
+            }
+        }
+        parseCs3MediaId(episodeData)?.let { ref ->
+            return try {
+                withTimeoutOrNull(90_000L) {
+                    val detail = Cs3Manager.load(ref.pluginId, ref.providerName, ref.url)
+                    val data = detail?.let { cs3DetailData(it, null, null) } ?: ref.url
+                    Cs3Manager.loadLinks(ref.pluginId, ref.providerName, data) { }
+                } ?: emptyList()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                emptyList()
+            }
+        }
+        return null
     }
 
     fun reload(

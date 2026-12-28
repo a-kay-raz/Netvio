@@ -93,7 +93,7 @@ import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.launch
 
 /**
- * Standard Design Tokens for the Plugins & Addons subsystem.
+ * Standard Design Tokens for the CS3 & Addons subsystem.
  * Delegates internally to canonical `ui/theme/` tokens while preserving public tested API fields.
  */
 object PluginsGlassTokens {

@@ -4,12 +4,16 @@ import com.netvio.core.addons.*
 import com.netvio.core.matcher.MatchScorer
 import com.netvio.core.model.*
 import com.netvio.core.network.DohDns
-import com.netvio.core.registry.PluginRegistry
+import com.netvio.core.cs3.Cs3Manager
+import com.netvio.core.util.cs3CatalogKey
+import com.netvio.core.util.parseCs3CatalogKey
+import com.netvio.core.util.parseCs3MediaId
+import com.netvio.core.util.toMediaDetail
+import com.netvio.core.util.toMediaItem
 import com.netvio.core.util.TmdbBridge
 import com.netvio.core.util.TmdbMediaExtrasClient
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.takeWhile
@@ -26,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 
 private const val GLOBAL_TMDB_SEARCH_TIMEOUT_MS = 4_800L
-private const val GLOBAL_PLUGIN_SEARCH_TIMEOUT_MS = 3_500L
+private const val GLOBAL_CS3_SEARCH_TIMEOUT_MS = 3_500L
 private const val GLOBAL_SECONDARY_SEARCH_CAP_MS = 4_500L
 private const val SEARCH_CACHE_TTL_MS = 24L * 60L * 60L * 1000L
 private const val MAX_SEARCH_CACHE_ENTRIES = 160
@@ -108,9 +112,7 @@ private fun mergeSearchDuplicateFields(canonical: MediaItem, duplicate: MediaIte
 /**
  * High-level unified data broker connecting ViewModels and UI layers to active or global streaming providers.
  */
-open class ProviderRepository(
-    val registry: PluginRegistry = PluginRegistry.Default
-) {
+open class ProviderRepository {
     private data class CachedSearchEntry(
         val timestampMs: Long,
         val items: List<MediaItem>,
@@ -135,13 +137,10 @@ open class ProviderRepository(
         inFlightSearches.clear()
         CatalogMetadataMediator.resetStateForTesting()
     }
-    val activePlugin: StateFlow<UniversalPlugin> get() = registry.activePlugin
-    val plugins: StateFlow<List<UniversalPlugin>> get() = registry.plugins
-
     /**
      * Saved catalog preferences supplied by the app module (see
      * [CatalogPreferenceProvider]). Null means no preferences were saved yet,
-     * in which case every catalog defaults to on Home.
+     * in which case visibility falls back to [defaultOnHome].
      */
     var catalogPreferenceProvider: CatalogPreferenceProvider? = null
 
@@ -159,6 +158,7 @@ open class ProviderRepository(
      */
     open suspend fun getAnimeCatalog(): List<CatalogRow> = withContext(Dispatchers.IO) {
         coroutineScope {
+            val preferencesDeferred = async { readCatalogPreferences() }
             val tmdbDeferred = async {
                 try {
                     TmdbBridge.fetchAnimeCatalog(metadataClientFactory())
@@ -172,18 +172,23 @@ open class ProviderRepository(
                         ?: return@withTimeoutOrNull emptyList()
                     val readyAddons = addonRepo.uiState.value.addons.filter { it.enabled && it.manifest != null }
                     if (readyAddons.isEmpty()) return@withTimeoutOrNull emptyList()
+                    val preferences = preferencesDeferred.await()
                     val animeDefs = com.netvio.core.addons.buildHomeCatalogDefinitions(readyAddons)
                         .filter { def ->
                             def.type.equals("anime", ignoreCase = true) ||
                                 def.defaultTitle.contains("anime", ignoreCase = true) ||
                                 def.catalogName.contains("anime", ignoreCase = true)
                         }
+                        // Addon anime catalogs follow the same saved
+                        // preference / default as Home: off unless the user
+                        // turned them on in the Catalog Manager.
+                        .filter { def -> preferences[def.key]?.onHome ?: defaultOnHome(def.key) }
                         .take(4)
                     animeDefs.map { def ->
                         async(Dispatchers.IO) {
                             try {
                                 withTimeoutOrNull(4_500L) {
-                                    val resp = com.netvio.core.js.network.httpRequestRaw(
+                                    val resp = com.netvio.core.network.httpRequestRaw(
                                         "GET", def.buildCatalogUrl(), emptyMap(), "", followRedirects = true
                                     )
                                     if (resp.status in 200..299 && resp.body.isNotBlank()) {
@@ -195,7 +200,8 @@ open class ProviderRepository(
                                                 title = def.defaultTitle,
                                                 items = parsed,
                                                 subtitle = def.addonName,
-                                                eyebrow = "ANIME"
+                                                eyebrow = "ANIME",
+                                                catalogKey = def.key
                                             )
                                         } else null
                                     } else null
@@ -205,7 +211,14 @@ open class ProviderRepository(
                     }.awaitAll().filterNotNull()
                 } ?: emptyList()
             }
-            val tmdbRows = tmdbDeferred.await()
+            val preferences = preferencesDeferred.await()
+            // TMDB anime rows carry tmdb: keys; only the first three are on
+            // by default, the rest need a saved on preference from the
+            // Catalog Manager. Keyless rows are always shown.
+            val tmdbRows = tmdbDeferred.await().filter { row ->
+                val key = row.catalogKey ?: return@filter true
+                preferences[key]?.onHome ?: defaultOnHome(key)
+            }
             val stremioRows = stremioAnimeDeferred.await()
             val combined = (tmdbRows + stremioRows).distinctBy { it.title.trim().lowercase() }
             CatalogMetadataMediator.registerCatalogItems(combined)
@@ -219,8 +232,10 @@ open class ProviderRepository(
      * rails this is not filtered by saved visibility.
      */
     suspend fun getCatalogDefinitions(): List<HomeCatalogDefinition> = withContext(Dispatchers.IO) {
-        buildHomeCatalogDefinitions(readyEnabledAddons())
+        buildHomeCatalogDefinitions(readyEnabledAddons()) +
+            buildCs3CatalogDefinitions(Cs3Manager.knownSections.value)
     }
+
 
     /**
      * Fetches cached / static trending items without invoking Stremio catalog rail fan-outs.
@@ -237,8 +252,8 @@ open class ProviderRepository(
     }
 
     /**
-     * Returns one definition per built-in TMDB home row (the 17 Pan-India
-     * core feeds). Used by the Catalog Manager alongside
+     * Returns one definition per built-in TMDB row (the 17 Pan-India core
+     * feeds plus the 7 anime feeds). Used by the Catalog Manager alongside
      * [getCatalogDefinitions]; unlike the home rails this is not filtered by
      * saved visibility. TMDB definitions are never used to fetch anything —
      * TMDB rows come from [TmdbBridge].
@@ -252,7 +267,7 @@ open class ProviderRepository(
      * the user hid from Home, renames rows the user renamed, and stable-sorts
      * keyed rows by their saved order. Rows without a saved order keep their
      * fetch order (Int.MAX_VALUE default), and rows without a key are never
-     * reordered. Rows with no saved preference default to on Home. The sort
+     * reordered. Rows with no saved preference follow [defaultOnHome]. The sort
      * is stable, so equal order values never shuffle the fetch order.
      * Shared by [getHomeCatalog] and [getProgressiveHomeRails] so TMDB and
      * Stremio rows follow exactly the same rules.
@@ -263,7 +278,7 @@ open class ProviderRepository(
     ): List<CatalogRow> {
         val visible = rows.filter { row ->
             val key = row.catalogKey ?: return@filter true
-            preferences[key]?.onHome ?: true
+            preferences[key]?.onHome ?: defaultOnHome(key)
         }
         val renamed = visible.map { row ->
             val key = row.catalogKey
@@ -321,13 +336,17 @@ open class ProviderRepository(
                 fetchStremioCatalogRails(offset = 0, limit = 6, perCatalogTimeoutMs = 4_500L)
             } ?: emptyList()
         }
+        val cs3Deferred = async {
+            withTimeoutOrNull(5_000L) { fetchCs3CatalogRails() } ?: emptyList()
+        }
         val tmdbRows = tmdbDeferred.await()
         val stremioRows = stremioDeferred.await()
-        CatalogMetadataMediator.registerCatalogItems(tmdbRows + stremioRows)
+        val cs3Rows = cs3Deferred.await()
+        CatalogMetadataMediator.registerCatalogItems(tmdbRows + stremioRows + cs3Rows)
         val preferences = readCatalogPreferences()
         // No fallback to the unfiltered rows: if the user hid every row the
         // Home is empty (falling back here used to silently un-hide them).
-        applyCatalogPreferences(tmdbRows + stremioRows, preferences)
+        applyCatalogPreferences(tmdbRows + stremioRows + cs3Rows, preferences)
     }
 
     /**
@@ -344,9 +363,13 @@ open class ProviderRepository(
         // continues at 6 + offset over the user-ordered visible catalogs.
         val stremioOffset = 6 + offset
         val stremioRails = fetchStremioCatalogRails(offset = stremioOffset, limit = limit)
-        if (stremioRails.isEmpty()) return@withContext emptyList()
-        CatalogMetadataMediator.registerCatalogItems(stremioRails)
-        applyCatalogPreferences(stremioRails, preferences)
+        // CS3 sections ride along with the first progressive batch; they
+        // are fetched only for sections the user turned on.
+        val cs3Rails = if (offset == 0) fetchCs3CatalogRails() else emptyList()
+        val rails = stremioRails + cs3Rails
+        if (rails.isEmpty()) return@withContext emptyList()
+        CatalogMetadataMediator.registerCatalogItems(rails)
+        applyCatalogPreferences(rails, preferences)
     }
 
     /**
@@ -365,15 +388,18 @@ open class ProviderRepository(
 
     suspend fun getCatalogPage(catalogKey: String, page: Int): CatalogPage = withContext(Dispatchers.IO) {
         val safePage = page.coerceAtLeast(1)
-        if (catalogKey.startsWith("tmdb:")) {
-            getTmdbCatalogPage(catalogKey, safePage)
-        } else {
-            getStremioCatalogPage(catalogKey, safePage)
+        when {
+            catalogKey.startsWith("tmdb:") -> getTmdbCatalogPage(catalogKey, safePage)
+            catalogKey.startsWith("cs3:") -> getCs3CatalogPage(catalogKey, safePage)
+            else -> getStremioCatalogPage(catalogKey, safePage)
         }
     }
 
     private suspend fun getTmdbCatalogPage(catalogKey: String, page: Int): CatalogPage {
-        val feed = TmdbBridge.buildIndianCoreFeeds(TmdbBridge.DEFAULT_API_KEY)
+        // Anime rows carry tmdb: keys too, so their feeds are searched as
+        // well — otherwise an anime row's See All found no feed.
+        val feed = (TmdbBridge.buildIndianCoreFeeds(TmdbBridge.DEFAULT_API_KEY) +
+            TmdbBridge.buildAnimeCatalogFeeds(TmdbBridge.DEFAULT_API_KEY).map { it.first })
             .firstOrNull { TmdbBridge.tmdbCatalogKey(it.title) == catalogKey }
             ?: return CatalogPage(emptyList(), false)
         val pagedUrl = feed.url + "&page=$page"
@@ -408,7 +434,7 @@ open class ProviderRepository(
         val items = try {
             withTimeoutOrNull(10_000L) {
                 val url = def.buildCatalogUrl(skip = skip)
-                val response = com.netvio.core.js.network.httpRequestRaw("GET", url, emptyMap(), "", followRedirects = true)
+                val response = com.netvio.core.network.httpRequestRaw("GET", url, emptyMap(), "", followRedirects = true)
                 if (response.status in 200..299 && response.body.isNotBlank()) {
                     com.netvio.core.addons.HomeCatalogParser.parseCatalog(
                         payload = response.body,
@@ -421,6 +447,67 @@ open class ProviderRepository(
             emptyList()
         }
         return CatalogPage(items, def.supportsPagination && items.size >= pageSize)
+    }
+
+    private suspend fun getCs3CatalogPage(catalogKey: String, page: Int): CatalogPage {
+        val ref = parseCs3CatalogKey(catalogKey) ?: return CatalogPage(emptyList(), false)
+        val sections = try {
+            withTimeoutOrNull(10_000L) {
+                Cs3Manager.mainPage(ref.pluginId, ref.providerName, page)
+            } ?: emptyList()
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            emptyList()
+        }
+        val items = sections
+            .firstOrNull { it.name.equals(ref.sectionName, ignoreCase = true) }
+            ?.items
+            ?.map { it.toMediaItem() }
+            ?: emptyList()
+        return CatalogPage(items, items.isNotEmpty())
+    }
+
+    /**
+     * Fetches Home rows for the CS3 sections the user turned on in the
+     * Catalog Manager. Sections with no saved preference default off, and
+     * off sections are never fetched.
+     */
+    private suspend fun fetchCs3CatalogRails(): List<CatalogRow> {
+        val preferences = readCatalogPreferences()
+        val onSections = Cs3Manager.knownSections.value.filter { section ->
+            val key = cs3CatalogKey(section)
+            preferences[key]?.onHome ?: defaultOnHome(key)
+        }
+        if (onSections.isEmpty()) return emptyList()
+        return coroutineScope {
+            onSections.map { section ->
+                async(Dispatchers.IO) {
+                    try {
+                        val rows = withTimeoutOrNull(4_500L) {
+                            Cs3Manager.mainPage(section.pluginId, section.providerName, 1)
+                        } ?: emptyList()
+                        val items = rows
+                            .firstOrNull { it.name.equals(section.sectionName, ignoreCase = true) }
+                            ?.items
+                            ?.map { it.toMediaItem() }
+                            ?: emptyList()
+                        if (items.isEmpty()) {
+                            null
+                        } else {
+                            CatalogRow(
+                                title = section.sectionName,
+                                items = items,
+                                subtitle = section.providerName,
+                                catalogKey = cs3CatalogKey(section)
+                            )
+                        }
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        null
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
     }
 
     private suspend fun fetchStremioCatalogRails(
@@ -437,7 +524,7 @@ open class ProviderRepository(
         // the drop/take window follows the user-ordered list, so progressive
         // loading continues exactly where the first batch stopped.
         val targetDefs = orderedDefs
-            .filter { preferences[it.key]?.onHome ?: true }
+            .filter { preferences[it.key]?.onHome ?: defaultOnHome(it.key) }
             .drop(offset).take(limit)
         if (targetDefs.isEmpty()) return@withContext emptyList()
 
@@ -447,7 +534,7 @@ open class ProviderRepository(
                     try {
                         withTimeoutOrNull(perCatalogTimeoutMs) {
                             val url = def.buildCatalogUrl()
-                            val response = com.netvio.core.js.network.httpRequestRaw("GET", url, emptyMap(), "", followRedirects = true)
+                            val response = com.netvio.core.network.httpRequestRaw("GET", url, emptyMap(), "", followRedirects = true)
                             if (response.status in 200..299 && response.body.isNotBlank()) {
                                 val parsed = com.netvio.core.addons.HomeCatalogParser.parseCatalog(
                                     payload = response.body,
@@ -476,14 +563,18 @@ open class ProviderRepository(
 
     /**
      * Executes a search for [query] using local catalog cache + primary catalog addon + non-duplicate
-     * plugins/addons first, falling back sequentially to Cloudflare only if the primary addon fails
+     * CS3 providers/addons first, falling back sequentially to Cloudflare only if the primary addon fails
      * or returns empty.
      */
     suspend fun search(query: String, isGlobal: Boolean = false): List<MediaItem> = withContext(Dispatchers.IO) {
         if (!isGlobal) {
-            val currentPlugin = registry.activePlugin.value
-            return@withContext currentPlugin.search(query).map { item ->
-                if (item.provider == null) item.copy(provider = currentPlugin.name) else item
+            return@withContext try {
+                withTimeoutOrNull(GLOBAL_CS3_SEARCH_TIMEOUT_MS) {
+                    Cs3Manager.searchAll(query).map { it.toMediaItem() }
+                } ?: emptyList()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                emptyList()
             }
         }
 
@@ -544,7 +635,7 @@ open class ProviderRepository(
 
     /**
      * Progressive global search flow: paints cached local hits at 0ms, then queries primary addon +
-     * secondary plugins/addons concurrently, failing over sequentially to Cloudflare only if needed.
+     * secondary CS3 providers/addons concurrently, failing over sequentially to Cloudflare only if needed.
      */
     open fun searchGlobalProgressive(query: String): Flow<GlobalSearchSnapshot> = channelFlow {
         val clean = query.trim()
@@ -953,20 +1044,15 @@ open class ProviderRepository(
         skipNuvioCatalog: Boolean = true
     ): Deferred<List<MediaItem>> =
         async(Dispatchers.IO) {
-            val registered = registry.plugins.value
-            val pluginDeferreds = registered.map { plugin ->
-                async(Dispatchers.IO) {
-                    searchGate.withPermit {
-                        try {
-                            withTimeoutOrNull(GLOBAL_PLUGIN_SEARCH_TIMEOUT_MS) {
-                                plugin.search(query).map { item ->
-                                    if (item.provider == null) item.copy(provider = plugin.name) else item
-                                }
-                            } ?: emptyList()
-                        } catch (e: Exception) {
-                            if (e is CancellationException) throw e
-                            emptyList()
-                        }
+            val cs3Deferred = async(Dispatchers.IO) {
+                searchGate.withPermit {
+                    try {
+                        withTimeoutOrNull(GLOBAL_CS3_SEARCH_TIMEOUT_MS) {
+                            Cs3Manager.searchAll(query).map { it.toMediaItem() }
+                        } ?: emptyList()
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        emptyList()
                     }
                 }
             }
@@ -985,7 +1071,7 @@ open class ProviderRepository(
                     try {
                         withTimeoutOrNull(15_000L) { // Netvio keep (102b6b0 build fix): search() has no perCatalogTimeoutMs
                             val url = def.buildCatalogUrl(search = query)
-                            val response = com.netvio.core.js.network.httpRequestRaw("GET", url, emptyMap(), "", followRedirects = true)
+                            val response = com.netvio.core.network.httpRequestRaw("GET", url, emptyMap(), "", followRedirects = true)
                             if (response.status in 200..299 && response.body.isNotBlank()) {
                                 com.netvio.core.addons.HomeCatalogParser.parseCatalog(
                                     payload = response.body,
@@ -1000,7 +1086,7 @@ open class ProviderRepository(
                 }
             }
 
-            stremioDeferreds.awaitAll().flatten() + pluginDeferreds.awaitAll().flatten()
+            stremioDeferreds.awaitAll().flatten() + cs3Deferred.await()
         }
 
     private fun resolveMetaTypeForAddon(manifest: AddonManifest, mediaType: MediaType, rawTypeFromUrl: String?): String? {
@@ -1036,7 +1122,7 @@ open class ProviderRepository(
         if (clean.isBlank()) return false
         if (clean.all { it.isDigit() }) return false
         if (clean.startsWith("tt", ignoreCase = true)) return false
-        val knownPrefixes = listOf("tmdb:", "imdb:", "mal:", "jikan:", "kitsu:", "anilist:", "tmdb/")
+        val knownPrefixes = listOf("tmdb:", "imdb:", "mal:", "jikan:", "kitsu:", "anilist:", "tmdb/", "cs3:", "cs3ep:")
         if (knownPrefixes.any { clean.startsWith(it, ignoreCase = true) }) return false
         return true
     }
@@ -1070,6 +1156,30 @@ open class ProviderRepository(
         fallbackPosterUrl: String? = null,
         preferredSeason: Int? = null
     ): MediaDetail = withContext(Dispatchers.IO) {
+        // CS3 items carry their origin in the id; load straight from the
+        // owning plugin instead of probing addons/TMDB with a foreign id.
+        parseCs3MediaId(mediaItem.id)?.let { ref ->
+            val detail = try {
+                Cs3Manager.load(ref.pluginId, ref.providerName, ref.url)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                null
+            }
+            if (detail != null) {
+                return@withContext detail.toMediaDetail(mediaItem.id, ref.pluginId, ref.providerName)
+            }
+            return@withContext MediaDetail(
+                id = mediaItem.id,
+                title = mediaItem.title.ifBlank { fallbackTitle ?: "Media Details" },
+                url = ref.url,
+                posterUrl = mediaItem.posterUrl ?: fallbackPosterUrl,
+                backdropUrl = mediaItem.backdropUrl ?: mediaItem.posterUrl ?: fallbackPosterUrl,
+                type = mediaItem.type,
+                year = mediaItem.year,
+                synopsis = "No synopsis available.",
+                provider = ref.providerName
+            )
+        }
         val targetName = providerName ?: mediaItem.provider
         val cleanId = mediaItem.id.removePrefix("tmdb:").removePrefix("tmdb/").trim()
         val baseId = cleanId.substringBefore(':').trim()
@@ -1116,7 +1226,7 @@ open class ProviderRepository(
         // timeout if the addon is slow) before the TMDB fetch that actually
         // resolves it even starts. The Nuvio-first mediator path in Step 2
         // below still runs for pure TMDB ids (it speaks tmdb: ids), and the
-        // plugin fallback still runs if that fails.
+        // TMDB fallback still runs if that fails.
         val isPureTmdbId = baseId.isNotEmpty() && baseId.all { it.isDigit() } &&
             targetName.equals("tmdb", ignoreCase = true)
         var attemptedPrimaryAddonMeta = false
@@ -1139,7 +1249,7 @@ open class ProviderRepository(
                         id = mediaItem.id
                     )
                     val response = runCatching {
-                        com.netvio.core.js.network.httpRequestRaw("GET", metaUrl, emptyMap(), "", followRedirects = true)
+                        com.netvio.core.network.httpRequestRaw("GET", metaUrl, emptyMap(), "", followRedirects = true)
                     }.getOrNull()
 
                     if (response != null && response.status in 200..299 && response.body.isNotBlank()) {
@@ -1312,7 +1422,7 @@ open class ProviderRepository(
                 val addonType = if (isTv) "series" else "movie"
                 val cinemetaUrl = "https://v3-cinemeta.strem.io/meta/$addonType/$baseId.json"
                 val cinemetaResp = runCatching {
-                    com.netvio.core.js.network.httpRequestRaw("GET", cinemetaUrl, emptyMap(), "", followRedirects = true)
+                    com.netvio.core.network.httpRequestRaw("GET", cinemetaUrl, emptyMap(), "", followRedirects = true)
                 }.getOrNull()
                 if (cinemetaResp != null && cinemetaResp.status in 200..299 && cinemetaResp.body.isNotBlank()) {
                     val cinemetaDetail = runCatching {
@@ -1366,8 +1476,17 @@ open class ProviderRepository(
                 )
             }
         }
-        val targetPlugin = targetName?.let { registry.getPlugin(it) } ?: registry.activePlugin.value
-        val rawDetail = targetPlugin.getDetails(mediaItem)
+        val rawDetail = MediaDetail(
+            id = mediaItem.id,
+            title = mediaItem.title.ifBlank { fallbackTitle ?: "Media Details" },
+            url = mediaItem.url,
+            posterUrl = mediaItem.posterUrl ?: fallbackPosterUrl,
+            backdropUrl = mediaItem.backdropUrl ?: mediaItem.posterUrl ?: fallbackPosterUrl,
+            type = mediaItem.type,
+            year = mediaItem.year,
+            synopsis = null,
+            provider = targetName ?: mediaItem.provider
+        )
 
         // Enrich details with trailer, logo, cast, genres, and TMDB bridge metadata if needed
         val needsEnrichment = (
@@ -1728,11 +1847,32 @@ open class ProviderRepository(
         type: MediaType = MediaType.MOVIE,
         providerName: String? = null
     ): List<CastMember> = withContext(Dispatchers.IO) {
-        val targetName = providerName
-        val targetPlugin = targetName?.let { registry.getPlugin(it) } ?: registry.activePlugin.value
         try {
-            targetPlugin.fetchCast(mediaId, imdbId, type)
-        } catch (_: Throwable) {
+            parseCs3MediaId(mediaId)?.let { ref ->
+                val detail = Cs3Manager.load(ref.pluginId, ref.providerName, ref.url)
+                return@withContext detail?.cast.orEmpty().mapIndexed { index, actor ->
+                    CastMember(id = "cs3_cast_$index", name = actor)
+                }
+            }
+            val isTv = type == MediaType.TV_SERIES || type == MediaType.ANIME
+            val cleanId = mediaId.removePrefix("tmdb:").removePrefix("tmdb/").trim()
+            val baseId = cleanId.substringBefore(':').trim()
+            val tmdbId = when {
+                baseId.all { it.isDigit() } && baseId.isNotEmpty() -> baseId
+                baseId.startsWith("tt") -> TmdbBridge.findTmdbIdByImdb(metadataClientFactory(), baseId, isTv)
+                !imdbId.isNullOrBlank() && imdbId.startsWith("tt") ->
+                    TmdbBridge.findTmdbIdByImdb(metadataClientFactory(), imdbId, isTv)
+                else -> null
+            }
+            if (tmdbId.isNullOrBlank()) {
+                emptyList()
+            } else {
+                TmdbBridge.fetchEnrichedDetails(
+                    metadataClientFactory(), tmdbId, isTv, providerName ?: "tmdb"
+                )?.cast ?: emptyList()
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
             emptyList()
         }
     }
@@ -1775,14 +1915,8 @@ open class ProviderRepository(
     }
 
     /**
-     * Progressively streams resolved stream sources, subtitles, and server status events.
-     */
-    fun getStreamFlow(plugin: UniversalPlugin, mediaId: String, episodeData: String?): kotlinx.coroutines.flow.Flow<StreamEmission> =
-        plugin.getStreamFlow(mediaId, episodeData)
-
-    /**
      * Progressively streams resolved stream sources, subtitles, and server status events for an episode.
-     * Concurrently queries all enabled JavaScript provider scrapers via unified StreamsRepository.
+     * Concurrently queries all enabled CS3 providers and Stremio addons via unified StreamsRepository.
      */
     fun getStreamFlow(
         episodeData: String,
@@ -1801,7 +1935,9 @@ open class ProviderRepository(
             mediaType.equals("live_tv", ignoreCase = true)
         )
 
-        val (mediaId, season, episode) = if (isLiveTvType) {
+        val (mediaId, season, episode) = if (isLiveTvType || cleanData.startsWith("cs3:")) {
+            // A cs3: media id is self-contained; its encoded segments must
+            // never be misread as a trailing season/episode pair.
             Triple(cleanData, null, null)
         } else {
             val parts = cleanData.split(":")
@@ -1969,22 +2105,45 @@ open class ProviderRepository(
      * @param providerName Optional provider name override; falls back to active provider.
      */
     suspend fun getDownloadLinks(episodeData: String, providerName: String? = null): List<DownloadOption> = withContext(Dispatchers.IO) {
-        val targetName = providerName
-        if (targetName.isNullOrBlank() || targetName.equals("tmdb", ignoreCase = true) || targetName.equals("all", ignoreCase = true)) {
-            val active = registry.activePlugin.value
-            val direct = try {
-                active.getDownloadLinks(episodeData)
-            } catch (_: Throwable) {
-                emptyList<DownloadOption>()
+        // CS3 episode/movie payloads resolve directly through loadLinks;
+        // anything else goes through the unified stream pipeline.
+        val cs3Links = com.netvio.core.streams.StreamsRepository.resolveCs3Links(episodeData)
+        if (cs3Links != null) {
+            return@withContext cs3Links
+                .filter { it.url.isNotBlank() && it.url.startsWith("http") }
+                .distinctBy { it.url }
+                .map { link ->
+                    DownloadOption(
+                        title = link.name.ifBlank { providerName ?: "Download" },
+                        quality = if (link.quality > 0) "${link.quality}p" else "Auto",
+                        size = "",
+                        url = link.url,
+                        source = link.source.ifBlank { providerName ?: "CS3" },
+                        provider = providerName,
+                        headers = link.headers + listOfNotNull(
+                            link.referer?.takeIf { it.isNotBlank() }?.let { "Referer" to it }
+                        ).toMap(),
+                        isM3u8 = link.isM3u8
+                    )
+                }
+        }
+        getStreamLinks(episodeData, providerName).streams
+            .filter { it.url.isNotBlank() && it.url.startsWith("http") }
+            .distinctBy { it.url }
+            .map { stream ->
+                DownloadOption(
+                    title = stream.serverName,
+                    quality = stream.quality,
+                    size = stream.size ?: "",
+                    url = stream.url,
+                    source = stream.addonName ?: stream.serverName,
+                    provider = providerName,
+                    headers = stream.headers,
+                    isM3u8 = stream.isM3u8,
+                    container = stream.container,
+                    trackers = stream.trackers
+                )
             }
-            return@withContext direct.filter { it.url.isNotBlank() && it.url.startsWith("http") }.distinctBy { it.url }
-        }
-        val targetPlugin = targetName.let { registry.getPlugin(it) } ?: registry.activePlugin.value
-        try {
-            targetPlugin.getDownloadLinks(episodeData).filter { it.url.isNotBlank() && it.url.startsWith("http") }.distinctBy { it.url }
-        } catch (_: Throwable) {
-            emptyList()
-        }
     }
 
     /**
@@ -1992,14 +2151,8 @@ open class ProviderRepository(
      */
     suspend fun resolveLogo(mediaItem: MediaItem, providerName: String? = null): String? = withContext(Dispatchers.IO) {
         if (!mediaItem.logoUrl.isNullOrBlank()) return@withContext mediaItem.logoUrl
-        val targetName = providerName ?: mediaItem.provider
-        val targetPlugin = targetName?.let { registry.getPlugin(it) } ?: registry.activePlugin.value
-        try {
-            val logo = targetPlugin.resolveLogo(mediaItem)
-            if (!logo.isNullOrBlank()) return@withContext logo
-        } catch (_: Throwable) {}
 
-        // Fallback to TMDB Bridge
+        // TMDB Bridge
         try {
             val metadataClient = metadataClientFactory()
             val isTv = mediaItem.type == MediaType.TV_SERIES || mediaItem.type == MediaType.ANIME
@@ -2026,8 +2179,6 @@ open class ProviderRepository(
      * including studio clear logo, IMDb rating, Rotten Tomatoes rating, content rating, and release year.
      */
     suspend fun resolveHeroItem(mediaItem: MediaItem, providerName: String? = null): MediaItem = withContext(Dispatchers.IO) {
-        val targetName = providerName ?: mediaItem.provider
-        val targetPlugin = targetName?.let { registry.getPlugin(it) } ?: registry.activePlugin.value
         var currentItem = mediaItem
 
         val metadataClient = metadataClientFactory()
@@ -2045,7 +2196,7 @@ open class ProviderRepository(
         // 1. Enrich metadata & clear logo in a single TMDB call (append_to_response includes images)
         if (!tmdbId.isNullOrBlank()) {
             try {
-                val enriched = TmdbBridge.fetchEnrichedDetails(metadataClient, tmdbId, isTv, targetPlugin.name)
+                val enriched = TmdbBridge.fetchEnrichedDetails(metadataClient, tmdbId, isTv, providerName ?: mediaItem.provider ?: "tmdb")
                 if (enriched != null) {
                     val currentPoster = currentItem.posterUrl
                     val upgradedPoster = if (!currentPoster.isNullOrBlank()) {
@@ -2069,17 +2220,6 @@ open class ProviderRepository(
                         backdropUrl = upgradedBackdrop,
                         genres = if (currentItem.genres.isEmpty()) enriched.genres else currentItem.genres
                     )
-                }
-            } catch (_: Throwable) {}
-        }
-
-        // 2. Fallback to plugin resolveLogo only if logoUrl is still blank
-        if (currentItem.logoUrl.isNullOrBlank()) {
-            try {
-                val logo = targetPlugin.resolveLogo(currentItem)
-                val isBogusMetahub = logo?.contains(Regex("""metahub\.space/logo/medium/\d+/img\.png""")) == true
-                if (!logo.isNullOrBlank() && !isBogusMetahub) {
-                    currentItem = currentItem.copy(logoUrl = logo)
                 }
             } catch (_: Throwable) {}
         }
@@ -2196,5 +2336,5 @@ open class ProviderRepository(
         return if (cleaned.length >= 2) cleaned else title.replace(Regex("""\[.*?\]|\(.*?\)|[._-]"""), " ").replace(Regex("""\s+"""), " ").trim()
     }
 
-    companion object Default : ProviderRepository(PluginRegistry.Default)
+    companion object Default : ProviderRepository()
 }

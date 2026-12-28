@@ -13,10 +13,8 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowHardware
 import coil3.request.bitmapConfig
 import coil3.request.crossfade
-import com.netvio.app.plugin.PluginRepositoryService
 import com.netvio.core.addons.CatalogPreferenceProvider
 import com.netvio.core.network.DohDns
-import com.netvio.core.registry.PluginRegistry
 import com.netvio.core.repository.ProviderRepository
 import com.netvio.core.util.AppSessionManager
 import com.netvio.data.preferences.PreferencesRepository
@@ -45,7 +43,7 @@ class NetvioApp : Application(), SingletonImageLoader.Factory {
         com.netvio.core.util.TmdbBridge.initDiskCache(cacheDir)
         com.netvio.core.util.TmdbMediaExtrasClient.initDiskCache(cacheDir)
         com.netvio.core.util.TmdbBridge.configureStaticCatalog(com.netvio.core.BuildConfig.STATIC_CATALOG_BASE_URL)
-        com.netvio.core.js.JsPluginStorage.getInstance(this)
+        com.netvio.core.cs3.Cs3Manager.initialize(this)
         com.netvio.core.addons.AddonRepository.getInstance(this)
         com.netvio.core.p2p.P2pStreamingEngine.initialize(this)
         com.netvio.core.browser.HeadlessWebResolver.getInstance(this)
@@ -74,7 +72,6 @@ class NetvioApp : Application(), SingletonImageLoader.Factory {
                 DohDns.DEFAULT.prefetch(
                     "catalog.nuvio.tv",
                     "v3.sg.media-imdb.com",
-                    "euthopiar-vault.sehgalvansh716.workers.dev",
                     "thearcreactorguy.github.io",
                     "image.tmdb.org",
                     "api.themoviedb.org",
@@ -103,7 +100,7 @@ class NetvioApp : Application(), SingletonImageLoader.Factory {
             } catch (_: Exception) {}
         }
 
-        // Critical startup path: initialize plugins & restore active provider immediately
+        // Critical startup path: initialize addons immediately
         appScope.launch {
             // Disk scan, so it runs off the main thread instead of in onCreate.
             // Legacy sequential-stream cache dirs from the old
@@ -119,50 +116,9 @@ class NetvioApp : Application(), SingletonImageLoader.Factory {
                 }
             } catch (_: Throwable) {}
             try {
-                com.netvio.core.js.JsPluginStorage.getInstance(this@NetvioApp).initialize()
                 com.netvio.core.addons.AddonRepository.getInstance(this@NetvioApp).initialize()
             } catch (_: Exception) {}
 
-            try {
-                val savedProvider = PreferencesRepository.getInstance(this@NetvioApp).activeProvider.first()
-                if (savedProvider.isNotBlank()) {
-                    PluginRegistry.Default.setActivePlugin(savedProvider)
-                }
-            } catch (_: Exception) {}
-
-            try {
-                PluginRepositoryService.getInstance(this@NetvioApp).initializePlugins()
-            } catch (_: Exception) {}
-
-            try {
-                val prefsRepo = PreferencesRepository.getInstance(this@NetvioApp)
-                val savedProvider = prefsRepo.activeProvider.first()
-                if (savedProvider.isNotBlank() && PluginRegistry.Default.getPlugin(savedProvider) != null) {
-                    PluginRegistry.Default.setActivePlugin(savedProvider)
-                } else {
-                    val firstPublic = PluginRepositoryService.getInstance(this@NetvioApp)
-                        .getInstalledPublicPlugins()
-                        .firstOrNull { it.isEnabled }
-                    if (firstPublic != null) {
-                        PluginRegistry.Default.setActivePlugin(firstPublic.name)
-                        prefsRepo.setActiveProvider(firstPublic.name)
-                    }
-                }
-            } catch (_: Exception) {}
-
-            // Non-blocking plugin auto-update check after startup settles
-            launch {
-                delay(6_000L)
-                try {
-                    val updated = PluginRepositoryService.getInstance(this@NetvioApp)
-                        .checkAndAutoUpdatePlugins(installNewFromRepos = false)
-                    if (updated > 0) {
-                        android.util.Log.i("NetvioApp", "Auto-updated $updated provider plugin(s) on launch")
-                    }
-                } catch (e: Exception) {
-                    android.util.Log.w("NetvioApp", "Startup plugin auto-update error: ${e.message}")
-                }
-            }
             launch(Dispatchers.IO) {
                 // Non-critical: poster repair (database work) also waits for
                 // the first frame.
@@ -174,7 +130,7 @@ class NetvioApp : Application(), SingletonImageLoader.Factory {
             }
         }
 
-        // Independent preference observers (P2P policy & Debrid) — never block plugin init
+        // Independent preference observers (P2P policy & Debrid)
         appScope.launch {
             try {
                 val prefsRepo = PreferencesRepository.getInstance(this@NetvioApp)

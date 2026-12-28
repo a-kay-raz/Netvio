@@ -270,24 +270,15 @@ fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
         icon = Icons.Outlined.Tv
     ),
 
-    // Plugins & Scrapers
+    // CS3 & Addons
     SettingsSearchEntry(
-        id = "plugins",
-        title = "Plugins & Repositories",
-        description = "Manage scraping repositories, community sources, live tester and priority",
+        id = "cs3_addons",
+        title = "CS3 & Addons",
+        description = "Manage CS3 repositories and providers, and Stremio addons",
         category = SettingsCategory.Ecosystem,
         page = SettingsPage.Plugins,
-        keywords = listOf("plugins", "addons", "scrapers", "repositories", "sources", "manifest"),
+        keywords = listOf("cs3", "cloudstream", "providers", "addons", "repositories", "stremio", "manifest", "adult content"),
         icon = Icons.Outlined.Extension
-    ),
-    SettingsSearchEntry(
-        id = "smart_failover",
-        title = "Smart Provider Failover",
-        description = "Auto-switch to next healthy provider if a video source stalls or fails",
-        category = SettingsCategory.Ecosystem,
-        page = SettingsPage.Plugins,
-        keywords = listOf("failover", "smart failover", "fallback", "stall", "auto switch", "stream fail"),
-        icon = Icons.Outlined.Sync
     ),
     SettingsSearchEntry(
         id = "p2p_streams",
@@ -339,7 +330,7 @@ fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(
         id = "config_backup",
         title = "Export & Import Configuration",
-        description = "Backup your app settings and plugin repositories safely",
+        description = "Backup your app settings and CS3 repositories safely",
         category = SettingsCategory.Advanced,
         page = SettingsPage.Storage,
         keywords = listOf("backup", "export", "import", "restore", "json"),
@@ -350,7 +341,7 @@ fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(
         id = "help_bug_report",
         title = "Report a Bug",
-        description = "Send a bug report with auto-attached device, OS, version & plugin diagnostics",
+        description = "Send a bug report with auto-attached device, OS, version & provider diagnostics",
         category = SettingsCategory.Advanced,
         page = SettingsPage.HelpFeedback,
         keywords = listOf("bug", "issue", "crash", "broken", "error", "report", "problem", "fix"),

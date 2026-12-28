@@ -1,7 +1,7 @@
 package com.netvio.core.addons
 
 import android.content.Context
-import com.netvio.core.js.network.httpRequestRaw
+import com.netvio.core.network.httpRequestRaw
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

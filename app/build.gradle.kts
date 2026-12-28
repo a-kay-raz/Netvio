@@ -128,6 +128,8 @@ ksp {
 
 dependencies {
     implementation(project(":core"))
+    // P2P torrent engine: core compiles against it compileOnly,
+    // so the app must package the AAR itself.
     implementation(files(rootProject.file("core/libs/lib-nuvio-engine-android-0.1.6.aar")))
 
     // AndroidX & Lifecycle

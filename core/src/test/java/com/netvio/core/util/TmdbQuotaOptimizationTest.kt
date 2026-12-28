@@ -5,8 +5,6 @@ import com.netvio.core.model.MediaDetail
 import com.netvio.core.model.MediaItem
 import com.netvio.core.model.MediaType
 import com.netvio.core.model.StreamResult
-import com.netvio.core.model.UniversalPlugin
-import com.netvio.core.registry.PluginRegistry
 import com.netvio.core.repository.ProviderRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -390,7 +388,7 @@ class TmdbQuotaOptimizationTest {
             }
             .build()
 
-        val repo = ProviderRepository(PluginRegistry()).apply {
+        val repo = ProviderRepository().apply {
             metadataClientFactory = { mockClient }
         }
 
@@ -464,21 +462,7 @@ class TmdbQuotaOptimizationTest {
             }
             .build()
 
-        val registry = PluginRegistry().apply {
-            registerPlugin(object : UniversalPlugin {
-                override val name = "tmdb"
-                override val mainUrl = "https://example.invalid"
-                override val supportedTypes = setOf(MediaType.MOVIE)
-                override suspend fun getHomeCatalog(): List<CatalogRow> = emptyList()
-                override suspend fun search(query: String): List<MediaItem> = emptyList()
-                override suspend fun getDetails(mediaItem: MediaItem): MediaDetail = throw UnsupportedOperationException()
-                override suspend fun getStreamLinks(episodeData: String): StreamResult = throw UnsupportedOperationException()
-                override suspend fun resolveLogo(mediaItem: MediaItem): String? {
-                    throw AssertionError("Plugin resolveLogo should not be called when TMDB enriched logo is present")
-                }
-            })
-        }
-        val repo = ProviderRepository(registry).apply {
+        val repo = ProviderRepository().apply {
             metadataClientFactory = { mockClient }
         }
 

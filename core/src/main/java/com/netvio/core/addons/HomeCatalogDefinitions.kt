@@ -1,6 +1,8 @@
 package com.netvio.core.addons
 
+import com.netvio.core.cs3.Cs3CatalogSection
 import com.netvio.core.model.MediaType
+import com.netvio.core.util.cs3CatalogKey
 import com.netvio.core.util.TmdbBridge
 
 data class HomeCatalogDefinition(
@@ -64,21 +66,25 @@ fun buildHomeCatalogDefinitions(addons: List<ManagedAddon>): List<HomeCatalogDef
     }.distinctBy { it.key }
 
 /**
- * Builds one [HomeCatalogDefinition] per built-in TMDB home row: the 17
- * Pan-India core feeds. Derived from the same feed list the rows
- * themselves are built from ([TmdbBridge.buildIndianCoreFeeds]), so a
- * title or key can never drift from its row. These definitions exist only
- * so the Catalog Manager can list, reorder, hide and rename TMDB rows
- * with the same saved [CatalogPreference] system as Stremio catalogs;
- * they are never passed to [HomeCatalogDefinition.buildCatalogUrl]
- * because TMDB rows are fetched by [TmdbBridge], not from an addon
- * catalog URL.
+ * Builds one [HomeCatalogDefinition] per built-in TMDB row: the 17
+ * Pan-India core feeds plus the 7 anime feeds. Derived from the same feed
+ * lists the rows themselves are built from
+ * ([TmdbBridge.buildIndianCoreFeeds] and
+ * [TmdbBridge.buildAnimeCatalogFeeds]), so a title or key can never drift
+ * from its row. These definitions exist only so the Catalog Manager can
+ * list, reorder, hide and rename TMDB rows with the same saved
+ * [CatalogPreference] system as Stremio catalogs; they are never passed to
+ * [HomeCatalogDefinition.buildCatalogUrl] because TMDB rows are fetched by
+ * [TmdbBridge], not from an addon catalog URL. Listing the anime feeds
+ * here also keeps their saved preferences safe from the Catalog Manager's
+ * stale-TMDB-key prune.
  */
 fun buildTmdbCatalogDefinitions(): List<HomeCatalogDefinition> {
     val coreFeeds = TmdbBridge.buildIndianCoreFeeds(TmdbBridge.DEFAULT_API_KEY)
-        .map { feed -> feed.title to feed.url }
-    val allFeeds = coreFeeds
-    return allFeeds.map { (title, url) ->
+        .map { feed -> Triple(feed.title, feed.url, false) }
+    val animeFeeds = TmdbBridge.buildAnimeCatalogFeeds(TmdbBridge.DEFAULT_API_KEY)
+        .map { (feed, _) -> Triple(feed.title, feed.url, true) }
+    return (coreFeeds + animeFeeds).map { (title, url, isAnime) ->
         val key = TmdbBridge.tmdbCatalogKey(title)
         HomeCatalogDefinition(
             key = key,
@@ -86,7 +92,11 @@ fun buildTmdbCatalogDefinitions(): List<HomeCatalogDefinition> {
             catalogName = title,
             addonName = "TMDB",
             manifestUrl = "",
-            type = if (url.contains("/discover/tv") || url.contains("/trending/tv")) "series" else "movie",
+            type = when {
+                isAnime -> "anime"
+                url.contains("/discover/tv") || url.contains("/trending/tv") -> "series"
+                else -> "movie"
+            },
             catalogId = key.removePrefix("tmdb:"),
             supportsPagination = false
         )
@@ -177,3 +187,26 @@ private fun String.encodeCatalogExtra(): String =
     }
 
 private const val HEX = "0123456789ABCDEF"
+
+/**
+ * Builds one [HomeCatalogDefinition] per known CS3 main-page section
+ * (discovered after a plugin install), keyed
+ * "cs3:<pluginId>:<urlenc provider>:<urlenc section>". CS3 rows are off
+ * Home by default — [defaultOnHome] only lists TMDB keys — so they appear
+ * only when the user turns them on in the Catalog Manager. These
+ * definitions are never passed to [HomeCatalogDefinition.buildCatalogUrl];
+ * CS3 rows are fetched through Cs3Manager.mainPage.
+ */
+fun buildCs3CatalogDefinitions(sections: List<Cs3CatalogSection>): List<HomeCatalogDefinition> =
+    sections.map { section ->
+        HomeCatalogDefinition(
+            key = cs3CatalogKey(section),
+            defaultTitle = section.sectionName,
+            catalogName = section.sectionName,
+            addonName = section.providerName,
+            manifestUrl = "",
+            type = "cs3",
+            catalogId = section.sectionName,
+            supportsPagination = true
+        )
+    }.distinctBy { it.key }

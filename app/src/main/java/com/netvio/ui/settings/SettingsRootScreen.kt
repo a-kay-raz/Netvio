@@ -471,7 +471,7 @@ fun SettingsRootScreen(
                     Spacer(modifier = Modifier.height(Dimens.spacing24))
                 }
 
-                // Group 2: Ecosystem & Plugins (Hidden for Kids)
+                // Group 2: Ecosystem & Addons (Hidden for Kids)
                 if (SettingsPage.Plugins.isVisibleFor(activeProfile)) {
                     item(key = "group_ecosystem_header") {
                         SettingsSectionHeader(title = SettingsCategory.Ecosystem.title)

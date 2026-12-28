@@ -73,18 +73,54 @@ android {
 }
 
 dependencies {
-    api(files("libs/quickjs-kt.jar"))
+    // P2P torrent engine (com.nuvio.engine): compileOnly here,
+    // packaged by :app; tests need it on the test classpath.
     compileOnly(files("libs/lib-nuvio-engine-android-0.1.6.aar"))
     testImplementation(files("libs/lib-nuvio-engine-android-0.1.6.aar"))
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
-    implementation(libs.jsoup)
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.16.1")
     implementation("com.google.android.material:material:1.12.0")
-    implementation("com.dylibso.chicory:runtime:1.0.0")
-    compileOnly(platform(libs.androidx.compose.bom))
-    compileOnly("androidx.compose.runtime:runtime")
     testImplementation("junit:junit:4.13.2")
+
+    // CS3 (CloudStream) runtime: users add repos/providers
+    // themselves, nothing bundled. The runtime AAR is api so it
+    // packages into the app APK (a library-local AAR on
+    // implementation does not). Plugin dex looks every host
+    // library below up by name at runtime; all must be present
+    // or install/load fails with NoClassDefFoundError. Versions
+    // match the StremBox host unless Netvio already carries a
+    // compatible one (jackson 2.16.1, serialization-json via the
+    // version catalog, material 1.12.0, okhttp 4.12.0).
+    api(files("libs/cloudstream-runtime-api-4.8.0-3496e5f.aar"))
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
+    implementation("com.google.code.gson:gson:2.11.0")
+    implementation("org.jsoup:jsoup:1.22.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.8.0")
+    implementation("com.github.Blatzar:NiceHttp:0.4.18")
+    implementation("org.conscrypt:conscrypt-android:2.7.0")
+    implementation("me.xdrop:fuzzywuzzy:1.4.0")
+    implementation("org.mozilla:rhino:1.8.1")
+    implementation("com.uwetrottmann.tmdb2:tmdb-java:2.13.0")
+    implementation(kotlin("reflect"))
+    implementation("io.ktor:ktor-http:3.5.0")
+    implementation("io.ktor:ktor-client-android:3.5.0")
+    implementation("dev.whyoleg.cryptography:cryptography-core:0.6.0")
+    implementation("dev.whyoleg.cryptography:cryptography-provider-optimal:0.6.0")
+    implementation("com.fleeksoft.ksoup:ksoup:0.2.6")
+    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.26.3")
+    implementation("com.squareup.retrofit2:retrofit:2.11.0")
+    // Plugin UI classes extend Material/AppCompat/Fragment
+    // widgets and open Compose dialogs; the host must carry
+    // those classes or plugin settings screens fail resolution.
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation(platform(libs.androidx.compose.bom))
+    implementation("androidx.compose.runtime:runtime")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.animation:animation")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
 }

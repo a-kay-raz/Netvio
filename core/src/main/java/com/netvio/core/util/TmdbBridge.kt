@@ -3314,8 +3314,9 @@ object TmdbBridge {
         }
         val animeDiskSnapshot = readDiskCatalogSnapshot("anime.json", now)
         if (animeDiskSnapshot != null && (animeDiskSnapshot.fromStaticCdn || !isStaticCatalogActive())) {
-            cachedAnimeCatalog = Pair(animeDiskSnapshot.savedAtMs, animeDiskSnapshot.rows)
-            return@withContext animeDiskSnapshot.rows
+            val rows = withCatalogKeys(animeDiskSnapshot.rows)
+            cachedAnimeCatalog = Pair(animeDiskSnapshot.savedAtMs, rows)
+            return@withContext rows
         }
 
         coalesceInFlight("anime") {
@@ -3326,14 +3327,16 @@ object TmdbBridge {
                 }
             }
             loadStaticCatalogBundle(client, "anime.json")?.let { bundle ->
+                val rows = withCatalogKeys(bundle.rows)
                 val savedAt = System.currentTimeMillis()
-                cachedAnimeCatalog = Pair(savedAt, bundle.rows)
-                writeDiskCatalogSnapshot("anime.json", savedAt, bundle.rows, fromStaticCdn = true)
-                return@coalesceInFlight bundle.rows
+                cachedAnimeCatalog = Pair(savedAt, rows)
+                writeDiskCatalogSnapshot("anime.json", savedAt, rows, fromStaticCdn = true)
+                return@coalesceInFlight rows
             }
             if (animeDiskSnapshot != null) {
-                cachedAnimeCatalog = Pair(animeDiskSnapshot.savedAtMs, animeDiskSnapshot.rows)
-                return@coalesceInFlight animeDiskSnapshot.rows
+                val rows = withCatalogKeys(animeDiskSnapshot.rows)
+                cachedAnimeCatalog = Pair(animeDiskSnapshot.savedAtMs, rows)
+                return@coalesceInFlight rows
             }
             if (isQuotaLimited() && isVaultUrl(BASE_URL)) return@coalesceInFlight emptyList()
 
@@ -3352,6 +3355,7 @@ object TmdbBridge {
                                     apiKey = apiKey,
                                     eyebrow = feed.eyebrow,
                                     subtitle = feed.subtitle,
+                                    catalogKey = tmdbCatalogKey(feed.title),
                                     forceItemType = itemType
                                 )
                             }

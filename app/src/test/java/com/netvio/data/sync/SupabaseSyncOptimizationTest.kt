@@ -242,12 +242,7 @@ class SupabaseSyncOptimizationTest {
     }
 
     @Test
-    fun testTypedPendingDeletedAddonParsingPreservesJsRepoManifestUrls() {
-        val jsRepoWithManifestJson = SyncEfficiencyPolicy.parsePendingDeletedAddon(
-            "js_repo|https://example.com/plugins/manifest.json"
-        )
-        assertEquals("js_repo", jsRepoWithManifestJson.first)
-        assertEquals("https://example.com/plugins/manifest.json", jsRepoWithManifestJson.second)
+    fun testTypedPendingDeletedAddonParsingPreservesStremioManifestUrls() {
 
         val stremioAddon = SyncEfficiencyPolicy.parsePendingDeletedAddon(
             "stremio|https://torrentio.strem.fun/manifest.json"
@@ -255,10 +250,10 @@ class SupabaseSyncOptimizationTest {
         assertEquals("stremio", stremioAddon.first)
         assertEquals("https://torrentio.strem.fun/manifest.json", stremioAddon.second)
 
-        val legacyUntypedRepo = SyncEfficiencyPolicy.parsePendingDeletedAddon(
-            "https://example.com/repo.json"
+        val legacyUntyped = SyncEfficiencyPolicy.parsePendingDeletedAddon(
+            "https://example.com/manifest.json"
         )
-        assertEquals("js_repo", legacyUntypedRepo.first)
-        assertEquals("https://example.com/repo.json", legacyUntypedRepo.second)
+        assertEquals("stremio", legacyUntyped.first)
+        assertEquals("https://example.com/manifest.json", legacyUntyped.second)
     }
 }

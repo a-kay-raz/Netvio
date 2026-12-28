@@ -1,7 +1,5 @@
 package com.netvio.core.streams
 
-import com.netvio.core.js.PluginRuntime
-import com.netvio.core.js.PluginScraper
 import com.netvio.core.model.StreamContainer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,12 +7,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AudioLanguageDiscoveryTest {
-
-    private val dummyScraper = PluginScraper(
-        id = "repo_euth:sample",
-        name = "SampleProvider",
-        repoId = "repo_euth"
-    )
 
     @Test
     fun `parses structured Audio line from addon descriptions`() {
@@ -91,43 +83,4 @@ class AudioLanguageDiscoveryTest {
         assertTrue(items[2].audioLanguages.containsAll(listOf("HIN", "ENG")))
     }
 
-    @Test
-    fun `PluginRuntime parses structured audio object and isSequential boolean`() {
-        val raw = """
-            [
-              {
-                "name": "TamilMV",
-                "title": "Movie 2025 1080p",
-                "url": "https://hubcloud.example.com/movie.mkv",
-                "quality": "1080p",
-                "isSequential": true,
-                "audio": {
-                  "isMulti": true,
-                  "primary": "Multi",
-                  "tag": "MULTI",
-                  "badge": "[TAM · HIN · ENG]",
-                  "languages": ["TAM", "HIN", "ENG"]
-                }
-              }
-            ]
-        """.trimIndent()
-
-        val parsed = PluginRuntime.parseJsonResults(raw, scraperId = "tamilmv")
-        assertEquals(1, parsed.size)
-        val res = parsed[0]
-        assertTrue(res.isSequential)
-        assertEquals(true, res.isMultiAudio)
-        assertEquals("[TAM · HIN · ENG]", res.audioBadge)
-        assertTrue(res.audioLanguages.orEmpty().containsAll(listOf("TAM", "HIN", "ENG")))
-
-        val streamItem = res.toStreamItem(dummyScraper)
-        assertTrue(streamItem.isSequential)
-        assertTrue(streamItem.isMultiAudio)
-        assertTrue(streamItem.audioLanguages.containsAll(listOf("TAM", "HIN", "ENG")))
-
-        val source = res.toStreamSource()
-        assertTrue(source.isSequential)
-        assertTrue(source.isMultiAudio)
-        assertTrue(source.audioLanguages.containsAll(listOf("TAM", "HIN", "ENG")))
-    }
 }

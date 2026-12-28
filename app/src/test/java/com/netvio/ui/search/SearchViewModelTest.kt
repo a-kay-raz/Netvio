@@ -123,7 +123,7 @@ class SearchViewModelTest {
     @Test
     fun testOnQueryChangeDoesNotSearchOnlineUntilSubmitted() = runBlocking {
         val searchCalls = java.util.concurrent.atomic.AtomicInteger(0)
-        val fakeRepo = object : com.netvio.core.repository.ProviderRepository(com.netvio.core.registry.PluginRegistry()) {
+        val fakeRepo = object : com.netvio.core.repository.ProviderRepository() {
             override fun searchGlobalProgressive(query: String): kotlinx.coroutines.flow.Flow<com.netvio.core.repository.GlobalSearchSnapshot> {
                 searchCalls.incrementAndGet()
                 return kotlinx.coroutines.flow.flowOf(

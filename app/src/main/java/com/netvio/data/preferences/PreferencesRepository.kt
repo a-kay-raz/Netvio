@@ -184,9 +184,6 @@ class PreferencesRepository private constructor(private val context: Context) {
         val WIFI_ONLY_DOWNLOADS = booleanPreferencesKey("wifi_only_downloads")
         val CUSTOM_DOWNLOAD_DIR = stringPreferencesKey("custom_download_dir")
         val FIRST_DOWNLOAD_ALERT_DISMISSED = booleanPreferencesKey("first_download_alert_dismissed")
-        val REPOSITORY_URLS = stringSetPreferencesKey("repository_urls")
-        val ACTIVE_PROVIDER = stringPreferencesKey("active_provider")
-        val DISABLED_PLUGINS = stringSetPreferencesKey("disabled_plugins")
         val EXTRA_CONTENT_ENABLED = booleanPreferencesKey("extra_content_enabled")
         val CARD_SCALE_MODE = stringPreferencesKey("card_scale_mode")
         val NAVBAR_STYLE = stringPreferencesKey("navbar_style")
@@ -489,30 +486,6 @@ class PreferencesRepository private constructor(private val context: Context) {
         }
         .map { preferences ->
             preferences[PreferencesKeys.FIRST_DOWNLOAD_ALERT_DISMISSED] ?: false
-        }
-
-    val repositoryUrls: Flow<Set<String>> = context.preferencesDataStore.data
-        .catch { exception ->
-            if (exception is IOException) emit(emptyPreferences()) else throw exception
-        }
-        .map { preferences ->
-            preferences[PreferencesKeys.REPOSITORY_URLS] ?: emptySet()
-        }
-
-    val activeProvider: Flow<String> = context.preferencesDataStore.data
-        .catch { exception ->
-            if (exception is IOException) emit(emptyPreferences()) else throw exception
-        }
-        .map { preferences ->
-            preferences[PreferencesKeys.ACTIVE_PROVIDER] ?: ""
-        }
-
-    val disabledPlugins: Flow<Set<String>> = context.preferencesDataStore.data
-        .catch { exception ->
-            if (exception is IOException) emit(emptyPreferences()) else throw exception
-        }
-        .map { preferences ->
-            preferences[PreferencesKeys.DISABLED_PLUGINS] ?: emptySet()
         }
 
     val extraContentEnabled: Flow<Boolean> = context.preferencesDataStore.data
@@ -894,45 +867,6 @@ class PreferencesRepository private constructor(private val context: Context) {
         context.preferencesDataStore.edit { preferences ->
             preferences[PreferencesKeys.FIRST_DOWNLOAD_ALERT_DISMISSED] = dismissed
         }
-    }
-
-    suspend fun addRepositoryUrl(url: String) {
-        context.preferencesDataStore.edit { preferences ->
-            val current = preferences[PreferencesKeys.REPOSITORY_URLS] ?: emptySet()
-            preferences[PreferencesKeys.REPOSITORY_URLS] = current + url
-        }
-    }
-
-    suspend fun removeRepositoryUrl(url: String) {
-        context.preferencesDataStore.edit { preferences ->
-            val current = preferences[PreferencesKeys.REPOSITORY_URLS] ?: emptySet()
-            preferences[PreferencesKeys.REPOSITORY_URLS] = current - url
-        }
-    }
-
-    suspend fun setRepositoryUrls(urls: Set<String>) {
-        context.preferencesDataStore.edit { preferences ->
-            preferences[PreferencesKeys.REPOSITORY_URLS] = urls
-        }
-    }
-
-    suspend fun setActiveProvider(provider: String) {
-        context.preferencesDataStore.edit { preferences ->
-            preferences[PreferencesKeys.ACTIVE_PROVIDER] = provider
-        }
-    }
-
-    suspend fun setPluginDisabled(pluginName: String, disabled: Boolean) {
-        context.preferencesDataStore.edit { preferences ->
-            val current = (preferences[PreferencesKeys.DISABLED_PLUGINS] ?: emptySet()).toMutableSet()
-            if (disabled) {
-                current.add(pluginName)
-            } else {
-                current.removeAll { it.equals(pluginName, ignoreCase = true) }
-            }
-            preferences[PreferencesKeys.DISABLED_PLUGINS] = current
-        }
-        runCatching { com.netvio.data.sync.supabase.SupabaseSyncManager.getInstance(context).scheduleSync() }
     }
 
     suspend fun setExtraContentEnabled(enabled: Boolean) {
@@ -2244,13 +2178,6 @@ class PreferencesRepository private constructor(private val context: Context) {
         result["hidden_default_avatar_ids"] = (prefs[PreferencesKeys.HIDDEN_DEFAULT_AVATAR_IDS] ?: emptySet()).sorted().joinToString(",")
         result["favorite_media_ids"] = prefs[PreferencesKeys.FAVORITE_MEDIA_IDS] ?: ""
         result["media_reactions"] = prefs[PreferencesKeys.MEDIA_REACTIONS] ?: ""
-        prefs[PreferencesKeys.ACTIVE_PROVIDER]?.let { if (it.isNotBlank()) result["active_provider"] = it }
-        prefs[PreferencesKeys.REPOSITORY_URLS]?.let { urls ->
-            if (urls.isNotEmpty()) result["repository_urls"] = urls.joinToString(",")
-        }
-        prefs[PreferencesKeys.DISABLED_PLUGINS]?.let { disabled ->
-            if (disabled.isNotEmpty()) result["disabled_plugins"] = disabled.sorted().joinToString(",")
-        }
         prefs[PreferencesKeys.CATALOG_PREFERENCES]?.let { raw ->
             if (raw.isNotBlank()) result["catalog_preferences"] = raw
         }
@@ -2412,23 +2339,6 @@ class PreferencesRepository private constructor(private val context: Context) {
                 } else {
                     prefs[PreferencesKeys.MEDIA_REACTIONS] = remoteReactions
                 }
-            }
-
-            settings["active_provider"]?.let { if (it.isNotBlank()) prefs[PreferencesKeys.ACTIVE_PROVIDER] = it }
-
-            if (isInitialRestore) {
-                settings["repository_urls"]?.let { remoteUrlsCsv ->
-                    val remoteUrls = remoteUrlsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-                    if (remoteUrls.isNotEmpty()) {
-                        val currentUrls = prefs[PreferencesKeys.REPOSITORY_URLS] ?: emptySet()
-                        prefs[PreferencesKeys.REPOSITORY_URLS] = currentUrls + remoteUrls
-                    }
-                }
-            }
-
-            settings["disabled_plugins"]?.let { remoteDisabledCsv ->
-                val remoteDisabled = remoteDisabledCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-                prefs[PreferencesKeys.DISABLED_PLUGINS] = remoteDisabled
             }
 
             // Catalog Manager preferences sync last-write-wins as one JSON value.

@@ -108,25 +108,6 @@ class SupabaseAddonModelAndSerializationTest {
     }
 
     @Test
-    fun testJsRepoTypeSerialization() {
-        val repo = CloudUserAddon(
-            userId = "user_999",
-            manifestUrl = "https://raw.githubusercontent.com/org/repo/main/manifest.json",
-            addonType = "js_repo",
-            name = null,
-            isDeleted = false,
-            clientUpdatedAtMs = 2000L
-        )
-
-        val serialized = json.encodeToString(repo)
-        assertTrue(serialized.contains("\"addon_type\":\"js_repo\""))
-
-        val deserialized = json.decodeFromString<CloudUserAddon>(serialized)
-        assertEquals("js_repo", deserialized.addonType)
-        assertNull(deserialized.name)
-    }
-
-    @Test
     fun testCloudPlaylistDecodesBothStringAndRawJsonArray() {
         val directTableJson = """
             {
@@ -461,7 +442,7 @@ class SupabaseAddonModelAndSerializationTest {
             restClient.upsertAddonsBatch(
                 listOf(
                     CloudUserAddon(userId = "user_1", manifestUrl = "https://a.com/manifest.json", addonType = "stremio", name = "Addon A", updatedAt = "2026-12-06T00:00:00Z"),
-                    CloudUserAddon(userId = "user_1", manifestUrl = "https://b.com/repo.json", addonType = "js_repo", name = null, updatedAt = null)
+                    CloudUserAddon(userId = "user_1", manifestUrl = "https://b.com/manifest.json", addonType = "stremio", name = null, updatedAt = null)
                 )
             ).isSuccess
         )

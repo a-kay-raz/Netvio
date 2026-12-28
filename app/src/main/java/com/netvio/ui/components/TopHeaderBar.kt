@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import com.netvio.core.registry.PluginRegistry
 import com.netvio.data.preferences.GlassStyle
 import com.netvio.ui.splash.AppLaunchCoordinator
 import com.netvio.ui.theme.AppFontFamily
@@ -347,7 +346,6 @@ fun NetvioStickyHeaderBar(
  */
 @Composable
 fun TopHeaderBar(
-    registry: PluginRegistry = PluginRegistry.Default,
     modifier: Modifier = Modifier,
     isScrolled: Boolean = false,
     scrollFraction: () -> Float = { if (isScrolled) 1f else 0f },

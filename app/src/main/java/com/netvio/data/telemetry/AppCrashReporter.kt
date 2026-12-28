@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.os.Build
 import androidx.core.content.pm.PackageInfoCompat
-import com.netvio.core.registry.PluginRegistry
 import com.netvio.core.telemetry.CrashBreadcrumbTracker
 import com.netvio.core.telemetry.FeedbackHubClient
 import com.netvio.core.telemetry.PendingCrashReport
@@ -138,7 +137,8 @@ object AppCrashReporter {
         val appContext = context.applicationContext
         val (verName, verCode) = readVersionInfo(appContext)
         val activePlugins = runCatching {
-            PluginRegistry.Default.plugins.value
+            com.netvio.core.cs3.Cs3Manager.plugins.value
+                .filter { it.installed && it.enabled }
                 .map { it.name.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()

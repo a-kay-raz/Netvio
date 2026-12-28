@@ -97,11 +97,11 @@ class NavigationRoutingTest {
     }
 
     @Test
-    fun testDeeplyNestedUrlsAndPluginUrisArePreservedWithoutSegmentSplits() {
-        val complexId = "plugin://source/watch?v=123&cat=anime:1:1"
+    fun testDeeplyNestedUrlsAndCs3UrisArePreservedWithoutSegmentSplits() {
+        val complexId = "cs3://source/watch?v=123&cat=anime:1:1"
         val route = buildDetailsRoute(
             mediaId = complexId,
-            provider = "anime-plugin",
+            provider = "anime-provider",
             type = "ANIME",
             depth = 1,
             title = "Special Show"
