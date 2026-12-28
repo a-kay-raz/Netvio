@@ -97,6 +97,17 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     @Volatile private var surroundBoost = false
     @Volatile private var qualityAuto = true
 
+    // Settings wiring: buffer size scales the disk bank
+    // around the proven default (50 MB = 180s/256MiB),
+    // passthrough drives audio-spdif, dialogue boost +
+    // Night DRC run as an mpv af filter chain. All three
+    // apply live on MPV; defaults reproduce the proven
+    // behaviour exactly.
+    @Volatile private var bufferSizeMb = 50
+    @Volatile private var audioPassthrough = false
+    @Volatile private var dspBoostLevel = 0
+    @Volatile private var dspNightMode = false
+
     @Volatile private var userPaused = false
     @Volatile private var muted = false
     @Volatile private var volume01 = 1f
@@ -445,10 +456,27 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         // shed paths still shrink these ceilings under PSS
         // pressure so the bank drains gradually.
         m.setOptionString("cache", "yes")
-        m.setOptionString("cache-secs", "180")
-        m.setOptionString("demuxer-readahead-secs", "180")
-        m.setOptionString("demuxer-max-bytes", "256MiB")
-        m.setOptionString("demuxer-max-back-bytes", "16MiB")
+        // Buffer-size setting scales the bank around the
+        // proven default: 50 MB is exactly
+        // 180s/256MiB/16MiB; 25 MB halves it, 100 MB
+        // doubles it.
+        val bufferScale = bufferSizeMb.coerceIn(16, 100) / 50f
+        m.setOptionString(
+            "cache-secs",
+            (180 * bufferScale).toInt().toString(),
+        )
+        m.setOptionString(
+            "demuxer-readahead-secs",
+            (180 * bufferScale).toInt().toString(),
+        )
+        m.setOptionString(
+            "demuxer-max-bytes",
+            "${(256 * bufferScale).toInt()}MiB",
+        )
+        m.setOptionString(
+            "demuxer-max-back-bytes",
+            "${(16 * bufferScale).toInt()}MiB",
+        )
         m.setOptionString("user-agent", EngineDefaults.DEFAULT_UA)
         // Avoid upscaling bitmap subs (PGS/VobSub) to full
         // 4K/1080p textures.
@@ -478,7 +506,24 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         m.setOptionString("ad-lavc-downmix", "no")
         m.setOptionString("audio-normalize-downmix", "no")
         m.setOptionString("volume", "100")
+        // Audio passthrough setting: ON bitstreams
+        // Dolby/DTS to a receiver over HDMI; OFF (the
+        // default) decodes everything on the phone. On
+        // the phone speaker there is no passthrough path,
+        // so this only matters with HDMI/AVR output.
+        if (audioPassthrough) {
+            m.setOptionString(
+                "audio-spdif",
+                "ac3,eac3,dts,dts-hd,truehd",
+            )
+        }
         m.init()
+        // Dialogue boost / Night DRC filter chain picked
+        // before init (empty = no filters, the default).
+        val af = audioFilterChain()
+        if (af.isNotEmpty()) {
+            m.setPropertyString("af", af)
+        }
         // Caption studio is the single subtitle renderer:
         // MPV must not draw the picked subtitle itself, it
         // only feeds sub-text cues to the overlay. This
@@ -1673,6 +1718,94 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     override fun setAspectMode(mode: String) {
         aspectMode = AspectModes.normalize(mode)
         applyAspect()
+    }
+
+    // Buffer size, live: the cache ceilings are runtime
+    // properties, so a change mid-session re-sizes the
+    // bank immediately (the PSS/4K shed paths may still
+    // tighten demuxer-max-bytes under pressure).
+    override fun setBufferSizeMb(sizeMb: Int) {
+        bufferSizeMb = sizeMb.coerceIn(16, 100)
+        if (mpv == null) return
+        val scale = bufferSizeMb / 50f
+        mpvExec { m ->
+            m.setPropertyString(
+                "cache-secs",
+                (180 * scale).toInt().toString(),
+            )
+            m.setPropertyString(
+                "demuxer-readahead-secs",
+                (180 * scale).toInt().toString(),
+            )
+            m.setPropertyString(
+                "demuxer-max-bytes",
+                "${(256 * scale).toInt()}MiB",
+            )
+            m.setPropertyString(
+                "demuxer-max-back-bytes",
+                "${(16 * scale).toInt()}MiB",
+            )
+        }
+    }
+
+    // Passthrough, live: audio-spdif is a runtime
+    // property; clearing it returns to decoded PCM.
+    // Note an active af DSP chain forces decoding, so
+    // dialogue boost / Night DRC and bitstream
+    // passthrough cannot both process the same audio.
+    override fun setAudioPassthrough(enabled: Boolean) {
+        audioPassthrough = enabled
+        if (mpv == null) return
+        mpvExec { m ->
+            m.setPropertyString(
+                "audio-spdif",
+                if (enabled) "ac3,eac3,dts,dts-hd,truehd" else "",
+            )
+        }
+    }
+
+    // Dialogue boost + Night DRC, live via the af
+    // filter chain; both off clears it back to no
+    // filters.
+    override fun setAudioDsp(
+        dialogueBoostLevel: Int,
+        nightModeDrc: Boolean,
+    ) {
+        dspBoostLevel = dialogueBoostLevel.coerceIn(0, 3)
+        dspNightMode = nightModeDrc
+        if (mpv == null) return
+        val af = audioFilterChain()
+        mpvExec { m -> m.setPropertyString("af", af) }
+    }
+
+    // Filter chain matching the old Netvio DSP intent:
+    // dialogue boost is the same 6-band PreEQ shape
+    // (AudioDspMath gains at 110/360/1450/3500/6200/
+    // 20000 Hz: bass cut, presence lift), Night DRC is
+    // a compressor at the old MBC thresholds' level
+    // (-24 dB, ratio 4, makeup +6 dB for quiet
+    // dialogue). Both on = EQ first, then compression,
+    // same order as the old DynamicsProcessing chain.
+    private fun audioFilterChain(): String {
+        val parts = mutableListOf<String>()
+        val gains = when (dspBoostLevel) {
+            1 -> floatArrayOf(-6f, -1.5f, 1.5f, 3f, 1.5f, -1.5f)
+            2 -> floatArrayOf(-9f, -3f, 3f, 5.5f, 2.5f, -3f)
+            3 -> floatArrayOf(-12f, -4.5f, 4.5f, 8f, 3.5f, -5f)
+            else -> null
+        }
+        if (gains != null) {
+            val freqs = intArrayOf(110, 360, 1450, 3500, 6200, 20000)
+            for (i in freqs.indices) {
+                parts += "equalizer=f=${freqs[i]}" +
+                    ":width_type=o:width=1.5:g=${gains[i]}"
+            }
+        }
+        if (dspNightMode) {
+            parts += "acompressor=threshold=0.063:ratio=4" +
+                ":attack=20:release=300:makeup=2"
+        }
+        return parts.joinToString(",")
     }
 
     override fun release() {

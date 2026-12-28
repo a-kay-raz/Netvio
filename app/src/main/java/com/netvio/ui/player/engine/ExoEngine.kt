@@ -30,6 +30,11 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioCapabilities
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import com.netvio.ui.player.AudioDspManager
+import com.netvio.ui.player.DialogueBoostLevel
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -120,6 +125,19 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     private var firstFrameEmitted = false
     private var qualityAuto = true
     private var cachedHeightCap = 0
+
+    // Settings wiring: buffer size + passthrough are read
+    // at player creation (LoadControl / AudioSink are
+    // construction-time); dialogue boost + Night DRC run
+    // through AudioDspManager on the player's audio
+    // session and toggle live. Defaults reproduce the
+    // proven behaviour exactly (50 MB, passthrough off,
+    // DSP off).
+    @Volatile private var bufferSizeMb = 50
+    @Volatile private var audioPassthrough = false
+    @Volatile private var dspBoostLevel = DialogueBoostLevel.OFF
+    @Volatile private var dspNightMode = false
+    private val audioDspManager by lazy { AudioDspManager(ctx) }
 
     // Manual picks stick across loads; with no audio pick,
     // Hindi auto-selects; subtitles stay OFF with no pick.
@@ -415,7 +433,32 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
 
     private fun ensurePlayer(swDecoder: Boolean): ExoPlayer {
         player?.let { return it }
-        val renderers = NextRenderersFactory(ctx).apply {
+        // Audio passthrough: with the setting ON the sink
+        // advertises the device's real output capabilities
+        // (HDMI/AVR Dolby/DTS bitstream); OFF keeps the
+        // default PCM-only capabilities so everything is
+        // decoded on the phone. Same mechanism the old
+        // Netvio player used.
+        val passthrough = audioPassthrough
+        val renderers = object : NextRenderersFactory(ctx) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setAudioCapabilities(
+                    if (passthrough) {
+                        AudioCapabilities.getCapabilities(context)
+                    } else {
+                        AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES
+                    },
+                )
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioTrackPlaybackParams(
+                    enableAudioTrackPlaybackParams,
+                )
+                .build()
+        }.apply {
             // Hardware MediaCodec first, NextLib FFmpeg as
             // the fallback for codecs the phone cannot do
             // (AC3/DTS/TrueHD/AV1...). SW pick forces the
@@ -439,10 +482,23 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         // re-download. Time thresholds win over byte size
         // so a high-bitrate source still banks seconds,
         // not just megabytes.
+        // The buffer-size setting scales this bank around
+        // the proven default: 50 MB (the setting default)
+        // is exactly 15s/50s/48MiB; 25 MB halves it,
+        // 100 MB doubles it.
+        val bufferScale = bufferSizeMb.coerceIn(16, 100) / 50f
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
+            .setBufferDurationsMs(
+                (15_000 * bufferScale).toInt().coerceIn(7_500, 30_000),
+                (50_000 * bufferScale).toInt().coerceIn(25_000, 100_000),
+                1_500,
+                3_000,
+            )
             .setBackBuffer(10_000, true)
-            .setTargetBufferBytes(48 * 1024 * 1024)
+            .setTargetBufferBytes(
+                (48 * 1024 * 1024 * bufferScale).toInt()
+                    .coerceIn(12 * 1024 * 1024, 96 * 1024 * 1024),
+            )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         val exo = ExoPlayer.Builder(ctx, renderers)
@@ -462,6 +518,9 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         surfaceView?.let { exo.setVideoSurfaceView(it) }
         exo.addListener(playerListener)
         player = exo
+        // Dialogue boost / Night DRC attach to the audio
+        // session (no-op while both are off).
+        applyAudioDsp()
         return exo
     }
 
@@ -549,6 +608,22 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _isPlaying.value = isPlaying
+            // Re-apply DSP on play start, like the old
+            // player: the audio session can be recreated
+            // across loads/track changes.
+            if (isPlaying) applyAudioDsp()
+        }
+
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            if (audioSessionId != C.AUDIO_SESSION_ID_UNSET &&
+                audioSessionId > 0
+            ) {
+                audioDspManager.setAudioSessionId(audioSessionId)
+                audioDspManager.updateParameters(
+                    boostLevel = dspBoostLevel,
+                    nightModeDrc = dspNightMode,
+                )
+            }
         }
 
         override fun onPositionDiscontinuity(
@@ -1224,6 +1299,47 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         decoderMode = DecoderModes.normalize(mode)
     }
 
+    // Buffer size is read at player creation only
+    // (LoadControl is construction-time): a change
+    // mid-session applies to the next engine instance.
+    override fun setBufferSizeMb(sizeMb: Int) {
+        bufferSizeMb = sizeMb.coerceIn(16, 100)
+    }
+
+    // Passthrough is read at player creation only (the
+    // AudioSink capabilities are fixed when renderers
+    // are built): a change mid-session applies to the
+    // next engine instance.
+    override fun setAudioPassthrough(enabled: Boolean) {
+        audioPassthrough = enabled
+    }
+
+    // Dialogue boost + Night DRC, live: AudioDspManager
+    // (DynamicsProcessing PreEQ + 3-band MBC + limiter,
+    // legacy Equalizer/LoudnessEnhancer fallback) on the
+    // player's audio session, same parameters the old
+    // Netvio player used. Both off releases the effects.
+    override fun setAudioDsp(
+        dialogueBoostLevel: Int,
+        nightModeDrc: Boolean,
+    ) {
+        dspBoostLevel = DialogueBoostLevel.entries
+            .getOrElse(dialogueBoostLevel) { DialogueBoostLevel.OFF }
+        dspNightMode = nightModeDrc
+        applyAudioDsp()
+    }
+
+    private fun applyAudioDsp() {
+        val sessionId = player?.audioSessionId ?: 0
+        if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
+            audioDspManager.setAudioSessionId(sessionId)
+        }
+        audioDspManager.updateParameters(
+            boostLevel = dspBoostLevel,
+            nightModeDrc = dspNightMode,
+        )
+    }
+
     // Exo does not letterbox a raw SurfaceView, so aspect
     // modes are applied by the UI sizing/scaling the
     // surface box; the engine only records the mode.
@@ -1253,6 +1369,9 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         pendingFarSeek?.let { handler.removeCallbacks(it) }
         pendingFarSeek = null
         handler.removeCallbacks(pollRunnable)
+        // DSP effects die with the engine, before the
+        // player (and its audio session) goes away.
+        runCatching { audioDspManager.release() }
         cancelPrefetch()
         try {
             prefetchThread?.join(1_000L)

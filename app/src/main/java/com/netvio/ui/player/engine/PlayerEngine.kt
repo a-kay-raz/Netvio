@@ -199,6 +199,25 @@ interface PlayerEngine {
     fun setDecoderMode(mode: String)
     fun setAspectMode(mode: String)
 
+    // Dialogue boost (level 0=off, 1=low, 2=medium,
+    // 3=high) + Night Mode DRC. Live-toggleable on both
+    // engines during playback.
+    fun setAudioDsp(dialogueBoostLevel: Int, nightModeDrc: Boolean) {}
+
+    // Playback buffer size setting (MB, default 50).
+    // Scales each engine's buffering around its proven
+    // default, which is the 50 MB position. MPV applies
+    // live; Exo reads it at player creation (next
+    // session), LoadControl is construction-time.
+    fun setBufferSizeMb(sizeMb: Int) {}
+
+    // Audio passthrough setting (Dolby/DTS bitstream to
+    // a receiver). MPV applies live via audio-spdif; Exo
+    // reads it at player creation (next session). Only
+    // has an effect with HDMI/AVR output; the phone
+    // speaker always gets decoded audio.
+    fun setAudioPassthrough(enabled: Boolean) {}
+
     // Memory-pressure hook (ComponentCallbacks2 levels).
     // MPV sheds its demuxer ceilings; Exo ignores it.
     fun onTrimMemory(level: Int) {}

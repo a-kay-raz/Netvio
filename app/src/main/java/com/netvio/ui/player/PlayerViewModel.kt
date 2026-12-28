@@ -874,6 +874,26 @@ class PlayerViewModel(
         created.setDecoderMode(engineDecoderString(wanted, mode))
         created.setAspectMode(aspectModeString(_uiState.value.aspectRatioMode))
         created.setSpeed(_uiState.value.playbackSpeed.coerceIn(0.25f, 3.0f))
+        // Settings wiring, before any load: buffer size
+        // and audio passthrough are construction-time on
+        // Exo (live on MPV), dialogue boost / Night DRC
+        // carry the current in-player toggle state onto
+        // the new engine instance.
+        try {
+            kotlinx.coroutines.runBlocking {
+                created.setBufferSizeMb(
+                    preferencesRepository.playbackBufferSizeMb.first()
+                )
+                created.setAudioPassthrough(
+                    preferencesRepository.audioPassthroughEnabled.first()
+                )
+            }
+        } catch (_: Throwable) {
+        }
+        created.setAudioDsp(
+            _uiState.value.dialogueBoostLevel.ordinal,
+            _uiState.value.isNightModeDrcEnabled
+        )
         _uiState.update {
             it.copy(
                 engineKind = wanted,
@@ -5571,6 +5591,26 @@ class PlayerViewModel(
         _uiState.update { it.copy(dialogueBoostLevel = level) }
         applyDialogueBoost(level)
         showToast("Dialogue Boost: ${level.label}")
+    }
+
+    // Live on both engines: Exo runs AudioDspManager on
+    // its audio session, MPV runs an af filter chain.
+    private fun applyDialogueBoost(
+        level: DialogueBoostLevel = _uiState.value.dialogueBoostLevel
+    ) {
+        engine?.setAudioDsp(
+            level.ordinal,
+            _uiState.value.isNightModeDrcEnabled
+        )
+    }
+
+    private fun applyNightModeDrc(
+        enabled: Boolean = _uiState.value.isNightModeDrcEnabled
+    ) {
+        engine?.setAudioDsp(
+            _uiState.value.dialogueBoostLevel.ordinal,
+            enabled
+        )
     }
 
      fun setNightModeDrc(enabled: Boolean) {
