@@ -135,8 +135,11 @@ object PlayerDefaults {
  * mpvEx defaults: gpu vo, hardware decoding with software
  * fallback, capped demuxer cache.
  */
-class NetvioMpvView(context: Context, attrs: AttributeSet? = null) :
+class NetvioMpvView(context: Context, attrs: AttributeSet) :
     BaseMPVView(context, attrs) {
+
+    constructor(context: Context) :
+        this(context, android.util.Xml.asAttributeSet(android.util.Xml.newPullParser()))
 
     @Volatile var decoderMode: String = DecoderModes.AUTO
     @Volatile var bufferSizeMb: Int = 50
@@ -167,7 +170,6 @@ class NetvioMpvView(context: Context, attrs: AttributeSet? = null) :
             "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5",
         )
         MPVLib.setOptionString("msg-level", "all=warn")
-        MPVLib.setPropertyBoolean("keep-open", true)
         MPVLib.setOptionString("tls-verify", "yes")
         MPVLib.setOptionString("tls-ca-file", "${context.filesDir.path}/cacert.pem")
         MPVLib.setOptionString("hr-seek", "yes")
@@ -176,6 +178,12 @@ class NetvioMpvView(context: Context, attrs: AttributeSet? = null) :
         MPVLib.setOptionString("slang", "")
         MPVLib.setOptionString("sub-auto", "no")
         MPVLib.setOptionString("volume-max", "200")
+        }
+    }
+
+    override fun postInitOptions() {
+        safeMpv {
+            MPVLib.setPropertyBoolean("keep-open", true)
         }
     }
 
