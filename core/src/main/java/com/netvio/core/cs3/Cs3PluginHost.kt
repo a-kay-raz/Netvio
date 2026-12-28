@@ -922,12 +922,44 @@ internal object Cs3PluginHost {
             .map { it.copy(subtitles = allSubs) }
     }
 
+    /** User-visible reason when plugin settings cannot open. */
+    fun settingsToast(message: String) {
+        val context = activityRef?.get() ?: appContext ?: return
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching {
+                android.widget.Toast.makeText(
+                    context,
+                    message,
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    private fun failureReason(t: Throwable): String =
+        generateSequence(t) { e -> e.cause }.take(3)
+            .map { e -> e.message ?: e.javaClass.simpleName }
+            .distinct().joinToString(" <- ")
+
     /** Open the plugin's own settings UI on the UI thread. */
     fun openSettings(pluginId: String, pluginName: String): Boolean {
-        val activity = activityRef?.get() ?: return false
-        prepare()
-        val lp = loadPlugin(pluginId, pluginName, null)
-        val open = (lp.instance as? Plugin)?.openSettings ?: return false
+        val activity = activityRef?.get()
+        if (activity == null) {
+            settingsToast("Plugin settings unavailable: no active screen")
+            return false
+        }
+        val lp = try {
+            prepare()
+            loadPlugin(pluginId, pluginName, null)
+        } catch (t: Throwable) {
+            settingsToast("Plugin settings unavailable: " + failureReason(t))
+            return false
+        }
+        val open = (lp.instance as? Plugin)?.openSettings
+        if (open == null) {
+            settingsToast("This plugin has no settings")
+            return false
+        }
         activity.runOnUiThread {
             // Plugins read CommonActivity.activity for their
             // dialog host; it can still point at a stale activity.
@@ -942,7 +974,9 @@ internal object Cs3PluginHost {
                 (activity as? androidx.fragment.app.FragmentActivity)
                     ?.supportFragmentManager?.executePendingTransactions()
             }.onFailure {
-                runCatching { CommonActivity.showToast("Plugin settings unavailable") }
+                settingsToast(
+                    "Plugin settings unavailable: " + failureReason(it),
+                )
             }
         }
         return true

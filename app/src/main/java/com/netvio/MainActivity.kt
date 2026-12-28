@@ -15,7 +15,7 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -45,7 +45,7 @@ import com.netvio.ui.player.PipController
 import com.netvio.ui.splash.AppIgnitionSequence
 import com.netvio.ui.theme.NetvioTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
 
     companion object {
         const val ACTION_PIP_PLAY_PAUSE = "com.netvio.PIP_PLAY_PAUSE"

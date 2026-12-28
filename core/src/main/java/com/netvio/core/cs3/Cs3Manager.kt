@@ -755,9 +755,13 @@ object Cs3Manager {
     }
 
     fun openPluginSettings(pluginId: String) {
-        val record = findRecord(pluginId) ?: return
+        val record = findRecord(pluginId)
+        if (record == null) {
+            Cs3PluginHost.settingsToast("Plugin settings unavailable: plugin not found")
+            return
+        }
         scope.launch {
-            runCatching { Cs3PluginHost.openSettings(pluginId, record.name) }
+            Cs3PluginHost.openSettings(pluginId, record.name)
         }
     }
 }

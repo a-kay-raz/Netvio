@@ -117,6 +117,7 @@ dependencies {
     // widgets and open Compose dialogs; the host must carry
     // those classes or plugin settings screens fail resolution.
     implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("com.google.android.material:material:1.12.0")
     implementation(platform(libs.androidx.compose.bom))
     implementation("androidx.compose.runtime:runtime")
     implementation("androidx.compose.ui:ui")
