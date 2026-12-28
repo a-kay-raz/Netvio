@@ -478,7 +478,8 @@ fun LinkSelectionContent(
                                     add(
                                         SourcesDropdownItem(
                                             value = group.addonId,
-                                            label = group.addonName,
+                                            label = group.addonName +
+                                                if (group.addonId.startsWith("cs3:")) " · CS3" else " · Addon",
                                             count = group.streams.count { stream ->
                                                 matchesAudio(stream, effectiveAudioChip) &&
                                                     matchesQuality(stream, effectiveQualityChip)
@@ -723,20 +724,44 @@ fun LinkSelectionContent(
                     displayGroups.forEach { group ->
                         item(key = "link_group_section_${group.addonId}") {
                                 Column(modifier = Modifier.fillMaxWidth()) {
-                                    Text(
-                                        text = "${group.addonName} · ${group.streams.size}",
-                                        style = TextStyle(
-                                            fontFamily = AppFontFamily,
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 13.sp,
-                                            color = DownloadTokens.textPrimary
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(top = 12.dp, bottom = 2.dp)
-                                    )
+                                    ) {
+                                        Text(
+                                            text = "${group.addonName} · ${group.streams.size}",
+                                            style = TextStyle(
+                                                fontFamily = AppFontFamily,
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 13.sp,
+                                                color = DownloadTokens.textPrimary
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Text(
+                                            text = if (group.addonId.startsWith("cs3:")) "CS3" else "Addon",
+                                            style = TextStyle(
+                                                fontFamily = AppFontFamily,
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 10.sp,
+                                                color = DownloadTokens.textSecondary
+                                            ),
+                                            maxLines = 1,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .border(
+                                                    DownloadTokens.hairlineHeight,
+                                                    DownloadTokens.hairline,
+                                                    RoundedCornerShape(999.dp)
+                                                )
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
                                     group.streams.forEachIndexed { index, stream ->
                                         LinkStreamRow(
                                             stream = stream,
