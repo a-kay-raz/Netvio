@@ -7,7 +7,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.netvio.data.preferences.CardScaleMode
 
-val LocalCardScaleMode = compositionLocalOf { CardScaleMode.BALANCED }
+val LocalCardScaleMode = compositionLocalOf { CardScaleMode.COMPACT }
 
 object CardDimensions {
     private const val CanonicalPhoneWidthDp = 412f

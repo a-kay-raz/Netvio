@@ -57,11 +57,11 @@ enum class CardScaleMode(
     val horizontalFactor: Float
 ) {
     FLAGSHIP("flagship", "Large", "Largest posters, about 2 per row", 1.25f, 1.25f),
-    BALANCED("balanced", "Balanced (Default)", "Medium posters, about 3 per row", 1.0f, 1.0f),
-    COMPACT("compact", "Compact", "Small posters, about 3-4 per row", 0.8f, 0.85f);
+    BALANCED("balanced", "Balanced", "Medium posters, about 3 per row", 1.0f, 1.0f),
+    COMPACT("compact", "Compact (Default)", "Small posters, about 3-4 per row", 0.8f, 0.85f);
 
     companion object {
-        fun fromId(id: String?): CardScaleMode = entries.firstOrNull { it.id == id } ?: BALANCED
+        fun fromId(id: String?): CardScaleMode = entries.firstOrNull { it.id == id } ?: COMPACT
     }
 }
 

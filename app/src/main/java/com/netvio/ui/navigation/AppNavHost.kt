@@ -332,7 +332,7 @@ fun AppNavHost(
     val context = androidx.compose.ui.platform.LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val preferencesRepository = remember { com.netvio.data.preferences.PreferencesRepository.getInstance(context) }
-    val cardScaleMode by preferencesRepository.cardScaleMode.collectAsState(initial = com.netvio.data.preferences.CardScaleMode.BALANCED)
+    val cardScaleMode by preferencesRepository.cardScaleMode.collectAsState(initial = com.netvio.data.preferences.CardScaleMode.COMPACT)
     val navbarStyle by preferencesRepository.navbarStyle.collectAsState(initial = com.netvio.data.preferences.NavbarStyle.FLOATING)
     val isAmoledMode by preferencesRepository.amoledMode.collectAsState(initial = true)
     val isUiBlurEnabled by preferencesRepository.uiBlurEnabled.collectAsState(initial = true)
