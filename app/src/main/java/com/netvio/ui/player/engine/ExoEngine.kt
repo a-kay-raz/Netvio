@@ -145,6 +145,14 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     // session and toggle live. Defaults reproduce the
     // proven behaviour exactly (50 MB, passthrough off,
     // DSP off).
+    // One base client for the engine's life; each load
+    // derives timeouts off it so the connection pool and
+    // dispatcher stay shared across source switches and
+    // seek range requests reuse connections.
+    private val baseHttpClient by lazy {
+        DohDns.createOkHttpClient()
+    }
+
     @Volatile private var bufferSizeMb = 50
     @Volatile private var audioPassthrough = false
     @Volatile private var dspBoostLevel = DialogueBoostLevel.OFF
@@ -275,6 +283,10 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     // thousands of frames up to the target.
     @Volatile private var probedContentLength = -1L
     @Volatile private var probedForUrl: String? = null
+    // Largest total length any extractor input reported
+    // for this load; the estimate map reads it at seek
+    // time (see EstimateSeekMap).
+    @Volatile private var extractorContentLength = -1L
 
     private inner class EstimateSeekMap(
         private val durationUs: Long,
@@ -287,7 +299,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
             // Read the probed length at seek time, not
             // map-creation time: the probe races the
             // extractor and may land after the map.
-            val contentLength = maxOf(fallbackLength, probedContentLength)
+            val contentLength = maxOf(fallbackLength, probedContentLength, extractorContentLength)
             val clamped = timeUs.coerceIn(0L, durationUs)
             val byte = (contentLength.toDouble() * clamped.toDouble() /
                 durationUs.toDouble()).toLong()
@@ -319,10 +331,20 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
 
                 override fun seekMap(seekMap: SeekMap) {
                     val durationUs = seekMap.durationUs
+                    // Install the estimate map even when
+                    // the file length is not known yet:
+                    // seekMap() fires during prepare,
+                    // before the range probe lands and
+                    // sometimes before any input reports a
+                    // length. Gating on a known length
+                    // lost that race and left the source
+                    // Unseekable, so every seek restarted
+                    // at 0 and the decoder discarded frames
+                    // up to the target. The map reads the
+                    // length at seek time instead.
                     if (delegate is MatroskaExtractor &&
                         seekMap is SeekMap.Unseekable &&
-                        durationUs > 0L &&
-                        (contentLength > 0L || probedContentLength > 0L)
+                        durationUs > 0L
                     ) {
                         estimateActive = true
                         estimateSeekActive = true
@@ -344,6 +366,9 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
             if (remaining > 0L) {
                 val total = input.position + remaining
                 if (total > contentLength) contentLength = total
+                if (total > extractorContentLength) {
+                    extractorContentLength = total
+                }
             }
             if (resyncPending) {
                 resyncPending = false
@@ -597,6 +622,10 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
                     poll()
                     if (!readyEmitted) {
                         readyEmitted = true
+                        com.netvio.core.logs.NetvioLog.playerEvent(
+                            "Exo ready seekable=$isSeekable " +
+                                "estimate=$estimateSeekActive"
+                        )
                         _events.tryEmit(EngineEvent.Ready)
                     }
                 }
@@ -833,10 +862,10 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         // 200 instead of 206 is skipped forward by the data
         // source). The shared DoH client carries the DNS
         // policy; only the timeouts are engine-specific.
-        val httpClient = DohDns.createOkHttpClient(
-            connectTimeoutSeconds = 15L,
-            readTimeoutSeconds = 20L,
-        )
+        val httpClient = baseHttpClient.newBuilder()
+            .connectTimeout(15L, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(20L, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
         val httpFactory = OkHttpDataSource.Factory(httpClient)
             .setUserAgent(userAgent)
             .setDefaultRequestProperties(headers)
@@ -845,6 +874,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         // Content-Range carries the total. Runs parallel
         // to prepare, never blocks start.
         probedContentLength = -1L
+        extractorContentLength = -1L
         probedForUrl = request.url
         if (request.url.startsWith("http") &&
             ".m3u8" !in request.url.lowercase() &&
@@ -1047,6 +1077,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         val gen = ++prefetchGen
         prefetchEndByte = 0L
         val thread = Thread {
+            var loggedNoLength = false
             while (gen == prefetchGen && player != null) {
                 try {
                     Thread.sleep(3_000L)
@@ -1060,7 +1091,15 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
                 val contentLength = ContentMetadata.getContentLength(
                     cache.getContentMetadata(uri.toString()),
                 )
-                if (contentLength <= 0L) continue
+                if (contentLength <= 0L) {
+                    if (!loggedNoLength) {
+                        loggedNoLength = true
+                        com.netvio.core.logs.NetvioLog.playerEvent(
+                            "Exo disk prefetch skipped: no content length"
+                        )
+                    }
+                    continue
+                }
                 val posMs = snapPosMs.coerceAtLeast(0L)
                 val bufferedAheadMs = snapBufferedMs - posMs
                 if (bufferedAheadMs < 10_000L && snapPlayWhenReady) continue
@@ -1113,6 +1152,12 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
                     }
                     cursor += slice
                     prefetchEndByte = cursor
+                }
+                if (cursor >= byteEnd) {
+                    com.netvio.core.logs.NetvioLog.playerEvent(
+                        "Exo disk prefetch banked aheadSec=" +
+                            ((windowEndMs - posMs) / 1000L)
+                    )
                 }
             }
         }
