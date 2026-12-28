@@ -1076,6 +1076,16 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         thread.start()
     }
 
+    override fun onTrimMemory(level: Int) {
+        if (level < android.content.ComponentCallbacks2
+                .TRIM_MEMORY_RUNNING_CRITICAL
+        ) return
+        cancelPrefetch()
+        com.netvio.core.logs.NetvioLog.playerEvent(
+            "Exo trim shed level=$level prefetch stopped"
+        )
+    }
+
     private fun cancelPrefetch() {
         prefetchGen++
         try {

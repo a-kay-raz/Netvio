@@ -925,10 +925,35 @@ class PlayerViewModel(
 
     fun onTrimMemory(level: Int) {
         com.netvio.core.logs.NetvioLog.playerEvent(
-            "Trim memory level=$level"
+            "Trim memory level=$level ${memorySnapshot()}"
         )
+        if (level >= android.content.ComponentCallbacks2
+                .TRIM_MEMORY_RUNNING_CRITICAL
+        ) {
+            // Poster bitmaps are reloadable; playback is not.
+            runCatching {
+                coil3.SingletonImageLoader
+                    .get(getApplication())
+                    .memoryCache?.clear()
+            }
+        }
         engine?.onTrimMemory(level)
     }
+
+    // Light memory snapshot for the player log: own PSS
+    // plus system available memory. Evidence for kill
+    // reports instead of guessing.
+    private fun memorySnapshot(): String = runCatching {
+        val am = getApplication<android.app.Application>()
+            .getSystemService(android.app.ActivityManager::class.java)
+        val info = android.app.ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(info)
+        val pssKb = android.os.Debug.getPss()
+        "pssMb=${pssKb / 1024} availMb=" +
+            "${info.availMem / 1048576} low=${info.lowMemory}"
+    }.getOrDefault("pssMb=?")
+
+    @Volatile private var lastMemoryLogMs = 0L
 
     // Audio focus + becoming-noisy policy lives here, one
     // policy for both engines (they own no focus handling).
@@ -6821,6 +6846,13 @@ class PlayerViewModel(
                             live.isBuffering.value ||
                             state == EnginePlaybackState.LOADING)
                     val nowMs = System.currentTimeMillis()
+                    if (playing && nowMs - lastMemoryLogMs >= 60_000L) {
+                        lastMemoryLogMs = nowMs
+                        com.netvio.core.logs.NetvioLog.playerEvent(
+                            "Memory ${memorySnapshot()} " +
+                                "pos=${pos}ms"
+                        )
+                    }
 
                     if (buffered > lastBufferedPositionMs) {
                         lastBufferedGrowthMs = nowMs

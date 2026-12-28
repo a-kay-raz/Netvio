@@ -346,6 +346,22 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         // Decoder switch: keep hwdec aligned with the
         // chosen/fallback VO.
         m.setOptionString("hwdec", hwdecForMode(decoderMode, mpvVo))
+        // Stream cache on disk, not RAM: the 256MiB bank
+        // below in memory plus mediacodec-copy frames is
+        // what gets the process killed mid-playback on
+        // 6 GB phones. Same option pair StremBox proved
+        // (demuxer-cache-dir; cache-dir alias is gone).
+        runCatching {
+            val cacheDir = File(ctx.cacheDir, "mpv-stream-cache")
+            cacheDir.mkdirs()
+            val dirRc = m.setOptionString(
+                "demuxer-cache-dir", cacheDir.path,
+            )
+            val diskRc = m.setOptionString("cache-on-disk", "yes")
+            com.netvio.core.logs.NetvioLog.playerEvent(
+                "MPV disk cache dirRc=$dirRc diskRc=$diskRc"
+            )
+        }
         // Buffer-size setting: 50 MB is 180s/256MiB/16MiB;
         // 25 MB halves it, 100 MB doubles it. TLS uses the
         // bundled CA file when present.
@@ -1555,6 +1571,25 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         applyAspect()
     }
 
+    // Memory pressure: shrink the demuxer bank hard.
+    // RUNNING_CRITICAL and above only; the buffer
+    // setting reapplies on change or next engine.
+    override fun onTrimMemory(level: Int) {
+        if (level < android.content.ComponentCallbacks2
+                .TRIM_MEMORY_RUNNING_CRITICAL
+        ) return
+        if (mpv == null) return
+        mpvExec { m ->
+            m.setPropertyString("cache-secs", "60")
+            m.setPropertyString("demuxer-readahead-secs", "60")
+            m.setPropertyString("demuxer-max-bytes", "64MiB")
+            m.setPropertyString("demuxer-max-back-bytes", "4MiB")
+            com.netvio.core.logs.NetvioLog.playerEvent(
+                "MPV trim shed level=$level bank=64MiB"
+            )
+        }
+    }
+
     // Buffer size, live: the cache ceilings are runtime
     // properties, so a change mid-session re-sizes the
     // bank immediately.
@@ -1656,6 +1691,11 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                     } catch (_: Throwable) {
                     }
                     mpv = null
+                    // Disk stream-cache is per-session.
+                    runCatching {
+                        File(ctx.cacheDir, "mpv-stream-cache")
+                            .deleteRecursively()
+                    }
                 }
                 mpvExecutor.shutdown()
                 // Barrier: the queued detach/destroy must
