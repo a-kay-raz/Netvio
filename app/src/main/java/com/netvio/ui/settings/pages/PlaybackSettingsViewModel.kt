@@ -122,7 +122,6 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
         viewModelScope.launch {
             prefs.backgroundAudioEnabled.collect {
                 _backgroundAudio.value = it
-                com.netvio.ui.player.BackgroundPlaybackController.setEnabled(it)
             }
         }
         viewModelScope.launch { prefs.audioPassthroughEnabled.collect { _audioPassthrough.value = it } }
@@ -288,7 +287,6 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
 
     fun setBackgroundAudio(enabled: Boolean) {
         _backgroundAudio.value = enabled
-        com.netvio.ui.player.BackgroundPlaybackController.setEnabled(enabled)
         viewModelScope.launch { prefs.setBackgroundAudioEnabled(enabled) }
     }
 

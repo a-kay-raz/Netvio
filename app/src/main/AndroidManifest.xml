@@ -132,10 +132,6 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <service
-            android:name="com.netvio.ui.player.BackgroundAudioService"
-            android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
 
         <service
             android:name="com.netvio.download.NetvioDownloadJobService"

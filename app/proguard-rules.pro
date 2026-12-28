@@ -4,11 +4,6 @@
 # Native P2P engine
 -keep class com.nuvio.engine.** { *; }
 
-# NextLib (Exo FFmpeg decoders): JNI names look Java names
-# up verbatim.
--keep class io.github.anilbeesetti.** { *; }
--dontwarn io.github.anilbeesetti.**
-
 # AndroidX: plugin dex looks host classes up by name, and the
 # exact surface a plugin settings screen touches is unknowable
 # ahead of time (icons, navigation, room, media3, palette,

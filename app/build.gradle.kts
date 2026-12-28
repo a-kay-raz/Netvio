@@ -205,8 +205,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 
-    // Media3 ExoPlayer (the player engine)
-    // + NextLib FFmpeg decoders (vendored AAR).
+    // Media3 (trailer/ambient/download only; player engine removed)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.exoplayer.dash)
@@ -214,7 +213,6 @@ dependencies {
     implementation(libs.media3.datasource)
     implementation(libs.media3.database)
     implementation(libs.androidx.media)
-    implementation(files("libs/nextlib-media3ext-x.aar"))
 
     // Room Database
     val roomVersion = "2.6.1"

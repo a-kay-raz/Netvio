@@ -1,6 +1,5 @@
 package com.netvio.data.tv
 
-import com.netvio.ui.player.CastController
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -177,82 +176,6 @@ class TvCompanionProtocolTest {
 
         val envelope = TvWsEnvelope(type = "status_update", status = status, command = cmd, error = null)
         assertEquals(envelope, json.decodeFromString<TvWsEnvelope>(json.encodeToString(envelope)))
-    }
-
-    @Test
-    fun parseUpnpDeviceDescription_extractsFriendlyNameAndResolvesRelativeControlUrl() {
-        val xml = """
-            <?xml version="1.0"?>
-            <root xmlns="urn:schemas-upnp-org:device-1-0">
-              <device>
-                <friendlyName>Living Room OLED &amp; Bar</friendlyName>
-                <serviceList>
-                  <service>
-                    <serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType>
-                    <controlURL>/RenderingControl/control</controlURL>
-                  </service>
-                  <service>
-                    <serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
-                    <controlURL>/AVTransport/control</controlURL>
-                  </service>
-                </serviceList>
-              </device>
-            </root>
-        """.trimIndent()
-
-        val (name, controlUrl) = CastController.parseUpnpDeviceDescription(
-            xml = xml,
-            locationUrl = "http://192.168.1.25:49152/description.xml"
-        )
-
-        assertEquals("Living Room OLED & Bar", name)
-        assertEquals("http://192.168.1.25:49152/AVTransport/control", controlUrl)
-    }
-
-    @Test
-    fun parseUpnpDeviceDescription_handlesAbsoluteUrlBlankXmlAndMissingService() {
-        val absoluteXml = """
-            <root><device><friendlyName>Projector</friendlyName>
-              <serviceList><service>
-                <serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
-                <controlURL>http://192.168.1.25:5555/ctl/AVT</controlURL>
-              </service></serviceList>
-            </device></root>
-        """.trimIndent()
-        val (absName, absUrl) = CastController.parseUpnpDeviceDescription(
-            absoluteXml,
-            "http://192.168.1.25:49152/desc.xml"
-        )
-        assertEquals("Projector", absName)
-        assertEquals("http://192.168.1.25:5555/ctl/AVT", absUrl)
-
-        val blank = CastController.parseUpnpDeviceDescription("", "http://192.168.1.25/desc.xml")
-        assertNull(blank.friendlyName)
-        assertNull(blank.controlUrl)
-
-        val noAvtXml = """
-            <root><device><friendlyName>Speaker Only</friendlyName>
-              <serviceList><service>
-                <serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType>
-                <controlURL>/rc</controlURL>
-              </service></serviceList>
-            </device></root>
-        """.trimIndent()
-        val (spkName, spkUrl) = CastController.parseUpnpDeviceDescription(
-            noAvtXml,
-            "http://192.168.1.30:49152/desc.xml"
-        )
-        assertEquals("Speaker Only", spkName)
-        assertNull(spkUrl)
-    }
-
-    @Test
-    fun xmlEscape_escapesAllXmlSpecialCharacters() {
-        val raw = """A & B <tag attr="1" single='2'>"""
-        assertEquals(
-            "A &amp; B &lt;tag attr=&quot;1&quot; single=&apos;2&apos;&gt;",
-            CastController.xmlEscape(raw)
-        )
     }
 
     @Test

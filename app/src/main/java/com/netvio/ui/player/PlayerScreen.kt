@@ -994,7 +994,7 @@ fun PlayerScreen(
                 selectedServer = uiState.selectedServer,
                 isScreenLocked = uiState.isScreenLocked,
                 onToggleLock = { viewModel.setScreenLocked(!uiState.isScreenLocked) },
-                onCastClick = { showCastPickerSheet = true },
+                onCastClick = {},
                 isPipSupported = isPipSupported,
                 onEnterPip = {
                     val mainAct = activity as? MainActivity
@@ -1475,25 +1475,6 @@ fun PlayerScreen(
                     subtitleLabel = activeSub?.label,
                     profileId = activeProfileId
                 )
-
-                if (showCastPickerSheet) {
-                    CastPickerSheet(
-                        streamSource = activeStreamSource,
-                        mediaTitle = uiState.mediaTitle,
-                        handoffContext = currentHandoffContext,
-                        onPlaybackHandedOffToTv = { viewModel.pause() },
-                        onResumeLocalPlayback = { posMs ->
-                            viewModel.seekTo(posMs)
-                            viewModel.play()
-                        },
-                        onOpenTvRemote = { tv ->
-                            preselectedTvForSheet = tv
-                            showCastPickerSheet = false
-                            showTvCompanionSheet = true
-                        },
-                        onDismiss = { showCastPickerSheet = false }
-                    )
-                }
 
                 if (showTvCompanionSheet) {
                     com.netvio.ui.tv.TvCompanionSheet(
