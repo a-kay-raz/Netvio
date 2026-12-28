@@ -127,6 +127,21 @@ class BackgroundAudioService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        return try {
+            handleStartCommand(intent)
+        } catch (_: Throwable) {
+            // Never crash playback for a notification failure.
+            try {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } catch (_: Throwable) {
+            }
+            stopSelf()
+            BackgroundPlaybackController.setServiceRunning(false)
+            START_NOT_STICKY
+        }
+    }
+
+    private fun handleStartCommand(intent: Intent?): Int {
         when (intent?.action) {
             ACTION_STOP -> {
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -135,12 +150,12 @@ class BackgroundAudioService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_TOGGLE -> {
-                BackgroundPlaybackController.onTogglePlayPause?.invoke()
+                try { BackgroundPlaybackController.onTogglePlayPause?.invoke() } catch (_: Throwable) {}
                 showNotification()
                 return START_STICKY
             }
             ACTION_STOP_PLAYBACK -> {
-                BackgroundPlaybackController.onStopPlayback?.invoke()
+                try { BackgroundPlaybackController.onStopPlayback?.invoke() } catch (_: Throwable) {}
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 BackgroundPlaybackController.setServiceRunning(false)
@@ -155,8 +170,11 @@ class BackgroundAudioService : Service() {
     }
 
     override fun onDestroy() {
-        mediaSession?.isActive = false
-        mediaSession?.release()
+        try {
+            mediaSession?.isActive = false
+            mediaSession?.release()
+        } catch (_: Throwable) {
+        }
         mediaSession = null
         BackgroundPlaybackController.setServiceRunning(false)
         super.onDestroy()
@@ -167,15 +185,15 @@ class BackgroundAudioService : Service() {
         val session = MediaSessionCompat(this, "NetvioPlayback")
         session.setCallback(object : MediaSessionCompat.Callback() {
             override fun onPlay() {
-                BackgroundPlaybackController.onTogglePlayPause?.invoke()
+                try { BackgroundPlaybackController.onTogglePlayPause?.invoke() } catch (_: Throwable) {}
                 showNotification()
             }
             override fun onPause() {
-                BackgroundPlaybackController.onTogglePlayPause?.invoke()
+                try { BackgroundPlaybackController.onTogglePlayPause?.invoke() } catch (_: Throwable) {}
                 showNotification()
             }
             override fun onStop() {
-                BackgroundPlaybackController.onStopPlayback?.invoke()
+                try { BackgroundPlaybackController.onStopPlayback?.invoke() } catch (_: Throwable) {}
                 showNotification()
             }
         })
