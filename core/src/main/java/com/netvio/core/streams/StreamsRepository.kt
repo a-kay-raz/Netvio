@@ -107,6 +107,18 @@ object StreamsRepository {
 
         activeJob = scope.launch {
             executeStreamTasks(prepared) { completion ->
+                // Warm DoH cache for stream hosts so resolve /
+                // failover hops skip DNS delay.
+                runCatching {
+                    val hosts = completion.streams.mapNotNull { item ->
+                        item.playableDirectUrl?.let { url ->
+                            runCatching { java.net.URI(url).host }.getOrNull()
+                        }
+                    }.distinct().take(12)
+                    if (hosts.isNotEmpty()) {
+                        com.netvio.core.network.DohDns.DEFAULT.prefetch(*hosts.toTypedArray())
+                    }
+                }
                 _uiState.update { current ->
                     val updatedGroups = current.groups.map { group ->
                         if (group.addonId != completion.addonId) {

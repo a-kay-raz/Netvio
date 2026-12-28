@@ -154,6 +154,18 @@ class NetvioMpvView(context: Context, attrs: AttributeSet? = null) :
         MPVLib.setOptionString("demuxer-max-bytes", cacheBytes.toString())
         MPVLib.setOptionString("demuxer-max-back-bytes", cacheBytes.toString())
         MPVLib.setOptionString("cache", "yes")
+        // Smooth playback: fill a deep forward cache, never
+        // wait for a full cache before first frame, and
+        // reconnect dropped HTTP streams instead of ending.
+        MPVLib.setOptionString("cache-secs", "300")
+        MPVLib.setOptionString("demuxer-readahead-secs", "300")
+        MPVLib.setOptionString("cache-pause-initial", "no")
+        MPVLib.setOptionString("cache-pause-wait", "3")
+        MPVLib.setOptionString("network-timeout", "15")
+        MPVLib.setOptionString(
+            "stream-lavf-o",
+            "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5",
+        )
         MPVLib.setOptionString("msg-level", "all=warn")
         MPVLib.setPropertyBoolean("keep-open", true)
         MPVLib.setOptionString("tls-verify", "yes")
