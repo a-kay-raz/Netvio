@@ -78,7 +78,6 @@ import com.netvio.ui.theme.adaptiveHorizontalSafePadding
 import com.netvio.ui.theme.animateHeaderVisibilityProgress
 import com.netvio.ui.theme.animateLiquidPressProgress
 import com.netvio.ui.theme.glassElevationShadow
-import com.netvio.ui.theme.headerBottomEdgeIllumination
 import com.netvio.ui.theme.headerMotionGraphics
 import com.netvio.ui.theme.headerScrollRevealTransform
 import com.netvio.ui.theme.isLowEndHardware
@@ -96,8 +95,30 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 
 /**
+ * Washout mask for the header backdrop: full strength at the top, fading to
+ * fully transparent at the bottom edge so the blur dissolves into the feed
+ * with no hard line or seam. Applied only to the backdrop layer; header
+ * content (wordmark, icons, avatar) is drawn outside it and stays opaque.
+ */
+private fun Modifier.headerWashoutMask(): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawRect(
+            brush = Brush.verticalGradient(
+                0.00f to Color.Black,
+                0.55f to Color.Black,
+                0.75f to Color.Black.copy(alpha = 0.62f),
+                0.88f to Color.Black.copy(alpha = 0.28f),
+                1.00f to Color.Transparent
+            ),
+            blendMode = BlendMode.DstIn
+        )
+    }
+
+/**
  * Shared Top Header Bar surface implementing Netvio's canonical Home Header design tokens:
- * - Supports both **Frosted Glass** ([EuthopiarHeaderHazeTokens]: 36dp diffusion blur, smoked cool-grey tint, bottom-only edge glow & hairline)
+ * - Supports both **Frosted Glass** ([EuthopiarHeaderHazeTokens]: 36dp diffusion blur, smoked cool-grey tint, washout gradient bottom edge, no hard line)
  *   and **Liquid Glass** ([LiquidGlassPreset.HEADER_BAR]: optical AGSL backdrop bending along the bottom meniscus, smoked cool-grey rim).
  * - Drives continuous scroll activation & distinct Frosted vs Liquid appear/disappear transforms.
  */
@@ -172,6 +193,7 @@ fun BoxScope.EuthopiarHeaderBackdrop(
                     glassStyle = glassStyle,
                     reduceMotion = reduceMotion
                 )
+                .headerWashoutMask()
         ) {
             if (canUseHeaderLiquidGpu) {
                 LiquidGlassBackdropLayer(
@@ -201,23 +223,9 @@ fun BoxScope.EuthopiarHeaderBackdrop(
                         .clip(RectangleShape)
                         .then(
                             if (isUsingHaze && useProgressiveEdgeBlur) {
-                                // Tintless progressive scroll-edge blur (avoids API 36 Brush-tint bug)
-                                // feathered softly at the lower boundary with an offscreen DstIn mask.
+                                // Tintless progressive scroll-edge blur (avoids API 36 Brush-tint bug);
+                                // bottom washout comes from the shared headerWashoutMask.
                                 Modifier
-                                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                                    .drawWithContent {
-                                        drawContent()
-                                        drawRect(
-                                            brush = Brush.verticalGradient(
-                                                0.00f to Color.Black,
-                                                0.62f to Color.Black,
-                                                0.78f to Color.Black.copy(alpha = 0.56f),
-                                                0.90f to Color.Black.copy(alpha = 0.18f),
-                                                1.00f to Color.Transparent
-                                            ),
-                                            blendMode = BlendMode.DstIn
-                                        )
-                                    }
                                     .hazeEffect(state = hazeState!!) {
                                         backgroundColor = NetvioGlassTokens.backdropBaseColor(isAmoled)
                                         blurRadius = EuthopiarHeaderHazeTokens.BlurRadius
@@ -238,6 +246,13 @@ fun BoxScope.EuthopiarHeaderBackdrop(
                                     backgroundColor = NetvioGlassTokens.backdropBaseColor(isAmoled)
                                     blurRadius = EuthopiarHeaderHazeTokens.BlurRadius
                                     tints = EuthopiarHeaderHazeTokens.tints(isAmoled)
+                                    // Blur strongest at top, easing out toward the
+                                    // washout edge instead of ending in a hard band.
+                                    progressive = HazeProgressive.verticalGradient(
+                                        easing = EaseInOut,
+                                        startIntensity = 1f,
+                                        endIntensity = 0f
+                                    )
                                     inputScale = HazeInputScale.Fixed(
                                         NetvioGlassTokens.effectiveHazeInputScale(glassPerfMode)
                                     )
@@ -247,19 +262,6 @@ fun BoxScope.EuthopiarHeaderBackdrop(
                             } else {
                                 Modifier.background(fallbackColor)
                             }
-                        )
-                )
-            }
-            if (!canUseHeaderLiquidGpu && !useProgressiveEdgeBlur) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .headerBottomEdgeIllumination(
-                            glowColor = EuthopiarHeaderHazeTokens.BottomGlowColor,
-                            glowAlpha = EuthopiarHeaderHazeTokens.BottomGlowAlpha,
-                            glowHeight = EuthopiarHeaderHazeTokens.BottomGlowHeight,
-                            rimBrush = EuthopiarHeaderHazeTokens.bottomRimBrush(isAmoled),
-                            rimWidth = EuthopiarHeaderHazeTokens.BottomRimWidth
                         )
                 )
             }

@@ -1507,13 +1507,9 @@ fun LiquidGlassBackdropLayer(
                 )
                 .then(
                     if (isHeaderBar) {
-                        Modifier.headerBottomEdgeIllumination(
-                            glowColor = EuthopiarHeaderHazeTokens.BottomGlowColor,
-                            glowAlpha = EuthopiarHeaderHazeTokens.BottomGlowAlpha,
-                            glowHeight = EuthopiarHeaderHazeTokens.BottomGlowHeight,
-                            rimBrush = EuthopiarHeaderHazeTokens.bottomRimBrush(isAmoled),
-                            rimWidth = EuthopiarHeaderHazeTokens.BottomRimWidth
-                        )
+                        // No bottom rim/glow line: the header backdrop washout
+                        // mask fades this layer out at its lower edge.
+                        Modifier
                     } else {
                         Modifier.liquidGlassButtonEdgeOverlay(
                             shape = shape,

@@ -355,15 +355,11 @@ fun ApplyWindowBlurEffect(
 /**
  * Dedicated Apple-calibrated Haze blur tokens for top-docked headers (`TopHeaderBar`).
  * Uses silky 36dp [AppleFrostBlurRadius] with color-only smoked cool-grey tints (zero `HazeProgressive`
- * brush issues on API 36) paired with bottom-only cool-grey edge illumination.
+ * brush issues on API 36) paired with a washout gradient mask at the bottom edge (no hard line).
  */
 object EuthopiarHeaderHazeTokens {
     val BlurRadius: Dp = NetvioGlassTokens.AppleFrostBlurRadius
     const val NoiseFactor: Float = NetvioGlassTokens.AppleFrostNoiseFactor
-    val BottomGlowHeight: Dp = 6.dp
-    val BottomRimWidth: Dp = 0.75.dp
-    const val BottomGlowAlpha: Float = 0.08f
-    val BottomGlowColor: Color = Color(0xFF9BA2B2)
     const val ProgressiveFeatherStartIntensity: Float = 1.0f
     const val ProgressiveFeatherEndIntensity: Float = 0.12f
 
@@ -394,12 +390,6 @@ object EuthopiarHeaderHazeTokens {
      */
     fun progressiveTints(isAmoled: Boolean): List<HazeTint> = tints(isAmoled)
 
-    fun bottomRimBrush(isAmoled: Boolean): Brush = Brush.horizontalGradient(
-        0.0f to Color(0xFFA8AFBD).copy(alpha = if (isAmoled) 0.12f else 0.16f),
-        0.30f to Color(0xFFA8AFBD).copy(alpha = if (isAmoled) 0.24f else 0.30f),
-        0.70f to Color(0xFFA8AFBD).copy(alpha = if (isAmoled) 0.20f else 0.26f),
-        1.0f to Color(0xFFA8AFBD).copy(alpha = if (isAmoled) 0.10f else 0.14f)
-    )
 }
 
 enum class GlassSurfaceRole {

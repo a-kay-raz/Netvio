@@ -1188,45 +1188,6 @@ fun Modifier.liquidGlassSheetTopRim(
 }
 
 /**
- * Dedicated bottom-edge-only illumination & specular rim catchlight for top-docked headers (`TopHeaderBar`).
- * Top edge flush with status bar stays dark/clean (`y = 0`); ONLY the bottom boundary catching scrolling
- * content glows and shows a crisp liquid/frosted bottom bevel line.
- */
-fun Modifier.headerBottomEdgeIllumination(
-    glowColor: Color = Color(0xFF9096A4),
-    glowAlpha: Float,
-    glowHeight: Dp,
-    rimBrush: Brush,
-    rimWidth: Dp
-): Modifier = drawBehind {
-    val w = size.width
-    val h = size.height
-    if (w < 2f || h < 2f) return@drawBehind
-    val glowH = glowHeight.toPx().coerceAtMost(h * 0.55f).coerceAtLeast(1f)
-    drawRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(
-                Color.Transparent,
-                glowColor.copy(alpha = glowAlpha * 0.40f),
-                glowColor.copy(alpha = glowAlpha)
-            ),
-            startY = (h - glowH).coerceAtLeast(0f),
-            endY = h
-        ),
-        topLeft = Offset(0f, (h - glowH).coerceAtLeast(0f)),
-        size = Size(w, glowH)
-    )
-    val strokeW = rimWidth.toPx()
-    val lineY = (h - strokeW * 0.5f).coerceAtLeast(0f)
-    drawLine(
-        brush = rimBrush,
-        start = Offset(0f, lineY),
-        end = Offset(w, lineY),
-        strokeWidth = strokeW
-    )
-}
-
-/**
  * GPU-composited button icon micro-motion while [pressProgress] is active (`0f..1f`),
  * signaling selection without triggering text/layout re-measurement.
  */
