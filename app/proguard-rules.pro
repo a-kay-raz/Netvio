@@ -133,3 +133,6 @@
 -dontwarn androidx.**
 
 -dontwarn coil3.**
+
+# libmpv JNI (mpvEx mpv-android)
+-keep class is.xyz.mpv.** { *; }

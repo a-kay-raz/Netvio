@@ -205,7 +205,10 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 
-    // Media3 (trailer/ambient/download only; player engine removed)
+    // mpvEx libmpv engine (io.github.marlboro-advance:mpv-android)
+    implementation(libs.mpv.android)
+
+    // Media3 (trailer/ambient/download)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.exoplayer.dash)
