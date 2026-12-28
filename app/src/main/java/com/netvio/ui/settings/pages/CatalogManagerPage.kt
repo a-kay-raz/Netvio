@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.netvio.ui.components.NetvioGlassDialog
 import com.netvio.ui.components.NuvioLoadingIndicator
-import com.netvio.ui.settings.components.OpenSettingsSectionHeader
 import com.netvio.ui.settings.components.SettingsResetPill
 import com.netvio.ui.settings.components.SettingsScaffold
 import com.netvio.ui.settings.components.settingsPressable
@@ -108,8 +107,8 @@ fun CatalogManagerPage(
                 .clip(ShapeL)
                 .background(NetvioColors.SurfaceLow)
                 .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeL)
-                .padding(Dimens.spacing20),
-            verticalArrangement = Arrangement.spacedBy(Dimens.spacing16)
+                .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing16),
+            verticalArrangement = Arrangement.spacedBy(Dimens.spacing12)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -153,7 +152,7 @@ fun CatalogManagerPage(
                 .clip(RoundedCornerShape(999.dp))
                 .background(NetvioColors.SurfaceSubtle)
                 .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, RoundedCornerShape(999.dp))
-                .padding(horizontal = Dimens.spacing16, vertical = 13.dp),
+                .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -162,7 +161,7 @@ fun CatalogManagerPage(
                 tint = NetvioColors.TextWhite45,
                 modifier = Modifier.size(Dimens.iconM)
             )
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
             Box(modifier = Modifier.weight(1f)) {
                 if (searchQuery.isEmpty()) {
                     Text(
@@ -261,7 +260,7 @@ fun CatalogManagerPage(
             // Bulk actions
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
             ) {
                 CatalogManagerActionButton(
                     text = "Hide all",
@@ -344,9 +343,12 @@ fun CatalogManagerPage(
                 )
             } else {
                 val grouped = filteredNotOnHome.groupBy { it.definition.addonName }
-                grouped.keys.sorted().forEach { addonName ->
-                    OpenSettingsSectionHeader(title = addonName)
-                    Spacer(modifier = Modifier.height(Dimens.spacing12))
+                grouped.keys.sorted().forEachIndexed { sectionIndex, addonName ->
+                    CatalogManagerSectionHeader(
+                        title = addonName,
+                        count = grouped.getValue(addonName).size,
+                        first = sectionIndex == 0
+                    )
                     CatalogManagerCard {
                         grouped.getValue(addonName).forEachIndexed { index, item ->
                             if (index > 0) CatalogManagerDivider()
@@ -447,7 +449,7 @@ private fun CatalogManagerStat(
             .clip(ShapeM)
             .background(NetvioColors.SurfaceSubtle)
             .border(Dimens.HairlineWidth, NetvioColors.HairlineDivider, ShapeM)
-            .padding(vertical = Dimens.spacing12),
+            .padding(horizontal = Dimens.spacing8, vertical = Dimens.spacing12),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -488,7 +490,7 @@ private fun CatalogManagerTabButton(
             .clip(RoundedCornerShape(999.dp))
             .background(if (selected) Color.White else Color.Transparent)
             .settingsPressable(onClick = onClick)
-            .padding(vertical = 11.dp),
+            .padding(vertical = Dimens.spacing12),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -566,6 +568,37 @@ private fun CatalogManagerActionButton(
 }
 
 @Composable
+private fun CatalogManagerSectionHeader(title: String, count: Int, first: Boolean) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = Dimens.spacing4,
+                end = Dimens.spacing4,
+                top = if (first) Dimens.spacing16 else Dimens.spacing20,
+                bottom = 10.dp
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
+    ) {
+        Text(
+            text = title,
+            style = TextStyle(
+                fontFamily = AppHeadingFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                color = NetvioColors.TextWhite96
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        CatalogManagerChip(text = count.toString())
+    }
+}
+
+@Composable
 private fun CatalogManagerCard(content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
@@ -573,7 +606,7 @@ private fun CatalogManagerCard(content: @Composable ColumnScope.() -> Unit) {
             .clip(ShapeL)
             .background(NetvioColors.SurfaceLow)
             .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeL)
-            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing8),
+            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing4),
         content = content
     )
 }
@@ -594,7 +627,7 @@ private fun CatalogManagerEmptyState(text: String) {
             .clip(ShapeL)
             .background(NetvioColors.SurfaceLow)
             .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeL)
-            .padding(horizontal = Dimens.spacing20, vertical = Dimens.spacing32),
+            .padding(horizontal = Dimens.spacing24, vertical = Dimens.spacing32),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Dimens.spacing12)
     ) {
@@ -620,7 +653,8 @@ private fun CatalogManagerEmptyState(text: String) {
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
                 color = NetvioColors.TextWhite54
-            )
+            ),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
     }
 }
@@ -647,8 +681,8 @@ private fun CatalogManagerRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 64.dp)
-            .padding(vertical = Dimens.spacing8),
+            .defaultMinSize(minHeight = 68.dp)
+            .padding(vertical = Dimens.spacing12),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (position != null) {
@@ -684,6 +718,7 @@ private fun CatalogManagerRow(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 15.sp,
+                        lineHeight = 20.sp,
                         color = NetvioColors.TextWhite96
                     ),
                     maxLines = 1,
@@ -694,7 +729,7 @@ private fun CatalogManagerRow(
                     CatalogManagerChip(text = "Renamed")
                 }
             }
-            Spacer(modifier = Modifier.height(3.dp))
+            Spacer(modifier = Modifier.height(Dimens.spacing4))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -706,6 +741,7 @@ private fun CatalogManagerRow(
                         fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Normal,
                         fontSize = 12.sp,
+                        lineHeight = 16.sp,
                         color = NetvioColors.TextWhite54
                     ),
                     maxLines = 1,
@@ -714,7 +750,7 @@ private fun CatalogManagerRow(
             }
         }
 
-        Spacer(modifier = Modifier.width(Dimens.spacing8))
+        Spacer(modifier = Modifier.width(Dimens.spacing12))
 
         if (onAdd != null) {
             Row(
@@ -722,7 +758,7 @@ private fun CatalogManagerRow(
                     .clip(RoundedCornerShape(999.dp))
                     .background(Color.White)
                     .settingsPressable(onClick = onAdd)
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                    .padding(horizontal = Dimens.spacing16, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -743,7 +779,7 @@ private fun CatalogManagerRow(
                     maxLines = 1
                 )
             }
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(Dimens.spacing8))
         } else {
             CatalogManagerIconButton(
                 icon = Icons.Outlined.KeyboardArrowUp,
@@ -751,6 +787,7 @@ private fun CatalogManagerRow(
                 enabled = showMoveUp,
                 onClick = onMoveUp
             )
+            Spacer(modifier = Modifier.width(6.dp))
             CatalogManagerIconButton(
                 icon = Icons.Outlined.KeyboardArrowDown,
                 contentDescription = "Move down",
@@ -759,6 +796,7 @@ private fun CatalogManagerRow(
             )
         }
 
+        if (onAdd == null) Spacer(modifier = Modifier.width(6.dp))
         CatalogManagerIconButton(
             icon = Icons.Outlined.Edit,
             contentDescription = "Rename catalog",
@@ -766,6 +804,7 @@ private fun CatalogManagerRow(
             onClick = onRename
         )
         if (onAdd == null) {
+            Spacer(modifier = Modifier.width(6.dp))
             CatalogManagerIconButton(
                 icon = if (item.onHome) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
                 contentDescription = if (item.onHome) "Hide from Home" else "Show on Home",
@@ -782,7 +821,7 @@ private fun CatalogManagerChip(text: String) {
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(NetvioColors.SurfaceElevated)
-            .padding(horizontal = 7.dp, vertical = 2.dp)
+            .padding(horizontal = Dimens.spacing8, vertical = 3.dp)
     ) {
         Text(
             text = text,
