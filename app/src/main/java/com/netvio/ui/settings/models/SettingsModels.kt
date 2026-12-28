@@ -90,8 +90,8 @@ enum class SettingsPage(
     ),
     Logs(
         route = "settings/logs",
-        title = "Logs",
-        subtitle = "Player logs & app logs, separate",
+        title = "Diagnostics",
+        subtitle = "Player logs, app logs & crash record",
         category = SettingsCategory.Advanced,
         icon = androidx.compose.material.icons.Icons.Outlined.Article
     );

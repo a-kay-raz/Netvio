@@ -338,8 +338,8 @@ fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
     ),
     SettingsSearchEntry(
         id = "logs",
-        title = "Logs",
-        description = "Player logs and app logs, separate",
+        title = "Diagnostics",
+        description = "Player logs, app logs and crash record",
         category = SettingsCategory.Advanced,
         page = SettingsPage.Logs,
         keywords = listOf("logs", "debug", "player log", "app log", "diagnostics", "crash"),

@@ -64,13 +64,13 @@ fun LogsSettingsPage(
     val lines = if (tab == LogTab.Player) playerLines else appLines
 
     SettingsScaffold(
-        title = "Logs",
+        title = "Diagnostics",
         onBack = onBack,
         modifier = modifier
     ) { _ ->
         OpenSettingsSectionHeader(
             title = "Player & app logs",
-            description = "Separate logs for playback and the rest of the app. " +
+            description = "Playback and app diagnostics in one place, kept separate. " +
                 "Last ${NetvioLog.MAX_LINES} lines each, secrets removed."
         )
 
