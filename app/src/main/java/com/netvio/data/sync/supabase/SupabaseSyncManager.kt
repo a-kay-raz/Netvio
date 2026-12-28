@@ -1522,7 +1522,10 @@ class SupabaseSyncManager private constructor(
             if (url.isBlank()) continue
             val norm = com.netvio.core.addons.AddonRepository.normalizeAddonUrl(url)
 
-            if (item.isDeleted) {
+            // Legacy cleanup: the formerly bundled default catalog
+            // addon is treated as deleted so cloud sync removes it
+            // locally instead of resurrecting it.
+            if (item.isDeleted || com.netvio.core.addons.AddonRepository.isLegacyDefaultCatalogUrl(url)) {
                 if (item.addonType == "stremio" || currentInstalledAddons.contains(url) || currentInstalledAddons.contains(norm)) {
                     // Remote deletion is a real removal, so the
                     // addon's saved catalog preferences go with it.

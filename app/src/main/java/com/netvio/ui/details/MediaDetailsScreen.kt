@@ -298,7 +298,6 @@ fun MediaDetailsScreen(
             plugin.installed && plugin.enabled && plugin.providers.any { it.enabled }
         } || addonState.addons.any { addon ->
             addon.enabled &&
-                addon.manifestUrl != com.netvio.core.addons.AddonRepository.DEFAULT_CATALOG_MANIFEST_URL &&
                 addon.manifestUrl != com.netvio.core.addons.AddonRepository.DEFAULT_OPENSUBTITLES_MANIFEST_URL
         }
     }

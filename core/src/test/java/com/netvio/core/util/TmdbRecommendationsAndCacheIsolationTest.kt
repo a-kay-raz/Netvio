@@ -593,7 +593,7 @@ class TmdbRecommendationsAndCacheIsolationTest {
               }
             }
         """.trimIndent()
-        val detail = com.netvio.core.addons.AddonMetaParser.parseMeta(metaJson, "Nuvio Catalog")
+        val detail = com.netvio.core.addons.AddonMetaParser.parseMeta(metaJson, "Example Catalog")
         assertNotNull(detail)
         assertEquals("ja", detail!!.originalLanguage)
         assertEquals(listOf("JP"), detail.originCountry)
@@ -618,7 +618,7 @@ class TmdbRecommendationsAndCacheIsolationTest {
               ]
             }
         """.trimIndent()
-        val items = com.netvio.core.addons.HomeCatalogParser.parseCatalog(catalogJson, "Nuvio Catalog")
+        val items = com.netvio.core.addons.HomeCatalogParser.parseCatalog(catalogJson, "Example Catalog")
         assertEquals(1, items.size)
         assertEquals("7.7", items.first().rating)
         assertEquals("7.7", items.first().tmdbRating)

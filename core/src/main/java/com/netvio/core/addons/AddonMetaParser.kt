@@ -233,7 +233,7 @@ object AddonMetaParser {
 
             val imdbId = if (id.startsWith("tt")) id else meta.string("imdb_id") ?: meta.string("imdbId")
 
-            // Record TMDB <-> IMDb ID mapping from Nuvio meta.links so downstream extras/branding
+            // Record TMDB <-> IMDb ID mapping from addon meta.links so downstream extras/branding
             // never burn a Cloudflare /3/find/tt... lookup.
             val linkedTmdbId = extractTmdbIdFromLinks(meta)
             if (!linkedTmdbId.isNullOrBlank() && !imdbId.isNullOrBlank()) {
@@ -322,7 +322,7 @@ object AddonMetaParser {
             }
         }
 
-        // 2. Nuvio app_extras.seasonPosters (1-indexed array of poster URLs)
+        // 2. app_extras.seasonPosters (1-indexed array of poster URLs)
         val appExtrasSeasonPosters = (meta["app_extras"] as? JsonObject)?.get("seasonPosters") as? JsonArray
         if (appExtrasSeasonPosters != null) {
             appExtrasSeasonPosters.forEachIndexed { idx, elem ->
@@ -349,7 +349,7 @@ object AddonMetaParser {
             }
         }
 
-        // 3. Per-video seasonPoster field emitted by Nuvio Catalog
+        // 3. Per-video seasonPoster field emitted by some catalog addons
         for (vObj in videosArr) {
             val sNum = vObj.int("season") ?: continue
             if (sNum <= 0 || map.containsKey(sNum)) continue

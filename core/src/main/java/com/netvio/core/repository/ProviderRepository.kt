@@ -131,6 +131,7 @@ open class ProviderRepository {
     internal var suggestionHttpGet: suspend (String) -> AddonHttpResult = { url ->
         executeMediatorHttpGet(metadataClientFactory(), url)
     }
+    internal var enabledAddonsOverrideForTesting: List<ManagedAddon>? = null
 
     internal fun clearSearchAndMetaCachesForTesting() {
         searchCache.clear()
@@ -591,7 +592,7 @@ open class ProviderRepository {
             val primaryDeferred = async {
                 CatalogMetadataMediator.searchPrimaryAddon(clean, enabledAddons, addonHttpGet)
             }
-            val secondaryDeferred = launchSecondaryGlobalSearches(clean, skipNuvioCatalog = true)
+            val secondaryDeferred = launchSecondaryGlobalSearches(clean)
 
             val primaryResult = primaryDeferred.await()
             val elapsedMs = System.currentTimeMillis() - startedMs
@@ -718,7 +719,7 @@ open class ProviderRepository {
                 val primaryDeferred = async {
                     CatalogMetadataMediator.searchPrimaryAddon(clean, enabledAddons, addonHttpGet)
                 }
-                val secondaryDeferred = launchSecondaryGlobalSearches(clean, skipNuvioCatalog = true)
+                val secondaryDeferred = launchSecondaryGlobalSearches(clean)
 
                 val primaryResult = primaryDeferred.await()
                 val elapsedMs = System.currentTimeMillis() - startedMs
@@ -907,7 +908,7 @@ open class ProviderRepository {
     /**
      * Resolves misspelled or space-collapsed queries ("breakingbad", "braking bad", "avngers")
      * with ZERO Cloudflare Worker calls by consulting IMDb's public suggestion CDN and re-querying
-     * the primary Nuvio catalog with the canonical corrected title.
+     * the primary catalog addon with the canonical corrected title.
      */
     private suspend fun enrichTypoSearchZeroCloudflare(
         cleanQuery: String,
@@ -936,14 +937,14 @@ open class ProviderRepository {
             onIntermediate(preview, suggested)
         }
 
-        val correctedNuvioItems = if (!suggested.isNullOrBlank() && !CatalogMetadataMediator.isPrimaryCircuitOpen()) {
+        val correctedPrimaryItems = if (!suggested.isNullOrBlank() && !CatalogMetadataMediator.isPrimaryCircuitOpen()) {
             CatalogMetadataMediator.searchPrimaryAddon(suggested, enabledAddons, addonHttpGet).items
         } else {
             emptyList()
         }
 
         val merged = deduplicateSearchResults(
-            localHits + correctedNuvioItems + imdbSuggestion.items + primaryResult.items + secondaryItems
+            localHits + correctedPrimaryItems + imdbSuggestion.items + primaryResult.items + secondaryItems
         )
         val effectiveCorrection = suggested?.takeIf { merged.isNotEmpty() }
         return merged to effectiveCorrection
@@ -989,7 +990,8 @@ open class ProviderRepository {
     }
 
     private fun getEnabledAddonsSnapshot(): List<ManagedAddon> =
-        com.netvio.core.addons.AddonRepository.getInstanceOrNull()
+        enabledAddonsOverrideForTesting?.filter { it.enabled && it.manifest != null }
+            ?: com.netvio.core.addons.AddonRepository.getInstanceOrNull()
             ?.uiState?.value?.addons
             ?.filter { it.enabled && it.manifest != null }
             .orEmpty()
@@ -1040,8 +1042,7 @@ open class ProviderRepository {
         }
 
     private fun CoroutineScope.launchSecondaryGlobalSearches(
-        query: String,
-        skipNuvioCatalog: Boolean = true
+        query: String
     ): Deferred<List<MediaItem>> =
         async(Dispatchers.IO) {
             val cs3Deferred = async(Dispatchers.IO) {
@@ -1057,14 +1058,9 @@ open class ProviderRepository {
                 }
             }
 
-            val allSearchDefs = com.netvio.core.addons.AddonRepository.getInstanceOrNull()?.let { repo ->
+            val searchDefs = com.netvio.core.addons.AddonRepository.getInstanceOrNull()?.let { repo ->
                 com.netvio.core.addons.buildSearchCatalogDefinitions(repo.uiState.value.addons)
             } ?: emptyList()
-            val searchDefs = if (skipNuvioCatalog) {
-                allSearchDefs.filterNot { it.manifestUrl.contains("catalog.nuvio.tv", ignoreCase = true) }
-            } else {
-                allSearchDefs
-            }
 
             val stremioDeferreds = searchDefs.map { def ->
                 async(Dispatchers.IO) {
@@ -1189,7 +1185,7 @@ open class ProviderRepository {
         } else null
 
         val addonRepo = com.netvio.core.addons.AddonRepository.getInstanceOrNull()
-        val allAddons = addonRepo?.uiState?.value?.addons.orEmpty()
+        val allAddons = enabledAddonsOverrideForTesting ?: addonRepo?.uiState?.value?.addons.orEmpty()
         val enabledAddons = allAddons.filter { it.enabled && it.manifest != null }
 
         val matchesInstalledAddon = targetName != null && allAddons.any {
@@ -1215,52 +1211,39 @@ open class ProviderRepository {
         val isStremioAddon = matchesInstalledAddon || metaSupportingAddons.isNotEmpty() ||
             targetName?.contains("catalog", ignoreCase = true) == true ||
             targetName?.contains("stremio", ignoreCase = true) == true ||
-            targetName?.contains("nuvio", ignoreCase = true) == true ||
             mediaItem.provider?.contains("catalog", ignoreCase = true) == true ||
-            mediaItem.provider?.contains("stremio", ignoreCase = true) == true ||
-            mediaItem.provider?.contains("nuvio", ignoreCase = true) == true
+            mediaItem.provider?.contains("stremio", ignoreCase = true) == true
 
         // Step 1: Direct Addon meta First (zero-overlap with Cloudflare) —
         // skipped for pure TMDB items. A numeric TMDB id is not a Stremio id,
         // so probing every addon with it just fails (404, or up to its 10s
         // timeout if the addon is slow) before the TMDB fetch that actually
-        // resolves it even starts. The Nuvio-first mediator path in Step 2
-        // below still runs for pure TMDB ids (it speaks tmdb: ids), and the
-        // TMDB fallback still runs if that fails.
+        // resolves it even starts. The primary-addon mediator path in Step 2
+        // below still runs for pure TMDB ids, and the TMDB fallback still
+        // runs if that fails.
         val isPureTmdbId = baseId.isNotEmpty() && baseId.all { it.isDigit() } &&
             targetName.equals("tmdb", ignoreCase = true)
         var attemptedPrimaryAddonMeta = false
         if (!isPureTmdbId && metaSupportingAddons.isNotEmpty()) {
-            val isMediaTv = mediaItem.type == MediaType.TV_SERIES || mediaItem.type == MediaType.ANIME
             for ((addon, metaType) in metaSupportingAddons) {
-                val parsed = if (addon.manifestUrl.contains("catalog.nuvio.tv", ignoreCase = true) && mediaItem.type != MediaType.LIVE_TV) {
-                    attemptedPrimaryAddonMeta = true
-                    CatalogMetadataMediator.fetchPrimaryAddonMeta(
-                        baseId = baseId,
-                        isTv = isMediaTv,
-                        enabledAddons = enabledAddons,
-                        httpGet = addonHttpGet
-                    )
-                } else {
-                    val metaUrl = com.netvio.core.addons.buildAddonResourceUrl(
-                        manifestUrl = addon.manifestUrl,
-                        resource = "meta",
-                        type = metaType,
-                        id = mediaItem.id
-                    )
-                    val response = runCatching {
-                        com.netvio.core.network.httpRequestRaw("GET", metaUrl, emptyMap(), "", followRedirects = true)
-                    }.getOrNull()
+                val metaUrl = com.netvio.core.addons.buildAddonResourceUrl(
+                    manifestUrl = addon.manifestUrl,
+                    resource = "meta",
+                    type = metaType,
+                    id = mediaItem.id
+                )
+                val response = runCatching {
+                    com.netvio.core.network.httpRequestRaw("GET", metaUrl, emptyMap(), "", followRedirects = true)
+                }.getOrNull()
 
-                    if (response != null && response.status in 200..299 && response.body.isNotBlank()) {
-                        runCatching {
-                            com.netvio.core.addons.AddonMetaParser.parseMeta(
-                                payload = response.body,
-                                addonName = addon.displayTitle
-                            )
-                        }.getOrNull()
-                    } else null
-                }
+                val parsed = if (response != null && response.status in 200..299 && response.body.isNotBlank()) {
+                    runCatching {
+                        com.netvio.core.addons.AddonMetaParser.parseMeta(
+                            payload = response.body,
+                            addonName = addon.displayTitle
+                        )
+                    }.getOrNull()
+                } else null
 
                 if (parsed != null) {
                     val effectiveImdb = parsed.imdbId?.takeIf { it.startsWith("tt") }
@@ -1340,7 +1323,7 @@ open class ProviderRepository {
             )
         }
 
-        // Step 2: Zero-network cache -> Primary Addon (Nuvio) -> Sequential Cloudflare Failover
+        // Step 2: Zero-network cache -> Primary Addon -> Sequential Cloudflare Failover
         val isTmdbTarget = targetName.equals("tmdb", ignoreCase = true) ||
             mediaItem.provider.equals("tmdb", ignoreCase = true) ||
             baseId.startsWith("tt") ||
@@ -1705,7 +1688,7 @@ open class ProviderRepository {
         val seasonEps = detail.episodes.filter { it.seasonNumber == seasonNumber }
         if (seasonEps.isEmpty()) return false
 
-        // Episodes delivered by primary/Stremio catalog addons (e.g. Nuvio, Cinemeta) arrive with
+        // Episodes delivered by primary/Stremio catalog addons (e.g. Cinemeta) arrive with
         // their full meta.videos payload already attached. Don't burn a duplicate Cloudflare TMDB
         // season call just because foreign/upcoming episodes are titled "Episode 1" with no overview.
         val isAddonDelivered = !detail.provider.isNullOrBlank() &&

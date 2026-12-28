@@ -314,7 +314,7 @@ object TmdbMediaExtrasClient {
     /**
      * Populates the branding memory & 7-day disk caches from a TMDB details payload that
      * already included `append_to_response=watch/providers`, avoiding a redundant second
-     * Cloudflare Worker call on Nuvio misses.
+     * Cloudflare Worker call on primary-addon misses.
      */
     fun seedBrandingFromDetailsJson(
         tmdbId: String,

@@ -644,7 +644,10 @@ class ConfigurationBackupManager(private val context: Context) {
             // 8. Restore Stremio Addons
             if (addonsArr != null && addonsArr.length() > 0) {
                 try {
+                    // Legacy cleanup: a backup must not resurrect the
+                    // formerly bundled default catalog addon.
                     val addonsList = json.decodeFromString<List<ManagedAddon>>(addonsArr.toString())
+                        .filterNot { AddonRepository.isLegacyDefaultCatalogUrl(it.manifestUrl) }
                     val addonRepository = AddonRepository.getInstance(context)
                     // A restore replaces the whole addon list, so addons in
                     // the current list but missing from the backup are

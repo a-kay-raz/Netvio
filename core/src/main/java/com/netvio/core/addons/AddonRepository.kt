@@ -49,13 +49,8 @@ class AddonRepository private constructor(private val context: Context) {
             }.getOrNull()
         } else null
 
-        val initial = if (saved == null) {
+        val seeded = if (saved == null) {
             listOf(
-                ManagedAddon(
-                    manifestUrl = DEFAULT_CATALOG_MANIFEST_URL,
-                    userSetName = "Nuvio Catalog",
-                    enabled = true
-                ),
                 ManagedAddon(
                     manifestUrl = DEFAULT_OPENSUBTITLES_MANIFEST_URL,
                     userSetName = "OpenSubtitles v3",
@@ -64,8 +59,22 @@ class AddonRepository private constructor(private val context: Context) {
             )
         } else saved
 
+        // One-time legacy cleanup: the formerly bundled default
+        // catalog addon is dropped from existing installs. The
+        // marker keeps a later manual install of the same URL
+        // (the user's own choice) from being removed again.
+        val migrationPrefs = context.getSharedPreferences(
+            "netvio_addons_migration", Context.MODE_PRIVATE
+        )
+        val initial = if (!migrationPrefs.getBoolean(KEY_LEGACY_CATALOG_REMOVED, false)) {
+            migrationPrefs.edit().putBoolean(KEY_LEGACY_CATALOG_REMOVED, true).apply()
+            seeded.filterNot { isLegacyDefaultCatalogUrl(it.manifestUrl) }
+        } else {
+            seeded
+        }
+
         _uiState.value = AddonsUiState(addons = initial)
-        if (!fileExists) {
+        if (!fileExists || initial.size != seeded.size) {
             persist()
         }
 
@@ -153,7 +162,10 @@ class AddonRepository private constructor(private val context: Context) {
         }
     }
 
-    suspend fun restoreAddons(newAddons: List<ManagedAddon>) = withContext(Dispatchers.IO) {
+    suspend fun restoreAddons(restoredAddons: List<ManagedAddon>) = withContext(Dispatchers.IO) {
+        // Legacy cleanup: a backup must not resurrect the formerly
+        // bundled default catalog addon.
+        val newAddons = restoredAddons.filterNot { isLegacyDefaultCatalogUrl(it.manifestUrl) }
         if (newAddons.isEmpty()) return@withContext
         mutex.withLock {
             _uiState.update { state ->
@@ -219,8 +231,17 @@ class AddonRepository private constructor(private val context: Context) {
     }
 
     companion object {
-        const val DEFAULT_CATALOG_MANIFEST_URL = "https://catalog.nuvio.tv/manifest.json"
         const val DEFAULT_OPENSUBTITLES_MANIFEST_URL = "https://opensubtitles-v3.strem.io/manifest.json"
+
+        private const val KEY_LEGACY_CATALOG_REMOVED = "legacy_default_catalog_removed"
+
+        /**
+         * Legacy cleanup only: identifies the formerly bundled
+         * default catalog addon so migration, backup restore, and
+         * cloud sync can drop it instead of resurrecting it.
+         */
+        fun isLegacyDefaultCatalogUrl(url: String): Boolean =
+            url.contains("catalog.nuvio.tv", ignoreCase = true)
 
         fun normalizeAddonUrl(url: String): String {
             var clean = url.trim()

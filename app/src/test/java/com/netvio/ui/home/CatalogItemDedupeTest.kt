@@ -36,27 +36,27 @@ class CatalogItemDedupeTest {
             ),
             MediaItem(
                 id = "tt2824920",
-                title = "Nuvio Movie",
+                title = "Addon Movie",
                 url = "stremio_type:movie",
                 posterUrl = null,
                 type = MediaType.MOVIE,
-                provider = "Nuvio Catalog"
+                provider = "Example Catalog"
             ),
             MediaItem(
                 id = "tt2824920",
-                title = "Nuvio Series",
+                title = "Addon Series",
                 url = "stremio_type:series",
                 posterUrl = null,
                 type = MediaType.TV_SERIES,
-                provider = "Nuvio Catalog"
+                provider = "Example Catalog"
             ),
             MediaItem(
                 id = "TT2824920",
-                title = "Nuvio Series Duplicate",
+                title = "Addon Series Duplicate",
                 url = "stremio_type:series",
                 posterUrl = null,
                 type = MediaType.TV_SERIES,
-                provider = "Nuvio Catalog"
+                provider = "Example Catalog"
             )
         )
 

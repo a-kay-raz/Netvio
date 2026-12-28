@@ -1,6 +1,11 @@
 package com.netvio.core.repository
 
+import com.netvio.core.addons.AddonCatalog
+import com.netvio.core.addons.AddonExtraProperty
 import com.netvio.core.addons.AddonHttpResult
+import com.netvio.core.addons.AddonManifest
+import com.netvio.core.addons.AddonResource
+import com.netvio.core.addons.ManagedAddon
 import com.netvio.core.addons.CatalogMetadataMediator
 import com.netvio.core.model.CatalogRow
 import com.netvio.core.model.MediaDetail
@@ -38,6 +43,32 @@ class CatalogMediatorAndQuotaTest {
         TmdbBridge.clearCachesForTesting()
         CatalogMetadataMediator.resetStateForTesting()
     }
+
+
+    private fun primaryCatalogAddon() = ManagedAddon(
+        manifestUrl = "https://catalog.example.com/manifest.json",
+        manifest = AddonManifest(
+            id = "com.example.catalog",
+            name = "Example Catalog",
+            resources = listOf(
+                AddonResource(name = "catalog", types = listOf("movie", "series")),
+                AddonResource(name = "meta", types = listOf("movie", "series"))
+            ),
+            types = listOf("movie", "series"),
+            catalogs = listOf(
+                AddonCatalog(
+                    type = "movie", id = "popular-movies", name = "Popular Movies",
+                    extra = listOf(AddonExtraProperty(name = "search"))
+                ),
+                AddonCatalog(
+                    type = "series", id = "popular-series", name = "Popular Series",
+                    extra = listOf(AddonExtraProperty(name = "search"))
+                )
+            )
+        ),
+        userSetName = "Example Catalog",
+        enabled = true
+    )
 
     private fun jsonResponse(chain: okhttp3.Interceptor.Chain, code: Int, body: String): Response =
         Response.Builder()
@@ -102,7 +133,7 @@ class CatalogMediatorAndQuotaTest {
         assertTrue(seededRows.isNotEmpty())
         assertEquals(0, vaultCalls.get())
 
-        val nuvioMoviePayload = """
+        val primaryMoviePayload = """
             {
               "metas": [
                 {
@@ -146,7 +177,7 @@ class CatalogMediatorAndQuotaTest {
             }
         """.trimIndent()
 
-        val nuvioSeriesPayload = """
+        val primarySeriesPayload = """
             {
               "metas": [
                 {
@@ -164,11 +195,12 @@ class CatalogMediatorAndQuotaTest {
 
         val repo = ProviderRepository().apply {
             clearSearchAndMetaCachesForTesting()
+            enabledAddonsOverrideForTesting = listOf(primaryCatalogAddon())
             metadataClientFactory = { mockClient }
             addonHttpGet = { url ->
                 when {
-                    url.contains("/catalog/movie/") -> AddonHttpResult(200, nuvioMoviePayload)
-                    url.contains("/catalog/series/") -> AddonHttpResult(200, nuvioSeriesPayload)
+                    url.contains("/catalog/movie/") -> AddonHttpResult(200, primaryMoviePayload)
+                    url.contains("/catalog/series/") -> AddonHttpResult(200, primarySeriesPayload)
                     else -> AddonHttpResult(404, "")
                 }
             }
@@ -238,6 +270,7 @@ class CatalogMediatorAndQuotaTest {
 
         val repo = ProviderRepository().apply {
             clearSearchAndMetaCachesForTesting()
+            enabledAddonsOverrideForTesting = listOf(primaryCatalogAddon())
             metadataClientFactory = { mockClient }
             addonHttpGet = { _ ->
                 callTrace.add("primary")
@@ -300,6 +333,7 @@ class CatalogMediatorAndQuotaTest {
 
         val repo = ProviderRepository().apply {
             clearSearchAndMetaCachesForTesting()
+            enabledAddonsOverrideForTesting = listOf(primaryCatalogAddon())
             metadataClientFactory = { mockClient }
             addonHttpGet = { url ->
                 requestedUrls.add(url)
@@ -329,7 +363,7 @@ class CatalogMediatorAndQuotaTest {
         assertEquals("IN", CatalogMetadataMediator.activeRegionCode)
         assertTrue(
             requestedUrls.all { url ->
-                url.contains("%7B%22language%22%3A%22en-US%22%2C%22region%22%3A%22IN%22%7D")
+                url.startsWith("https://catalog.example.com/catalog/")
             }
         )
 
@@ -390,6 +424,7 @@ class CatalogMediatorAndQuotaTest {
 
         val repo = ProviderRepository().apply {
             clearSearchAndMetaCachesForTesting()
+            enabledAddonsOverrideForTesting = listOf(primaryCatalogAddon())
             metadataClientFactory = { mockClient }
             addonHttpGet = { url ->
                 requestedMetaUrls.add(url)
@@ -438,7 +473,7 @@ class CatalogMediatorAndQuotaTest {
         assertEquals("Timothée Chalamet", numericDetail.cast.first().name)
         assertEquals("Paul Atreides", numericDetail.cast.first().character)
         assertNotNull(numericDetail.cast.first().profileUrl)
-        assertTrue("Online Nuvio details must not be poisoned by local pool fallback", numericDetail.recommendations.isEmpty())
+        assertTrue("Online primary-addon details must not be poisoned by local pool fallback", numericDetail.recommendations.isEmpty())
         assertEquals(0, vaultCalls.get())
         assertTrue(requestedMetaUrls.any { it.endsWith("/meta/movie/tmdb:693134.json") })
 
@@ -511,6 +546,7 @@ class CatalogMediatorAndQuotaTest {
 
         val repo = ProviderRepository().apply {
             clearSearchAndMetaCachesForTesting()
+            enabledAddonsOverrideForTesting = listOf(primaryCatalogAddon())
             metadataClientFactory = { mockClient }
             addonHttpGet = { url ->
                 if (url.contains("/catalog/movie/")) {
@@ -563,6 +599,7 @@ class CatalogMediatorAndQuotaTest {
 
         val repo = ProviderRepository().apply {
             clearSearchAndMetaCachesForTesting()
+            enabledAddonsOverrideForTesting = listOf(primaryCatalogAddon())
             metadataClientFactory = { mockClient }
             addonHttpGet = { url ->
                 addonCalls.incrementAndGet()
@@ -595,7 +632,7 @@ class CatalogMediatorAndQuotaTest {
     }
 
     @Test
-    fun searchGlobalProgressive_autoCorrectsMisspelledQueryViaImdbAndNuvio_withZeroCloudflareCalls() = runBlocking {
+    fun searchGlobalProgressive_autoCorrectsMisspelledQueryViaImdbAndPrimaryAddon_withZeroCloudflareCalls() = runBlocking {
         val vaultCalls = AtomicInteger(0)
         val mockClient = OkHttpClient.Builder()
             .addInterceptor { chain ->
@@ -638,6 +675,7 @@ class CatalogMediatorAndQuotaTest {
 
         val repo = ProviderRepository().apply {
             clearSearchAndMetaCachesForTesting()
+            enabledAddonsOverrideForTesting = listOf(primaryCatalogAddon())
             metadataClientFactory = { mockClient }
             addonHttpGet = { url ->
                 when {
@@ -655,11 +693,11 @@ class CatalogMediatorAndQuotaTest {
         assertFalse(finalSnapshot.usedDeepCatalog)
         assertEquals("Breaking Bad", finalSnapshot.correctedQuery)
         assertTrue(finalSnapshot.items.any { it.id == "tt0903747" && it.rating == "9.5" })
-        assertEquals("Typo search must resolve via IMDb + Nuvio with 0 Cloudflare calls", 0, vaultCalls.get())
+        assertEquals("Typo search must resolve via IMDb + primary addon with 0 Cloudflare calls", 0, vaultCalls.get())
     }
 
     @Test
-    fun nuvioSeriesMeta_extractsSeasonPostersRuntimesAndTmdbLink_andMarksSeasonLoaded() = runBlocking {
+    fun primaryAddonSeriesMeta_extractsSeasonPostersRuntimesAndTmdbLink_andMarksSeasonLoaded() = runBlocking {
         val vaultCalls = AtomicInteger(0)
         val mockClient = OkHttpClient.Builder()
             .addInterceptor { chain ->
@@ -705,6 +743,7 @@ class CatalogMediatorAndQuotaTest {
 
         val repo = ProviderRepository().apply {
             clearSearchAndMetaCachesForTesting()
+            enabledAddonsOverrideForTesting = listOf(primaryCatalogAddon())
             metadataClientFactory = { mockClient }
             addonHttpGet = { url ->
                 if (url.endsWith("/meta/series/tmdb:337372.json")) {
@@ -1038,7 +1077,7 @@ class CatalogMediatorAndQuotaTest {
         val pureAddonMeta = CatalogMetadataMediator.fetchPrimaryAddonMeta(
             baseId = "777001",
             isTv = true,
-            enabledAddons = emptyList(),
+            enabledAddons = listOf(primaryCatalogAddon()),
             httpGet = { AddonHttpResult(200, addonPayload) }
         )
         assertNotNull(pureAddonMeta)
@@ -1046,6 +1085,7 @@ class CatalogMediatorAndQuotaTest {
 
         val repo = ProviderRepository().apply {
             clearSearchAndMetaCachesForTesting()
+            enabledAddonsOverrideForTesting = listOf(primaryCatalogAddon())
             metadataClientFactory = { mockClient }
             addonHttpGet = { AddonHttpResult(200, addonPayload) }
         }

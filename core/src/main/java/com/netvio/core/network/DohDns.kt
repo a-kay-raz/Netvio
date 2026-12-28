@@ -372,10 +372,6 @@ private val TMDB_DETAIL_PATH_REGEX = Regex("""^/3/(movie|tv)/\d+$""")
 internal fun resolveMetadataCacheMaxAgeSeconds(host: String, path: String): Int? {
     val normalizedHost = host.lowercase(java.util.Locale.US)
     return when (normalizedHost) {
-        "catalog.nuvio.tv" -> {
-            val p = path.lowercase(java.util.Locale.US)
-            if (p.contains("/meta/")) 86_400 else 21_600
-        }
         "v3-cinemeta.strem.io", "thearcreactorguy.github.io" -> 21_600
         "v3.sg.media-imdb.com" -> 86_400
         "euthopiar-vault.sehgalvansh716.workers.dev", "api.themoviedb.org" -> {

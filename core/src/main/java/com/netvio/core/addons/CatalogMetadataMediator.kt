@@ -29,14 +29,15 @@ data class PrimaryAddonSearchResult(
 
 /**
  * Single gateway mediating catalog search, metadata enrichment, and free
- * related picks between app repositories and catalog addons. Netvio is
- * English-only and Indian-only, so the Nuvio catalog locale is fixed to
- * en-US / IN; there is no language or region switching.
+ * related picks between app repositories and catalog addons. The primary
+ * catalog addon is whichever enabled user-installed addon offers search
+ * catalogs plus movie/series meta; with none installed, primary search
+ * and meta simply return empty. Netvio is English-only and Indian-only,
+ * so the catalog locale is fixed to en-US / IN; there is no language or
+ * region switching.
  */
 object CatalogMetadataMediator {
 
-    private const val NUVIO_HOST = "catalog.nuvio.tv"
-    private const val NUVIO_BASE_URL = "https://catalog.nuvio.tv"
     private const val PRIMARY_SEARCH_TIMEOUT_MS = 5_800L
     private const val PRIMARY_META_TIMEOUT_MS = 6_500L
     private const val PRIMARY_BACKOFF_MS = 3L * 60L * 1000L
@@ -127,41 +128,15 @@ object CatalogMetadataMediator {
     fun isPrimaryCircuitOpen(nowMs: Long = System.currentTimeMillis()): Boolean =
         nowMs < primaryBackoffUntilMs.get()
 
-    fun resolvePrimaryCatalogBaseUrl(enabledAddons: List<ManagedAddon>): String {
-        val activeAddons = enabledAddons.filter { it.enabled }
-        val nuvioAddon = activeAddons.firstOrNull { addon ->
-            addon.manifestUrl.contains(NUVIO_HOST, ignoreCase = true)
-        }
-        if (nuvioAddon != null) {
-            val bareCheck = nuvioAddon.manifestUrl.substringBefore("?").trim().removeSuffix("/")
-            val isBareNuvio = bareCheck.equals("$NUVIO_BASE_URL/manifest.json", ignoreCase = true) ||
-                bareCheck.equals("http://$NUVIO_HOST/manifest.json", ignoreCase = true) ||
-                bareCheck.equals(NUVIO_BASE_URL, ignoreCase = true) ||
-                bareCheck.equals("http://$NUVIO_HOST", ignoreCase = true)
-            if (!isBareNuvio) {
-                return addonTransportBaseUrl(nuvioAddon.manifestUrl).trimEnd('/')
-            }
-        } else {
-            val customPrimary = activeAddons.firstOrNull { addon ->
-                val manifest = addon.manifest ?: return@firstOrNull false
-                !addon.manifestUrl.contains(NUVIO_HOST, ignoreCase = true) &&
-                    manifest.catalogs.any { cat -> cat.extra.any { it.name.equals("search", ignoreCase = true) } } &&
-                    manifest.supportsResource("meta", "movie", "") &&
-                    manifest.supportsResource("meta", "series", "")
-            }
-            if (customPrimary != null) {
-                return addonTransportBaseUrl(customPrimary.manifestUrl).trimEnd('/')
-            }
-        }
-
-        val lang = activeLanguageTag
-        val region = activeRegionCode
-        if (lang != "en-US" || region != "US") {
-            val configJson = """{"language":"$lang","region":"$region"}"""
-            val encoded = URLEncoder.encode(configJson, "UTF-8").replace("+", "%20")
-            return "$NUVIO_BASE_URL/$encoded"
-        }
-        return NUVIO_BASE_URL
+    fun resolvePrimaryCatalogBaseUrl(enabledAddons: List<ManagedAddon>): String? {
+        val primary = enabledAddons.firstOrNull { addon ->
+            if (!addon.enabled) return@firstOrNull false
+            val manifest = addon.manifest ?: return@firstOrNull false
+            manifest.catalogs.any { cat -> cat.extra.any { it.name.equals("search", ignoreCase = true) } } &&
+                manifest.supportsResource("meta", "movie", "") &&
+                manifest.supportsResource("meta", "series", "")
+        } ?: return null
+        return addonTransportBaseUrl(primary.manifestUrl).trimEnd('/')
     }
 
     suspend fun searchPrimaryAddon(
@@ -174,7 +149,8 @@ object CatalogMetadataMediator {
             return PrimaryAddonSearchResult(emptyList(), succeeded = false)
         }
 
-        val baseUrl = resolvePrimaryCatalogBaseUrl(enabledAddons).trimEnd('/')
+        val baseUrl = resolvePrimaryCatalogBaseUrl(enabledAddons)
+            ?: return PrimaryAddonSearchResult(emptyList(), succeeded = false)
         val (addonName, movieCatId, seriesCatId) = resolvePrimaryAddonMetaDescriptor(enabledAddons, baseUrl)
         val encodedQuery = URLEncoder.encode(clean, "UTF-8").replace("+", "%20")
 
@@ -241,7 +217,7 @@ object CatalogMetadataMediator {
             else -> return null
         }
 
-        val baseUrl = resolvePrimaryCatalogBaseUrl(enabledAddons).trimEnd('/')
+        val baseUrl = resolvePrimaryCatalogBaseUrl(enabledAddons) ?: return null
         val addonName = resolvePrimaryAddonMetaDescriptor(enabledAddons, baseUrl).first
         val metaUrl = "$baseUrl/meta/$typeSegment/${metaId.encodeAddonPathSegment()}.json"
 
@@ -510,24 +486,22 @@ object CatalogMetadataMediator {
         enabledAddons: List<ManagedAddon>,
         resolvedBaseUrl: String
     ): Triple<String, String, String> {
-        if (!resolvedBaseUrl.contains(NUVIO_HOST, ignoreCase = true)) {
-            val matched = enabledAddons.firstOrNull { addon ->
-                addon.enabled && addonTransportBaseUrl(addon.manifestUrl).trimEnd('/').equals(resolvedBaseUrl, ignoreCase = true)
-            }
-            val manifest = matched?.manifest
-            if (manifest != null) {
-                val movieCat = manifest.catalogs.firstOrNull { cat ->
-                    cat.type.equals("movie", ignoreCase = true) &&
-                        cat.extra.any { it.name.equals("search", ignoreCase = true) }
-                }?.id ?: "popular-movies"
-                val seriesCat = manifest.catalogs.firstOrNull { cat ->
-                    (cat.type.equals("series", ignoreCase = true) || cat.type.equals("tv", ignoreCase = true)) &&
-                        cat.extra.any { it.name.equals("search", ignoreCase = true) }
-                }?.id ?: "popular-series"
-                return Triple(matched.displayTitle, movieCat, seriesCat)
-            }
+        val matched = enabledAddons.firstOrNull { addon ->
+            addon.enabled && addonTransportBaseUrl(addon.manifestUrl).trimEnd('/').equals(resolvedBaseUrl, ignoreCase = true)
         }
-        return Triple("Nuvio Catalog", "popular-movies", "popular-series")
+        val manifest = matched?.manifest
+        if (manifest != null) {
+            val movieCat = manifest.catalogs.firstOrNull { cat ->
+                cat.type.equals("movie", ignoreCase = true) &&
+                    cat.extra.any { it.name.equals("search", ignoreCase = true) }
+            }?.id ?: "popular-movies"
+            val seriesCat = manifest.catalogs.firstOrNull { cat ->
+                (cat.type.equals("series", ignoreCase = true) || cat.type.equals("tv", ignoreCase = true)) &&
+                    cat.extra.any { it.name.equals("search", ignoreCase = true) }
+            }?.id ?: "popular-series"
+            return Triple(matched.displayTitle, movieCat, seriesCat)
+        }
+        return Triple("", "popular-movies", "popular-series")
     }
 
     private fun interleaveItems(first: List<MediaItem>, second: List<MediaItem>): List<MediaItem> {

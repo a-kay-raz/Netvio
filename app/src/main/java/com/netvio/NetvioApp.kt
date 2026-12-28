@@ -69,7 +69,6 @@ class NetvioApp : Application(), SingletonImageLoader.Factory {
             try {
                 DohDns.initHttpCache(cacheDir)
                 DohDns.DEFAULT.prefetch(
-                    "catalog.nuvio.tv",
                     "v3.sg.media-imdb.com",
                     "thearcreactorguy.github.io",
                     "image.tmdb.org",

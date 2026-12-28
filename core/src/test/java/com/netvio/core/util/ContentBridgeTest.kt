@@ -23,12 +23,12 @@ class ContentBridgeTest {
         assertEquals("tt0944947:1:1", encoded)
 
         val url = buildAddonResourceUrl(
-            manifestUrl = "https://catalog.nuvio.tv/manifest.json",
+            manifestUrl = "https://catalog.example.com/manifest.json",
             resource = "stream",
             type = "series",
             id = seriesEpisodeId
         )
-        assertEquals("https://catalog.nuvio.tv/stream/series/tt0944947:1:1.json", url)
+        assertEquals("https://catalog.example.com/stream/series/tt0944947:1:1.json", url)
     }
 
     @Test
@@ -69,8 +69,8 @@ class ContentBridgeTest {
     fun testAddonManifestEffectivePrefixesFallback() {
         // Manifest defines idPrefixes at root, but resource has empty idPrefixes
         val manifest = AddonManifest(
-            id = "tv.nuvio.catalog",
-            name = "Nuvio Catalog",
+            id = "com.example.catalog",
+            name = "Example Catalog",
             idPrefixes = listOf("tt", "tmdb:"),
             resources = listOf(
                 AddonResource(

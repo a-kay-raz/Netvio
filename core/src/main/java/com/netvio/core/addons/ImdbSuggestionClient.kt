@@ -25,7 +25,7 @@ data class ImdbSuggestionResult(
  * Zero-Cloudflare typo-tolerant and space-insensitive title resolver backed by IMDb's public
  * static suggestion CDN (`v3.sg.media-imdb.com/suggestion`).
  *
- * Used when primary catalog search (Nuvio) returns no matching titles for misspelled or
+ * Used when primary catalog search returns no matching titles for misspelled or
  * concatenated queries (e.g. "breakingbad", "braking bad", "avngers", "interstelar", "3idiots").
  */
 object ImdbSuggestionClient {
@@ -122,7 +122,7 @@ object ImdbSuggestionClient {
         val normOrig = FuzzySearchMatcher.normalize(originalQuery)
         val compactOrig = FuzzySearchMatcher.compact(originalQuery)
 
-        // Pick the best canonical title for automatic Nuvio re-query:
+        // Pick the best canonical title for automatic primary-addon re-query:
         // prefer the highest fuzzy-match title among the top 4 IMDb hits (falls back to #1 IMDb rank).
         val topCandidates = items.take(4)
         val bestCandidate = topCandidates

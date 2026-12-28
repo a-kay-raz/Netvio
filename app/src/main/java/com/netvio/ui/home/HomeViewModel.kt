@@ -1373,18 +1373,13 @@ internal const val MAX_HERO_EPISODE_COUNT = 100
 
 internal fun deduplicateHomeRowHeaders(rows: List<CatalogRow>): List<CatalogRow> {
     val seenTitleSubtitle = mutableSetOf<String>()
-    val seenTitles = mutableSetOf<String>()
     return rows.mapNotNull { row ->
         val normTitle = row.title.trim().lowercase(java.util.Locale.US)
         val normSubtitle = row.subtitle?.trim()?.lowercase(java.util.Locale.US).orEmpty()
         val key = "$normTitle|$normSubtitle"
-        // Drop default Nuvio Catalog rows that duplicate an already-present primary row title
-        // (e.g. "Trending Movies" / "Popular Movies") while keeping distinct titles & custom addons.
-        val isDuplicateNuvioRow = normSubtitle == "nuvio catalog" && normTitle in seenTitles
-        if (isDuplicateNuvioRow || !seenTitleSubtitle.add(key)) {
+        if (!seenTitleSubtitle.add(key)) {
             null
         } else {
-            seenTitles.add(normTitle)
             val distinctItems = deduplicateRowItems(row.items)
             if (distinctItems.size == row.items.size) row else row.copy(items = distinctItems)
         }

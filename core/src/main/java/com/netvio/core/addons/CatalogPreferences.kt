@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 /**
  * Catalog keys shown on Home by default when the user has no saved
  * preference for them: two TMDB Indian rows and the first three TMDB anime
- * rows. Every other catalog (the remaining TMDB rows and every addon/Nuvio
+ * rows. Every other catalog (the remaining TMDB rows and every addon
  * catalog) defaults to off Home and can be turned on in the Catalog
  * Manager. A saved [CatalogPreference] always wins over this default.
  */

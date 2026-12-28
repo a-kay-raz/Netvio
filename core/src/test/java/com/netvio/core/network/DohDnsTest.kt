@@ -61,11 +61,9 @@ class DohDnsTest {
         assertEquals(43_200, resolveMetadataCacheMaxAgeSeconds(vaultHost, "/3/movie/now_playing"))
         assertEquals(43_200, resolveMetadataCacheMaxAgeSeconds(vaultHost, "/3/movie/upcoming"))
 
-        // 6 hours: trending, default TMDB fallback, Nuvio catalogs, Cinemeta & static CDN; 24 hours: Nuvio meta & IMDb suggestions
+        // 6 hours: trending, default TMDB fallback, Cinemeta & static CDN; 24 hours: IMDb suggestions
         assertEquals(21_600, resolveMetadataCacheMaxAgeSeconds(vaultHost, "/3/trending/all/day"))
         assertEquals(21_600, resolveMetadataCacheMaxAgeSeconds(vaultHost, "/3/genre/movie/list"))
-        assertEquals(86_400, resolveMetadataCacheMaxAgeSeconds("catalog.nuvio.tv", "/meta/movie/tt0137523.json"))
-        assertEquals(21_600, resolveMetadataCacheMaxAgeSeconds("catalog.nuvio.tv", "/catalog/movie/popular-movies/search=dune.json"))
         assertEquals(86_400, resolveMetadataCacheMaxAgeSeconds("v3.sg.media-imdb.com", "/suggestion/b/breaking%20bad.json"))
         assertEquals(21_600, resolveMetadataCacheMaxAgeSeconds("v3-cinemeta.strem.io", "/meta/series/tt0944947.json"))
         assertEquals(21_600, resolveMetadataCacheMaxAgeSeconds("thearcreactorguy.github.io", "/Euthopiar-Catalogs/home_global.json"))

@@ -230,45 +230,6 @@ class MediaSyncManager private constructor(
         }
     }
 
-    private suspend fun fetchNuvioCatalogFallbackMeta(
-        imdbId: String,
-        fallbackTitle: String,
-        fallbackYear: Int?,
-        isTv: Boolean
-    ): HydratedMediaMeta? = withContext(Dispatchers.IO) {
-        try {
-            val addonType = if (isTv) "series" else "movie"
-            val url = "https://catalog.nuvio.tv/meta/$addonType/$imdbId.json"
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", TmdbBridge.DEFAULT_USER_AGENT)
-                .build()
-            val body = httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext null
-                resp.body?.string()
-            }
-            if (body.isNullOrBlank()) return@withContext null
-            val parsed = com.netvio.core.addons.AddonMetaParser.parseMeta(
-                payload = body,
-                addonName = "Nuvio Catalog"
-            ) ?: return@withContext null
-
-            HydratedMediaMeta(
-                mediaId = parsed.id.ifBlank { imdbId },
-                tmdbId = null,
-                imdbId = parsed.imdbId ?: imdbId,
-                title = parsed.title.ifBlank { fallbackTitle },
-                year = parsed.year ?: fallbackYear,
-                posterUrl = parsed.posterUrl,
-                backdropUrl = parsed.backdropUrl ?: parsed.posterUrl,
-                rating = parsed.rating?.toDoubleOrNull(),
-                durationMs = null
-            )
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     private suspend fun fetchLightweightTmdbMeta(
         rawId: String,
         fallbackTitle: String,
@@ -420,15 +381,6 @@ class MediaSyncManager private constructor(
                 } else if (!lookupId.isNullOrBlank()) {
                     fetchLightweightTmdbMeta(lookupId, title, year, isTv)
                 } else null
-
-                if (meta == null && !resolvedImdbStr.isNullOrBlank()) {
-                    meta = fetchNuvioCatalogFallbackMeta(
-                        imdbId = resolvedImdbStr!!,
-                        fallbackTitle = title,
-                        fallbackYear = year,
-                        isTv = isTv
-                    )
-                }
 
                 if (meta != null) {
                     val mergedImdb = meta.imdbId ?: resolvedImdbStr

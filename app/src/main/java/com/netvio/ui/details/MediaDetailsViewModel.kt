@@ -527,7 +527,7 @@ class MediaDetailsViewModel(
         val seasonEps = detail.episodes.filter { it.seasonNumber == season }
         val hasSeasonPoster = detail.seasonPosters.containsKey(season)
         val hasEpisodeRatings = seasonEps.any { !it.rating.isNullOrBlank() }
-        // Skip Cloudflare completely when Nuvio / primary addon already populated season poster & ratings.
+        // Skip Cloudflare completely when the primary addon already populated season poster & ratings.
         if (hasSeasonPoster && (hasEpisodeRatings || seasonEps.isEmpty())) return
 
         val key = "${detail.id}:$season"
