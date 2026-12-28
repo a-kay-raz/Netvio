@@ -129,6 +129,7 @@ fun Modifier.frostedGlassSurface(
     val context = LocalContext.current
     val isAmoled = LocalAmoledMode.current
     val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val glassPerfMode = com.netvio.ui.theme.LocalGlassPerformanceMode.current
     val uiBlurEnabled = LocalUiBlurEnabled.current
     val canBlur = uiBlurEnabled &&
         !context.isLowEndHardware() &&
@@ -160,6 +161,9 @@ fun Modifier.frostedGlassSurface(
                         )
                     }
                     fallbackTint = HazeTint(resolvedFallback)
+                    inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(
+                        NetvioGlassTokens.effectiveHazeInputScale(glassPerfMode)
+                    )
                     noiseFactor = if (isLiquidGlass) 0f else NetvioGlassTokens.AppleFrostNoiseFactor
                 }
             } else {
@@ -191,6 +195,7 @@ fun Modifier.longPressOpticalGlassSurface(
     val context = LocalContext.current
     val uiBlurEnabled = LocalUiBlurEnabled.current
     val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val glassPerfMode = com.netvio.ui.theme.LocalGlassPerformanceMode.current
     val lightState = LocalLiquidLightState.current
     val resolvedHaze = hazeState ?: com.netvio.ui.components.LocalActiveHazeState.current
     val canBlur = uiBlurEnabled &&
@@ -228,6 +233,9 @@ fun Modifier.longPressOpticalGlassSurface(
                     } else {
                         NetvioGlassTokens.AppleFrostNoiseFactor
                     }
+                    inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(
+                        NetvioGlassTokens.effectiveHazeInputScale(glassPerfMode)
+                    )
                     fallbackTint = HazeTint(fallbackColor)
                 }
             } else {
@@ -540,6 +548,7 @@ fun SharedScrim(
     val isAmoled = LocalAmoledMode.current
     val uiBlurEnabled = LocalUiBlurEnabled.current
     val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val glassPerfMode = com.netvio.ui.theme.LocalGlassPerformanceMode.current
     val resolvedHazeState = hazeState ?: com.netvio.ui.components.LocalActiveHazeState.current
     val clampedProgress = progress.coerceIn(0f, 1f)
     val isBlurSupported = uiBlurEnabled &&
@@ -570,6 +579,9 @@ fun SharedScrim(
                         }
                         tints = listOf(HazeTint(Color.Black.copy(alpha = blurDimAlpha)))
                         noiseFactor = if (isLiquidGlass) 0f else NetvioGlassTokens.AppleFrostNoiseFactor
+                        inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(
+                            NetvioGlassTokens.effectiveHazeInputScale(glassPerfMode)
+                        )
                         fallbackTint = HazeTint(Color.Black.copy(alpha = fallbackAlpha))
                     }
                 } else {

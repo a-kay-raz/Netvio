@@ -973,7 +973,8 @@ fun MediaDetailsScreen(
                                         recommendations = detail.recommendations,
                                         onNavigateToMedia = onNavigateToMedia?.let { nav -> { item -> safeNavigate { nav(item) } } },
                                         onAddToPlaylistMedia = { selectedRelatedMediaForPlaylist = it },
-                                        onOpenRecommender = onOpenRecommender
+                                        onOpenRecommender = onOpenRecommender,
+                                        isLoadingRecommendations = (uiState as? MediaDetailsUiState.Success)?.recsLoading == true
                                     )
                                 }
                             }
@@ -1553,7 +1554,8 @@ fun MediaDetailsScreen(
                                             recommendations = detail.recommendations,
                                             onNavigateToMedia = onNavigateToMedia?.let { nav -> { item -> safeNavigate { nav(item) } } },
                                             onAddToPlaylistMedia = { selectedRelatedMediaForPlaylist = it },
-                                            onOpenRecommender = onOpenRecommender
+                                            onOpenRecommender = onOpenRecommender,
+                                            isLoadingRecommendations = (uiState as? MediaDetailsUiState.Success)?.recsLoading == true
                                         )
                                     }
                                 }
@@ -2014,6 +2016,7 @@ fun MediaDetailsScreen(
 
                 val uiBlurEnabled = LocalUiBlurEnabled.current
                 val isLiquidTrailer = LocalGlassStyle.current == GlassStyle.LIQUID
+                val glassPerfMode = com.netvio.ui.theme.LocalGlassPerformanceMode.current
                 val canBlurTrailer = uiBlurEnabled &&
                     !context.isLowEndHardware() &&
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -2091,6 +2094,9 @@ fun MediaDetailsScreen(
                                             )
                                         }
                                         noiseFactor = if (isLiquidTrailer) 0f else NetvioGlassTokens.AppleFrostNoiseFactor
+                                        inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(
+                                            NetvioGlassTokens.effectiveHazeInputScale(glassPerfMode)
+                                        )
                                         fallbackTint = HazeTint(NetvioGlassTokens.fallbackFill(isAmoled))
                                     }
                                 } else {
@@ -2322,6 +2328,7 @@ fun Modifier.mediaDetailsGlassSurface(
         hazeState != null
 
     val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val glassPerfMode = com.netvio.ui.theme.LocalGlassPerformanceMode.current
 
     return this
         .clip(shape)
@@ -2346,6 +2353,9 @@ fun Modifier.mediaDetailsGlassSurface(
                         )
                     }
                     noiseFactor = if (isLiquidGlass) 0f else NetvioGlassTokens.AppleFrostNoiseFactor
+                    inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(
+                        NetvioGlassTokens.effectiveHazeInputScale(glassPerfMode)
+                    )
                     fallbackTint = HazeTint(NetvioGlassTokens.fallbackFill(isAmoled))
                 }
             } else {
@@ -2808,13 +2818,13 @@ private fun MediaDetailsLoadingView(
             }
         }
 
-        // 3. Persistent escapable Back Button during slow metadata/provider loads
+        // 3. Persistent escapable Back Button during slow metadata/provider loads (matches loaded top-right orb)
         Box(
             modifier = Modifier
-                .align(Alignment.TopStart)
+                .align(Alignment.TopEnd)
                 .statusBarsPadding()
                 .padding(top = Dimens.spacing8)
-                .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing16, includeRailClearance = false)
+                .adaptiveHorizontalSafePadding(baseEnd = Dimens.spacing16, includeRailClearance = false)
                 .zIndex(10f)
         ) {
             MediaDetailsGlassIconButton(

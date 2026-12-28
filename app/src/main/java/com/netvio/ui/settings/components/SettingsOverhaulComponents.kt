@@ -175,6 +175,7 @@ fun Modifier.settingsGlass(
 ): Modifier = composed {
     val isAmoled = LocalAmoledMode.current
     val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val glassPerfMode = com.netvio.ui.theme.LocalGlassPerformanceMode.current
     val uiBlurEnabled = LocalUiBlurEnabled.current
     val isLowEnd = LocalContext.current.isLowEndHardware()
 
@@ -207,6 +208,9 @@ fun Modifier.settingsGlass(
                         )
                     }
                     noiseFactor = if (isLiquidGlass) 0f else NetvioGlassTokens.AppleFrostNoiseFactor
+                    inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(
+                        NetvioGlassTokens.effectiveHazeInputScale(glassPerfMode)
+                    )
                     fallbackTint = HazeTint(NetvioGlassTokens.fallbackFill(isAmoled))
                 }
             } else {
@@ -731,7 +735,8 @@ fun <T> MonochromeSegmentedPillRow(
     modifier: Modifier = Modifier,
     @Suppress("UNUSED_PARAMETER") hazeState: HazeState? = null,
     labelProvider: (T) -> String = { it.toString() },
-    isAllowed: (T) -> Boolean = { true }
+    isAllowed: (T) -> Boolean = { true },
+    equalWidth: Boolean = true
 ) {
     val mapped = options.map { opt ->
         com.netvio.ui.components.EuthopiarSegmentOption(
@@ -747,7 +752,7 @@ fun <T> MonochromeSegmentedPillRow(
         modifier = modifier.padding(top = Dimens.spacing12),
         shape = com.netvio.ui.components.EuthopiarSegmentShape.ROUNDED,
         size = com.netvio.ui.components.EuthopiarSegmentSize.REGULAR,
-        equalWidth = true,
+        equalWidth = equalWidth,
         selectionRole = Role.RadioButton
     )
 }

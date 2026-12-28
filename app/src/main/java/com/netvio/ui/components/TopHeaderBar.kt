@@ -85,9 +85,15 @@ import com.netvio.ui.theme.isLowEndHardware
 import com.netvio.ui.theme.liquidButtonIconMotion
 import com.netvio.ui.theme.rememberLiquidPressState
 import com.netvio.ui.theme.rememberWindowDimensions
+import dev.chrisbanes.haze.HazeInputScale
+import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
+import androidx.compose.animation.core.EaseInOut
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 
 /**
  * Shared Top Header Bar surface implementing Netvio's canonical Home Header design tokens:
@@ -101,6 +107,7 @@ fun BoxScope.EuthopiarHeaderBackdrop(
     hazeState: HazeState?,
     liquidBackdropController: LiquidBackdropController? = null,
     showArtworkScrim: Boolean = false,
+    useProgressiveEdgeBlur: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -108,11 +115,14 @@ fun BoxScope.EuthopiarHeaderBackdrop(
     val uiBlurEnabled = LocalUiBlurEnabled.current
     val reduceMotion = LocalReduceMotion.current
     val glassStyle = LocalGlassStyle.current
+    val glassPerfMode = com.netvio.ui.theme.LocalGlassPerformanceMode.current
     val isLiquidGlass = glassStyle == GlassStyle.LIQUID
     val isLowEnd = remember(context) { context.isLowEndHardware() }
     val fallbackColor = EuthopiarHeaderHazeTokens.fallbackColor(isAmoled)
 
     val canUseHeaderLiquidGpu = isLiquidGlass &&
+        !useProgressiveEdgeBlur &&
+        !glassPerfMode &&
         uiBlurEnabled &&
         !isLowEnd &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -123,19 +133,26 @@ fun BoxScope.EuthopiarHeaderBackdrop(
         derivedStateOf { glassFraction().coerceIn(0f, 1f) > NetvioHeaderTokens.GlassActivationThreshold }
     }
 
-    if (showArtworkScrim) {
+    if (showArtworkScrim || useProgressiveEdgeBlur) {
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .drawBehind {
                     val currentFraction = glassFraction().coerceIn(0f, 1f)
-                    val topScrimAlpha = (1f - currentFraction).coerceIn(0f, 1f) * NetvioHeaderTokens.ArtworkScrimMaxAlpha
+                    val artworkAlpha = if (showArtworkScrim) {
+                        (1f - currentFraction).coerceIn(0f, 1f) * NetvioHeaderTokens.ArtworkScrimMaxAlpha
+                    } else {
+                        0f
+                    }
+                    // Retain gentle top contrast scrim when tintless progressive blur is active over bright posters
+                    val progressiveMinAlpha = if (useProgressiveEdgeBlur) currentFraction * 0.62f else 0f
+                    val topScrimAlpha = maxOf(artworkAlpha, progressiveMinAlpha)
                     if (topScrimAlpha > 0.002f) {
                         drawRect(
                             brush = Brush.verticalGradient(
                                 0.0f to Color.Black.copy(alpha = topScrimAlpha),
-                                NetvioHeaderTokens.ArtworkScrimMidStop to Color.Black.copy(
-                                    alpha = topScrimAlpha * NetvioHeaderTokens.ArtworkScrimMidAlphaFactor
+                                0.58f to Color.Black.copy(
+                                    alpha = topScrimAlpha * 0.56f
                                 ),
                                 1.0f to Color.Transparent
                             )
@@ -183,11 +200,47 @@ fun BoxScope.EuthopiarHeaderBackdrop(
                         }
                         .clip(RectangleShape)
                         .then(
-                            if (isUsingHaze) {
+                            if (isUsingHaze && useProgressiveEdgeBlur) {
+                                // Tintless progressive scroll-edge blur (avoids API 36 Brush-tint bug)
+                                // feathered softly at the lower boundary with an offscreen DstIn mask.
+                                Modifier
+                                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                    .drawWithContent {
+                                        drawContent()
+                                        drawRect(
+                                            brush = Brush.verticalGradient(
+                                                0.00f to Color.Black,
+                                                0.62f to Color.Black,
+                                                0.78f to Color.Black.copy(alpha = 0.56f),
+                                                0.90f to Color.Black.copy(alpha = 0.18f),
+                                                1.00f to Color.Transparent
+                                            ),
+                                            blendMode = BlendMode.DstIn
+                                        )
+                                    }
+                                    .hazeEffect(state = hazeState!!) {
+                                        backgroundColor = NetvioGlassTokens.backdropBaseColor(isAmoled)
+                                        blurRadius = EuthopiarHeaderHazeTokens.BlurRadius
+                                        tints = emptyList()
+                                        progressive = HazeProgressive.verticalGradient(
+                                            easing = EaseInOut,
+                                            startIntensity = 1f,
+                                            endIntensity = 0f
+                                        )
+                                        inputScale = HazeInputScale.Fixed(
+                                            NetvioGlassTokens.effectiveHazeInputScale(glassPerfMode)
+                                        )
+                                        noiseFactor = 0f
+                                        fallbackTint = HazeTint(fallbackColor)
+                                    }
+                            } else if (isUsingHaze) {
                                 Modifier.hazeEffect(state = hazeState!!) {
                                     backgroundColor = NetvioGlassTokens.backdropBaseColor(isAmoled)
                                     blurRadius = EuthopiarHeaderHazeTokens.BlurRadius
                                     tints = EuthopiarHeaderHazeTokens.tints(isAmoled)
+                                    inputScale = HazeInputScale.Fixed(
+                                        NetvioGlassTokens.effectiveHazeInputScale(glassPerfMode)
+                                    )
                                     noiseFactor = EuthopiarHeaderHazeTokens.NoiseFactor
                                     fallbackTint = HazeTint(fallbackColor)
                                 }
@@ -197,7 +250,7 @@ fun BoxScope.EuthopiarHeaderBackdrop(
                         )
                 )
             }
-            if (!canUseHeaderLiquidGpu) {
+            if (!canUseHeaderLiquidGpu && !useProgressiveEdgeBlur) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -226,6 +279,7 @@ fun EuthopiarStickyHeaderBar(
     hazeState: HazeState? = null,
     liquidBackdropController: LiquidBackdropController? = null,
     showArtworkScrim: Boolean = false,
+    useProgressiveEdgeBlur: Boolean = com.netvio.ui.theme.LocalProgressiveTopBlur.current,
     horizontalBasePadding: Dp? = null,
     includeRailClearance: Boolean = true,
     maxContentWidth: Dp = Dp.Unspecified,
@@ -264,7 +318,8 @@ fun EuthopiarStickyHeaderBar(
             glassFraction = glassFraction,
             hazeState = hazeState,
             liquidBackdropController = liquidBackdropController,
-            showArtworkScrim = showArtworkScrim
+            showArtworkScrim = showArtworkScrim,
+            useProgressiveEdgeBlur = useProgressiveEdgeBlur
         )
 
         Column(
@@ -320,6 +375,7 @@ fun NetvioStickyHeaderBar(
     hazeState: HazeState? = null,
     liquidBackdropController: LiquidBackdropController? = null,
     showArtworkScrim: Boolean = false,
+    useProgressiveEdgeBlur: Boolean = com.netvio.ui.theme.LocalProgressiveTopBlur.current,
     horizontalBasePadding: Dp? = null,
     includeRailClearance: Boolean = true,
     maxContentWidth: Dp = Dp.Unspecified,
@@ -333,6 +389,7 @@ fun NetvioStickyHeaderBar(
         hazeState = hazeState,
         liquidBackdropController = liquidBackdropController,
         showArtworkScrim = showArtworkScrim,
+        useProgressiveEdgeBlur = useProgressiveEdgeBlur,
         horizontalBasePadding = horizontalBasePadding,
         includeRailClearance = includeRailClearance,
         maxContentWidth = maxContentWidth,

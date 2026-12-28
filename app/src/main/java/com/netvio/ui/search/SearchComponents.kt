@@ -259,6 +259,7 @@ fun Modifier.searchGlassSurface(
     val uiBlurEnabled = LocalUiBlurEnabled.current
     val isAmoled = LocalAmoledMode.current
     val isLiquidGlass = LocalGlassStyle.current == GlassStyle.LIQUID
+    val glassPerfMode = com.netvio.ui.theme.LocalGlassPerformanceMode.current
     val isLowEnd = LocalContext.current.isLowEndHardware()
     val fallbackFill = NetvioGlassTokens.fallbackFill(isAmoled)
     val canBlur = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
@@ -286,6 +287,9 @@ fun Modifier.searchGlassSurface(
                         )
                     }
                     noiseFactor = if (isLiquidGlass) 0f else NetvioGlassTokens.AppleFrostNoiseFactor
+                    inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(
+                        NetvioGlassTokens.effectiveHazeInputScale(glassPerfMode)
+                    )
                     fallbackTint = HazeTint(fallbackFill)
                 }
             } else {

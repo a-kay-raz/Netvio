@@ -129,6 +129,23 @@ class HomeViewModel(
     private val _selectedTab = MutableStateFlow(HomeFilterTab.ALL)
     val selectedTab: StateFlow<HomeFilterTab> = _selectedTab.asStateFlow()
 
+    private val _availableStreamingProviders = MutableStateFlow(
+        com.netvio.core.model.StreamingProvider.availableProviders()
+    )
+    val availableStreamingProviders: StateFlow<List<com.netvio.core.model.StreamingProvider>> =
+        _availableStreamingProviders.asStateFlow()
+
+    private val _selectedStreamingProvider = MutableStateFlow(com.netvio.core.model.StreamingProvider.ALL)
+    val selectedStreamingProvider: StateFlow<com.netvio.core.model.StreamingProvider> =
+        _selectedStreamingProvider.asStateFlow()
+
+    private val _isProviderLoading = MutableStateFlow(false)
+    val isProviderLoading: StateFlow<Boolean> = _isProviderLoading.asStateFlow()
+
+    private var providerCatalogRows: List<CatalogRow> = emptyList()
+    private var providerHeroItems: List<MediaItem> = emptyList()
+    private var providerLoadJob: Job? = null
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val universalTopTen: StateFlow<List<MediaItem>> =
         _selectedTab.flatMapLatest { tab ->
@@ -363,17 +380,153 @@ class HomeViewModel(
         }
     }
 
+    private fun activeSourceRows(): List<CatalogRow> =
+        if (_selectedStreamingProvider.value != com.netvio.core.model.StreamingProvider.ALL && providerCatalogRows.isNotEmpty()) {
+            providerCatalogRows
+        } else {
+            rawCatalogRows
+        }
+
+    private fun activeSourceHeroes(): List<MediaItem> =
+        if (_selectedStreamingProvider.value != com.netvio.core.model.StreamingProvider.ALL && providerHeroItems.isNotEmpty()) {
+            providerHeroItems
+        } else {
+            rawHeroItems
+        }
+
+    fun selectStreamingProvider(
+        provider: com.netvio.core.model.StreamingProvider,
+        onError: ((String) -> Unit)? = null
+    ) {
+        if (provider == _selectedStreamingProvider.value &&
+            (provider == com.netvio.core.model.StreamingProvider.ALL || providerCatalogRows.isNotEmpty())
+        ) {
+            return
+        }
+        providerLoadJob?.cancel()
+        heroLogoBackfillJob?.cancel()
+
+        if (provider == com.netvio.core.model.StreamingProvider.ALL) {
+            _selectedStreamingProvider.value = com.netvio.core.model.StreamingProvider.ALL
+            _isProviderLoading.value = false
+            providerCatalogRows = emptyList()
+            providerHeroItems = emptyList()
+            computedTabs = computeHomeTabs(rawCatalogRows)
+            if (_selectedTab.value !in computedTabs) _selectedTab.value = HomeFilterTab.ALL
+            updateSuccessState()
+            return
+        }
+
+        // Atomic commit: keep current feed and logo visible while new provider rows load.
+        _isProviderLoading.value = true
+        providerLoadJob = viewModelScope.launch {
+            try {
+                val rows = com.netvio.core.util.TmdbHomeDiscoveryClient.fetchProviderHomeRows(
+                    provider = provider
+                )
+                if (rows.isEmpty()) {
+                    _isProviderLoading.value = false
+                    onError?.invoke("Couldn't load ${provider.displayName} right now")
+                    return@launch
+                }
+
+                val dedupedRows = deduplicateCatalogRows(rows).map { row ->
+                    row.copy(items = row.items.map { hydrateCachedLogo(it) })
+                }
+
+                val heroCandidates = dedupedRows
+                    .flatMap { it.items }
+                    .distinctBy { it.id.trim().removePrefix("tmdb:").removePrefix("tmdb/").lowercase(java.util.Locale.US) }
+                    .filter { isHeroEligible(it) }
+                    .take(12)
+
+                val skipRemoteLogos = com.netvio.core.util.TmdbBridge.isQuotaLimited()
+                val resolvedCandidates = if (skipRemoteLogos) {
+                    heroCandidates.take(6)
+                } else {
+                    val alreadyHasLogo = heroCandidates.filter { !it.logoUrl.isNullOrBlank() }
+                    val needsLogo = heroCandidates.filter { it.logoUrl.isNullOrBlank() }.take((6 - alreadyHasLogo.size).coerceAtLeast(0))
+                    val fetchedMissing = coroutineScope {
+                        needsLogo.map { item ->
+                            async(Dispatchers.IO) {
+                                try {
+                                    withTimeoutOrNull(4500L) {
+                                        repository.resolveHeroItem(item)
+                                    } ?: item
+                                } catch (_: Throwable) {
+                                    item
+                                }
+                            }
+                        }.awaitAll()
+                    }
+                    alreadyHasLogo + fetchedMissing
+                }
+
+                val withLogos = resolvedCandidates.filter { !it.logoUrl.isNullOrBlank() }
+                val finalHeroes = if (withLogos.size >= 4) {
+                    withLogos.take(6)
+                } else {
+                    (withLogos + resolvedCandidates.filter { it.logoUrl.isNullOrBlank() }).take(6)
+                }
+                val newLogosById = finalHeroes
+                    .mapNotNull { h -> h.logoUrl?.takeIf { it.isNotBlank() }?.let { h.id to it } }
+                    .toMap()
+                resolvedHeroLogoCache.putAll(newLogosById)
+
+                providerCatalogRows = dedupedRows.map { row ->
+                    row.copy(items = row.items.map { item ->
+                        val resolved = newLogosById[item.id]
+                        if (item.logoUrl.isNullOrBlank() && !resolved.isNullOrBlank()) {
+                            item.copy(logoUrl = resolved)
+                        } else {
+                            item
+                        }
+                    })
+                }
+                providerHeroItems = finalHeroes
+                _selectedStreamingProvider.value = provider
+                computedTabs = computeHomeTabs(providerCatalogRows)
+                if (_selectedTab.value !in computedTabs) _selectedTab.value = HomeFilterTab.ALL
+                _isProviderLoading.value = false
+                updateSuccessState()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("HomeViewModel", "Failed to load provider ${provider.id}: ${e.message}")
+                _isProviderLoading.value = false
+                onError?.invoke("Couldn't load ${provider.displayName} right now")
+            }
+        }
+    }
+
+    private fun hydrateCachedLogo(item: MediaItem): MediaItem {
+        if (!item.logoUrl.isNullOrBlank()) return item
+        val isTv = item.type == MediaType.TV_SERIES || item.type == MediaType.ANIME
+        val cachedLogo = resolvedHeroLogoCache[item.id]
+            ?: com.netvio.core.util.TmdbBridge.getCachedLogo(item.id, isTv)
+            ?: CatalogMetadataMediator.getCachedLogoUrl(item.id)
+        return if (!cachedLogo.isNullOrBlank()) item.copy(logoUrl = cachedLogo) else item
+    }
+
+    fun canOpenRailSubPage(rowTitle: String): Boolean =
+        com.netvio.core.util.TmdbHomeDiscoveryClient.resolveDiscoverUrlForRow(
+            rowTitle = rowTitle,
+            provider = _selectedStreamingProvider.value
+        ) != null
+
     private fun updateSuccessState() {
-        if (rawCatalogRows.isEmpty()) return
-        val rowsMap = computedTabs.associateWith { tab -> filterRowsForTab(tab, rawCatalogRows) }
-        val heroMap = buildHeroMap(computedTabs, rowsMap, rawHeroItems)
+        val sourceRows = activeSourceRows()
+        if (sourceRows.isEmpty()) return
+        val sourceHeroes = activeSourceHeroes()
+        val rowsMap = computedTabs.associateWith { tab -> filterRowsForTab(tab, sourceRows) }
+        val heroMap = buildHeroMap(computedTabs, rowsMap, sourceHeroes)
         rawHeroItemsByTab = heroMap
         val currentTab = _selectedTab.value
-        val filtered = rowsMap[currentTab] ?: filterRowsForTab(currentTab, rawCatalogRows)
-        val activeHeroes = heroMap[currentTab]?.takeIf { it.isNotEmpty() } ?: rawHeroItems
+        val filtered = rowsMap[currentTab] ?: filterRowsForTab(currentTab, sourceRows)
+        val activeHeroes = heroMap[currentTab]?.takeIf { it.isNotEmpty() } ?: sourceHeroes
         _uiState.value = HomeUiState.Success(
             heroItems = activeHeroes,
-            catalogRows = rawCatalogRows,
+            catalogRows = sourceRows,
             availableTabs = computedTabs,
             filteredRows = filtered,
             rowsByTab = rowsMap,
@@ -412,7 +565,11 @@ class HomeViewModel(
                     val matching = row.items.filter { classifyItem(it, row.title) == HomeFilterTab.ANIME }
                     if (matching.isNotEmpty()) row.copy(items = matching) else null
                 }
-                deduplicateCatalogRows(animeCatalogRows + existingAnimeRows)
+                if (_selectedStreamingProvider.value != com.netvio.core.model.StreamingProvider.ALL) {
+                    deduplicateCatalogRows(existingAnimeRows)
+                } else {
+                    deduplicateCatalogRows(animeCatalogRows + existingAnimeRows)
+                }
             }
         }
     }
@@ -421,6 +578,7 @@ class HomeViewModel(
         classifyCatalogItem(item, rowTitle)
 
     init {
+        com.netvio.core.util.TmdbHomeDiscoveryClient.initDiskCache(getApplication<Application>().cacheDir)
         var lastCs3Key: String? = null
         viewModelScope.launch {
             // Home reloads when the installed CS3 plugin/section set
@@ -766,11 +924,41 @@ class HomeViewModel(
         viewModelScope.launch {
             _isRefreshing.value = true
             try {
+                providerLoadJob?.cancel()
                 animeCatalogRows = emptyList()
                 com.netvio.core.util.TmdbBridge.clearHomeCatalogCache()
+                com.netvio.core.util.TmdbHomeDiscoveryClient.clearAllCaches()
                 AppSessionManager.increment()
-                fetchCatalog(isPullToRefresh = true)
-                if (_selectedTab.value == HomeFilterTab.ANIME) {
+                val activeProv = _selectedStreamingProvider.value
+                fetchCatalog(
+                    isPullToRefresh = true,
+                    emitUiState = activeProv == com.netvio.core.model.StreamingProvider.ALL
+                )
+                if (activeProv != com.netvio.core.model.StreamingProvider.ALL) {
+                    val refreshedRows = com.netvio.core.util.TmdbHomeDiscoveryClient.fetchProviderHomeRows(
+                        provider = activeProv
+                    )
+                    if (refreshedRows.isNotEmpty()) {
+                        providerCatalogRows = deduplicateCatalogRows(refreshedRows).map { r ->
+                            r.copy(items = r.items.map { hydrateCachedLogo(it) })
+                        }
+                        providerHeroItems = providerCatalogRows
+                            .flatMap { it.items }
+                            .distinctBy { it.id }
+                            .filter { isHeroEligible(it) }
+                            .take(6)
+                        computedTabs = computeHomeTabs(providerCatalogRows)
+                    } else {
+                        _selectedStreamingProvider.value = com.netvio.core.model.StreamingProvider.ALL
+                        providerCatalogRows = emptyList()
+                        providerHeroItems = emptyList()
+                        computedTabs = computeHomeTabs(rawCatalogRows)
+                    }
+                    updateSuccessState()
+                }
+                if (_selectedTab.value == HomeFilterTab.ANIME &&
+                    _selectedStreamingProvider.value == com.netvio.core.model.StreamingProvider.ALL
+                ) {
                     loadAnimeCatalogIfNeeded()
                 }
             } finally {
@@ -788,7 +976,10 @@ class HomeViewModel(
         val prevJob = loadCatalogJob
         loadCatalogJob = viewModelScope.launch {
             prevJob?.cancelAndJoin()
-            fetchCatalog(isPullToRefresh = false)
+            fetchCatalog(
+                isPullToRefresh = false,
+                emitUiState = _selectedStreamingProvider.value == com.netvio.core.model.StreamingProvider.ALL
+            )
         }
     }
 
@@ -798,7 +989,9 @@ class HomeViewModel(
     val isProgressiveLoading: StateFlow<Boolean> = _isProgressiveLoading.asStateFlow()
 
     fun loadMoreRails() {
-        if (_isProgressiveLoading.value || !hasMoreRails) return
+        if (_isProgressiveLoading.value || !hasMoreRails ||
+            _selectedStreamingProvider.value != com.netvio.core.model.StreamingProvider.ALL
+        ) return
         viewModelScope.launch {
             _isProgressiveLoading.value = true
             try {
@@ -819,7 +1012,10 @@ class HomeViewModel(
         }
     }
 
-    private suspend fun fetchCatalog(isPullToRefresh: Boolean) {
+    private suspend fun fetchCatalog(
+        isPullToRefresh: Boolean,
+        emitUiState: Boolean = true
+    ) {
         warmupJob?.cancel()
         if (!isPullToRefresh && rawCatalogRows.isEmpty()) {
             _uiState.value = HomeUiState.Loading
@@ -844,7 +1040,7 @@ class HomeViewModel(
                     preferences[key]?.onHome ?: defaultOnHome(key)
                 }
                 if (visibleDiskRows.isNotEmpty()) {
-                    processAndEmitRows(visibleDiskRows)
+                    processAndEmitRows(visibleDiskRows, emitUiState = emitUiState)
                     if (!coroutineContext.isActive) return
                 }
             }
@@ -875,7 +1071,7 @@ class HomeViewModel(
                 return
             }
 
-            processAndEmitRows(rows)
+            processAndEmitRows(rows, emitUiState = emitUiState)
             if (!coroutineContext.isActive) return
             // Persist the fresh catalog so the next cold start paints instantly.
             HomeCatalogDiskCache.save(getApplication(), rows)
@@ -901,7 +1097,7 @@ class HomeViewModel(
      * the details warm-up. Called twice on a cold start: once with the disk
      * cache for an instant first paint, once with fresh network rows.
      */
-    private suspend fun processAndEmitRows(rows: List<CatalogRow>) {
+    private suspend fun processAndEmitRows(rows: List<CatalogRow>, emitUiState: Boolean = true) {
         // 2. Deterministic session seed ensures carousel & feed change per launch
         val currentProvider = "netvio"
         val providerHash = currentProvider.hashCode().toLong()
@@ -1015,11 +1211,14 @@ class HomeViewModel(
         rawCatalogRows = deduplicateProminentCatalogItems(distinctRowHeaders, maxRows = 3)
         rawHeroItems = heroItems
 
-        // Compute bulletproof self-pruning tabs (with first-class Anime tab always accessible)
-        computedTabs = computeHomeTabs(enrichedRows)
-
-        if (_selectedTab.value !in computedTabs) {
-            _selectedTab.value = HomeFilterTab.ALL
+        // Compute bulletproof self-pruning tabs (with first-class Anime tab always accessible).
+        // When a streaming provider feed is active (emitUiState=false) its tabs/selection
+        // stay untouched; refreshCatalog recomputes them after the provider refetch.
+        if (emitUiState) {
+            computedTabs = computeHomeTabs(enrichedRows)
+            if (_selectedTab.value !in computedTabs) {
+                _selectedTab.value = HomeFilterTab.ALL
+            }
         }
 
         val rowsMap = computedTabs.associateWith { tab -> filterRowsForTab(tab, enrichedRows) }
@@ -1029,7 +1228,7 @@ class HomeViewModel(
 
         if (!coroutineContext.isActive) return
         // 6. Emit Success IMMEDIATELY so the home feed appears instantaneously
-        _uiState.value = HomeUiState.Success(
+        if (emitUiState) _uiState.value = HomeUiState.Success(
             heroItems = heroItems,
             catalogRows = enrichedRows,
             availableTabs = computedTabs,
@@ -1112,7 +1311,9 @@ class HomeViewModel(
             )
             if (rawHeroItems == heroItems && resolved != heroItems) {
                 rawHeroItems = resolved
-                updateSuccessState()
+                if (_selectedStreamingProvider.value == com.netvio.core.model.StreamingProvider.ALL) {
+                    updateSuccessState()
+                }
             }
         }
 

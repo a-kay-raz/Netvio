@@ -168,6 +168,7 @@ fun ReleaseStatusBadge(
     val uiBlurEnabled = LocalUiBlurEnabled.current
     val isLowEnd = remember(context) { context.isLowEndHardware() }
     val isLiquidGlass = com.netvio.ui.theme.LocalGlassStyle.current == com.netvio.data.preferences.GlassStyle.LIQUID
+    val glassPerfMode = com.netvio.ui.theme.LocalGlassPerformanceMode.current
     val isUsingHaze = uiBlurEnabled && !isLowEnd && hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val fallbackScrim = NetvioGlassTokens.fallbackFill(isAmoled)
     val glassFill = NetvioGlassTokens.chromeFill(isAmoled)
@@ -199,6 +200,9 @@ fun ReleaseStatusBadge(
                         )
                     }
                     noiseFactor = if (isLiquidGlass) 0f else NetvioGlassTokens.NoiseFactor
+                    inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(
+                        NetvioGlassTokens.effectiveHazeInputScale(glassPerfMode)
+                    )
                     fallbackTint = HazeTint(fallbackScrim)
                 }
             } else {

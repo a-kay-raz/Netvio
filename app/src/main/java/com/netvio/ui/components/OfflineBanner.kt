@@ -47,8 +47,8 @@ fun OfflineBanner(
     val uiBlurEnabled = LocalUiBlurEnabled.current
     val isLowEnd = remember(context) { context.isLowEndHardware() }
     val canBlur = uiBlurEnabled && !isLowEnd && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hazeState != null
-    val bannerFill = EuthopiarGlassTokens.chromeFill(isAmoled)
-    val fallbackFill = EuthopiarGlassTokens.fallbackFill(isAmoled)
+    val bannerFill = NetvioGlassTokens.chromeFill(isAmoled)
+    val fallbackFill = NetvioGlassTokens.fallbackFill(isAmoled)
 
     LaunchedEffect(isConnected) {
         if (!isConnected) {
@@ -81,16 +81,17 @@ fun OfflineBanner(
             contentAlignment = Alignment.Center
         ) {
             val isLiquidGlass = LocalGlassStyle.current == com.netvio.data.preferences.GlassStyle.LIQUID
+            val glassPerfMode = com.netvio.ui.theme.LocalGlassPerformanceMode.current
             val pillSurfaceModifier = Modifier
                 .clip(ShapeFull)
                 .then(
                     if (canBlur) {
                         Modifier.hazeEffect(state = hazeState!!) {
-                            backgroundColor = EuthopiarGlassTokens.backdropBaseColor(isAmoled)
+                            backgroundColor = NetvioGlassTokens.backdropBaseColor(isAmoled)
                             blurRadius = if (isLiquidGlass) {
                                 EuthopiarLiquidGlassTokens.CrystalBlurRadius
                             } else {
-                                EuthopiarGlassTokens.BlurRadiusCompact
+                                NetvioGlassTokens.BlurRadiusCompact
                             }
                             tints = if (isLiquidGlass) {
                                 EuthopiarLiquidGlassTokens.crystalHazeTints(
@@ -100,7 +101,10 @@ fun OfflineBanner(
                             } else {
                                 listOf(HazeTint(bannerFill))
                             }
-                            noiseFactor = if (isLiquidGlass) 0f else EuthopiarGlassTokens.NoiseFactor
+                            noiseFactor = if (isLiquidGlass) 0f else NetvioGlassTokens.NoiseFactor
+                            inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(
+                                NetvioGlassTokens.effectiveHazeInputScale(glassPerfMode)
+                            )
                             fallbackTint = HazeTint(fallbackFill)
                         }
                     } else {

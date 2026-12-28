@@ -100,6 +100,13 @@ object NetvioGlassTokens {
     const val ScrimAlpha: Float = 0.65f
     const val NoiseFactor: Float = 0.045f
     const val AppleFrostNoiseFactor: Float = 0.022f
+    /** Downscaled Haze 1.7.2 input ratio (~9x fewer blurred pixels per scroll frame). */
+    const val ChromeHazeInputScale: Float = 0.33f
+    /** Ultra-light input ratio when Glass Performance Mode is enabled (~16x fewer pixels). */
+    const val PerformanceHazeInputScale: Float = 0.25f
+
+    fun effectiveHazeInputScale(performanceMode: Boolean): Float =
+        if (performanceMode) PerformanceHazeInputScale else ChromeHazeInputScale
 
     // Translucent frosted fills when blur material is enabled; opaque fallback when disabled
     val BaseDark: Color = NetvioColors.GlassBaseDark
@@ -444,8 +451,10 @@ fun Modifier.euthopiarGlassCard(
         }
     }
     val isLowEnd = LocalContext.current.isLowEndHardware()
+    val glassPerfMode = LocalGlassPerformanceMode.current
     val canUseLiveAgsl = isLiquidGlass &&
         useLiveRefraction &&
+        !glassPerfMode &&
         !inSeparateWindow &&
         !isOverVideo &&
         uiBlurEnabled &&
@@ -531,6 +540,9 @@ fun Modifier.euthopiarGlassCard(
                         useModalScrimFirst -> EuthopiarDialogTokens.DialogFrostNoiseFactor
                         else -> NetvioGlassTokens.AppleFrostNoiseFactor
                     }
+                    inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(
+                        EuthopiarGlassTokens.effectiveHazeInputScale(glassPerfMode)
+                    )
                     fallbackTint = HazeTint(fallback)
                 }
             } else {

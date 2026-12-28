@@ -14,7 +14,7 @@
 
 <br/><br/>
 
-[![Latest Release](https://img.shields.io/badge/Release-v1.9.9-E50914?style=for-the-badge&logo=github&logoColor=white&labelColor=141414)](https://github.com/a-kay-raz/Netvio/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Release-v1.9.10-E50914?style=for-the-badge&logo=github&logoColor=white&labelColor=141414)](https://github.com/a-kay-raz/Netvio/releases/latest)
 [![Platform](https://img.shields.io/badge/Android-Available-3DDC84?style=for-the-badge&logo=android&logoColor=3DDC84&labelColor=141414)](https://github.com/a-kay-raz/Netvio/releases/latest)
 [![Android TV](https://img.shields.io/badge/Android%20TV-Coming%20Soon-F5A623?style=for-the-badge&logo=androidtv&logoColor=F5A623&labelColor=141414)](#-roadmap)
 [![Kotlin](https://img.shields.io/badge/Kotlin-100%25-7F52FF?style=for-the-badge&logo=kotlin&logoColor=7F52FF&labelColor=141414)](https://kotlinlang.org/)
@@ -29,7 +29,7 @@
 
 <br/><br/>
 
-[![Download APK](https://img.shields.io/badge/⬇%20%20DOWNLOAD%20APK-v1.9.9-E50914?style=for-the-badge&logoColor=white&labelColor=141414)](https://github.com/a-kay-raz/Netvio/releases/latest)
+[![Download APK](https://img.shields.io/badge/⬇%20%20DOWNLOAD%20APK-v1.9.10-E50914?style=for-the-badge&logoColor=white&labelColor=141414)](https://github.com/a-kay-raz/Netvio/releases/latest)
 [![All Releases](https://img.shields.io/badge/📦%20%20ALL%20RELEASES-Browse-24292F?style=for-the-badge&labelColor=141414)](https://github.com/a-kay-raz/Netvio/releases)
 
 </div>
@@ -175,7 +175,7 @@ flowchart LR
 
 <div align="center">
 
-[![Download Latest](https://img.shields.io/badge/⬇%20%20GET%20v1.9.9-Latest%20APK-E50914?style=for-the-badge&labelColor=141414)](https://github.com/a-kay-raz/Netvio/releases/latest)
+[![Download Latest](https://img.shields.io/badge/⬇%20%20GET%20v1.9.10-Latest%20APK-E50914?style=for-the-badge&labelColor=141414)](https://github.com/a-kay-raz/Netvio/releases/latest)
 </div>
 
 <br/>
@@ -184,7 +184,7 @@ flowchart LR
 
 | Platform | Status | Download |
 |---|---|---|
-| 📱 **Android Mobile & Tablet** | ✅ **Live (`v1.9.9`)** | **[Get Mobile Release](https://github.com/a-kay-raz/Netvio/releases/latest)** |
+| 📱 **Android Mobile & Tablet** | ✅ **Live (`v1.9.10`)** | **[Get Mobile Release](https://github.com/a-kay-raz/Netvio/releases/latest)** |
 | 📺 **Android TV / Google TV** | 🚧 **Coming Soon** | Stay tuned! |
 <br/>
 
