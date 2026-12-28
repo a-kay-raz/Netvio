@@ -137,6 +137,10 @@ fun LogsSettingsPage(
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_SUBJECT, "Netvio ${tab.title} $stamp")
+                    // Display name for receivers: without EXTRA_TITLE some
+                    // transfer apps rename the stream to their own pattern
+                    // instead of netvio-player-logs-*.txt / netvio-app-logs-*.txt.
+                    putExtra(Intent.EXTRA_TITLE, fileName)
                     putExtra(Intent.EXTRA_STREAM, uri)
                     // No EXTRA_TEXT: with type text/plain receivers prefer the
                     // text extra and ignore the stream, sharing the file name
