@@ -568,6 +568,24 @@ fun SettingsRootScreen(
                     SettingsRowHairline()
                 }
 
+                item(key = "row_logs") {
+                    Box(
+                        modifier = Modifier.gpuStaggeredEntrance(
+                            key = "row_logs",
+                            index = 9,
+                            revealedKeys = revealedKeys
+                        )
+                    ) {
+                        SettingsHairlineRow(
+                            title = SettingsPage.Logs.title,
+                            subtitle = SettingsPage.Logs.subtitle,
+                            icon = SettingsPage.Logs.icon,
+                            onClick = { onNavigateToPage(SettingsPage.Logs.route) }
+                        )
+                    }
+                    SettingsRowHairline()
+                }
+
                 item(key = "settings_bottom_spacer") {
                     Spacer(modifier = Modifier.height(Dimens.spacing24))
                 }

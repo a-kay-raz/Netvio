@@ -28,7 +28,7 @@ enum class SettingsCategory(
     Advanced(
         title = "Storage & backup",
         icon = androidx.compose.material.icons.Icons.Outlined.Storage,
-        description = "Cache, downloads and configuration backup"
+        description = "Cache, downloads, configuration backup and logs"
     )
 }
 
@@ -87,6 +87,13 @@ enum class SettingsPage(
         subtitle = "Cache, downloads & config backup",
         category = SettingsCategory.Advanced,
         icon = androidx.compose.material.icons.Icons.Outlined.Storage
+    ),
+    Logs(
+        route = "settings/logs",
+        title = "Logs",
+        subtitle = "Player logs & app logs, separate",
+        category = SettingsCategory.Advanced,
+        icon = androidx.compose.material.icons.Icons.Outlined.Article
     );
 
     companion object {

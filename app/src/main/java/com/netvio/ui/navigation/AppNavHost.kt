@@ -1518,6 +1518,18 @@ fun AppNavHost(
             }
 
             composable(
+                route = "settings/logs",
+                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
+                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
+                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
+                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
+            ) {
+                com.netvio.ui.settings.pages.LogsSettingsPage(
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable(
                 route = "catalog_rail?key={key}&title={title}&provider={provider}",
                 arguments = listOf(
                     navArgument("key") { type = NavType.StringType; defaultValue = "" },

@@ -335,6 +335,15 @@ fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
         page = SettingsPage.Storage,
         keywords = listOf("backup", "export", "import", "restore", "json"),
         icon = Icons.Outlined.FileDownload
+    ),
+    SettingsSearchEntry(
+        id = "logs",
+        title = "Logs",
+        description = "Player logs and app logs, separate",
+        category = SettingsCategory.Advanced,
+        page = SettingsPage.Logs,
+        keywords = listOf("logs", "debug", "player log", "app log", "diagnostics", "crash"),
+        icon = Icons.Outlined.Article
     )
 )
 
