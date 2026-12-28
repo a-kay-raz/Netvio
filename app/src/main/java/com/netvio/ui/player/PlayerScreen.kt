@@ -48,7 +48,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -612,11 +611,16 @@ fun PlayerScreen(
             } else {
                 maxHeight
             }
-            val surfaceView = remember {
-                SurfaceView(context).apply {
-                    setBackgroundColor(android.graphics.Color.BLACK)
-                }
-            }
+            // Zoom/pinch scale is applied through layout
+            // size, never a graphicsLayer/clip on the
+            // SurfaceView itself: a RenderNode layer around
+            // a raw SurfaceView breaks its hole-punch on
+            // some devices and the video area stays black
+            // while audio plays (both engines). Overflow
+            // past the screen edges is clipped by the
+            // window, which is exactly the zoom crop.
+            val surfaceScale = if (isInPip) 1.0f else videoSurfaceScale
+            val surfaceView = remember { SurfaceView(context) }
             DisposableEffect(surfaceView) {
                 onDispose { viewModel.detachSurface(surfaceView) }
             }
@@ -628,14 +632,8 @@ fun PlayerScreen(
                     viewModel.attachSurface(view)
                 },
                 modifier = Modifier
-                    .width(surfaceWidth)
-                    .height(surfaceHeight)
-                    .clipToBounds()
-                    .graphicsLayer {
-                        val scale = if (isInPip) 1.0f else videoSurfaceScale
-                        scaleX = scale
-                        scaleY = scale
-                    }
+                    .width(surfaceWidth * surfaceScale)
+                    .height(surfaceHeight * surfaceScale)
             )
         }
 
