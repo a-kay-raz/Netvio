@@ -266,18 +266,36 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         Array<Extractor>(base.size) { EstimateSeekExtractor(base[it]) }
     }
 
-    private class EstimateSeekMap(
+    // Real file length from a range probe (see load).
+    // The extractor input length cannot be trusted for
+    // this: through CacheDataSource it is the cached
+    // span length (the ~180s disk bank), not the file
+    // length, so an estimate built on it lands the seek
+    // near the start and the decoder discards tens of
+    // thousands of frames up to the target.
+    @Volatile private var probedContentLength = -1L
+    @Volatile private var probedForUrl: String? = null
+
+    private inner class EstimateSeekMap(
         private val durationUs: Long,
-        private val contentLength: Long,
+        private val fallbackLength: Long,
     ) : SeekMap {
         override fun isSeekable(): Boolean = true
         override fun isEstimated(): Boolean = true
         override fun getDurationUs(): Long = durationUs
         override fun getSeekPoints(timeUs: Long): SeekMap.SeekPoints {
+            // Read the probed length at seek time, not
+            // map-creation time: the probe races the
+            // extractor and may land after the map.
+            val contentLength = maxOf(fallbackLength, probedContentLength)
             val clamped = timeUs.coerceIn(0L, durationUs)
             val byte = (contentLength.toDouble() * clamped.toDouble() /
                 durationUs.toDouble()).toLong()
                 .coerceIn(0L, maxOf(0L, contentLength - 1L))
+            com.netvio.core.logs.NetvioLog.playerEvent(
+                "Estimate seek timeMs=${clamped / 1000} byte=$byte " +
+                    "length=$contentLength"
+            )
             return SeekMap.SeekPoints(SeekPoint(clamped, byte))
         }
     }
@@ -303,7 +321,8 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
                     val durationUs = seekMap.durationUs
                     if (delegate is MatroskaExtractor &&
                         seekMap is SeekMap.Unseekable &&
-                        durationUs > 0L && contentLength > 0L
+                        durationUs > 0L &&
+                        (contentLength > 0L || probedContentLength > 0L)
                     ) {
                         estimateActive = true
                         estimateSeekActive = true
@@ -821,6 +840,43 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         val httpFactory = OkHttpDataSource.Factory(httpClient)
             .setUserAgent(userAgent)
             .setDefaultRequestProperties(headers)
+        // Probe the real file length for the estimate
+        // seek map (index-less MKV). One range byte;
+        // Content-Range carries the total. Runs parallel
+        // to prepare, never blocks start.
+        probedContentLength = -1L
+        probedForUrl = request.url
+        if (request.url.startsWith("http") &&
+            ".m3u8" !in request.url.lowercase() &&
+            ".mpd" !in request.url.lowercase()
+        ) {
+            val probeUrl = request.url
+            Thread {
+                try {
+                    val builder = okhttp3.Request.Builder()
+                        .url(probeUrl)
+                        .header("Range", "bytes=0-0")
+                        .header("User-Agent", userAgent)
+                    headers.forEach { (k, v) -> builder.header(k, v) }
+                    httpClient.newCall(builder.build()).execute().use { resp ->
+                        val total = resp.header("Content-Range")
+                            ?.substringAfterLast('/')
+                            ?.toLongOrNull()
+                            ?: if (resp.code == 200) {
+                                resp.header("Content-Length")?.toLongOrNull()
+                            } else {
+                                null
+                            }
+                        if (total != null && total > 0L &&
+                            probedForUrl == probeUrl
+                        ) {
+                            probedContentLength = total
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }.apply { isDaemon = true }.start()
+        }
         val upstreamFactory = DefaultDataSource.Factory(ctx, httpFactory)
         // Disk cache for progressive sources only;
         // adaptive keeps plain.

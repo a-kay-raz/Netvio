@@ -6964,6 +6964,7 @@ class PlayerViewModel(
                     // of sustained play, never on first frame
                     // or READY (that made retries infinite).
                     if (playing && videoFrameRendered) {
+                        failoverSurfacedServerId = null
                         if (lastSustainedTickMs > 0L) {
                             sustainedPlayMs +=
                                 (nowMs - lastSustainedTickMs)
@@ -7292,6 +7293,12 @@ class PlayerViewModel(
 
     private var lastFailoverKey: String? = null
     private var lastFailoverAtMs = 0L
+    // Server whose error was already surfaced (failover
+    // disabled / explicit pick / no fallback): the stall
+    // watchdog must not re-trigger every grace period
+    // while the engine keeps buffering behind the error.
+    // Cleared once playback is actually playing again.
+    private var failoverSurfacedServerId: String? = null
 
     private fun triggerFailover(reason: String = "Buffering stalled") {
         // Same source failing through several probe paths
@@ -7306,10 +7313,15 @@ class PlayerViewModel(
         }
         lastFailoverKey = failoverKey
         lastFailoverAtMs = nowMs
+        val serverId = _uiState.value.selectedServer?.id
+        if (serverId != null && serverId == failoverSurfacedServerId) {
+            return
+        }
         com.netvio.core.logs.NetvioLog.playerEvent(
             "Failover trigger: $reason"
         )
         if (userExplicitServerSelection) {
+            failoverSurfacedServerId = serverId
             _uiState.update {
                 it.copy(
                     isLoading = false,
@@ -7324,6 +7336,7 @@ class PlayerViewModel(
         // Smart failover OFF is respected fully: no silent
         // source switch from any caller, error state only.
         if (!_uiState.value.smartFailoverEnabled) {
+            failoverSurfacedServerId = serverId
             android.util.Log.w(
                 "PlayerViewModel",
                 "Smart failover disabled; not switching ($reason)"
@@ -7364,6 +7377,7 @@ class PlayerViewModel(
                     )
                 }
             } else {
+                failoverSurfacedServerId = serverId
                 android.util.Log.w("PlayerViewModel", "Stream source unreachable for ${currentServer?.serverName} ($reason)")
                 _uiState.update {
                     it.copy(
