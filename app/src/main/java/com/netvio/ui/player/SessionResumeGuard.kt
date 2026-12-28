@@ -357,7 +357,23 @@ class SessionResumeGuard {
                     awaitingSeekCommit = false
                     readySettleElapsedMs = 0L
                     seekCommitWaitElapsedMs = 0L
-                } else if (actualPositionMs >= clampedTarget - tol) {
+                } else if (explicitRewindTargetMs != null &&
+                    actualPositionMs <= clampedTarget + tol &&
+                    actualPositionMs >= clampedTarget - tol
+                ) {
+                    // Seek-back: the stale pre-seek position
+                    // sits ABOVE the target, so the forward
+                    // >= test below would fake-land instantly.
+                    canonicalProgressMs = actualPositionMs
+                    explicitRewindTargetMs = null
+                    activeSeekTargetMs = null
+                    phase = ResumeGuardPhase.LANDED
+                    awaitingSeekCommit = false
+                    readySettleElapsedMs = 0L
+                    seekCommitWaitElapsedMs = 0L
+                } else if (explicitRewindTargetMs == null &&
+                    actualPositionMs >= clampedTarget - tol
+                ) {
                     canonicalProgressMs = actualPositionMs
                     explicitRewindTargetMs = null
                     activeSeekTargetMs = null
@@ -462,7 +478,20 @@ class SessionResumeGuard {
         playerPositionMs: Long?,
         liveProgressMs: Long
     ): Long {
-        if (phase != ResumeGuardPhase.LANDED || clipClass == ClipDurationClass.BOGUS_SHORT) {
+        if (clipClass == ClipDurationClass.BOGUS_SHORT) {
+            return canonicalProgressMs.coerceAtLeast(0L)
+        }
+        if (phase == ResumeGuardPhase.SEEKING_USER ||
+            phase == ResumeGuardPhase.SEEKING_RESUME
+        ) {
+            // An in-flight user/resume seek target is the
+            // position to carry across a source switch, not
+            // the stale canonical.
+            return (activeSeekTargetMs?.takeIf { it > 0L }
+                ?: pendingSeekTargetMs?.takeIf { it > 0L }
+                ?: canonicalProgressMs).coerceAtLeast(0L)
+        }
+        if (phase != ResumeGuardPhase.LANDED) {
             return canonicalProgressMs.coerceAtLeast(0L)
         }
         return (

@@ -687,6 +687,8 @@ fun PlayerScreen(
                 onHold2xEnd = { viewModel.onHold2xEnd() },
                 onSingleTap = { viewModel.toggleControls() },
                 onDoubleTapSeek = { deltaMs -> viewModel.seekRelative(deltaMs) },
+                currentPositionMs = uiState.currentPositionMs,
+                durationMs = uiState.durationMs,
                 onPinchAspect = { mode, label -> viewModel.triggerPinchAspect(mode, label) },
                 onPinchBadgeLabel = { label -> viewModel.showPinchBadge(label) },
                 onPinchScaleChanged = { scale -> videoSurfaceScale = scale },
@@ -1021,6 +1023,7 @@ fun PlayerScreen(
                 onScrubStart = { pos -> viewModel.onScrubStart(pos) },
                 onScrubProgress = { pos -> viewModel.onScrubProgress(pos) },
                 onScrubEnd = { pos -> viewModel.onScrubEnd(pos) },
+                onScrubCancel = { viewModel.onScrubCancel() },
                 onOpenEpisodes = {
                     viewModel.closeSidePanel()
                     viewModel.setEpisodeSelectorOpen(true)
@@ -1736,6 +1739,7 @@ private fun PlayerBottomControlsWithProgress(
     onScrubStart: (Long) -> Unit,
     onScrubProgress: (Long) -> Unit,
     onScrubEnd: (Long) -> Unit,
+    onScrubCancel: () -> Unit = {},
     onOpenEpisodes: () -> Unit,
     onOpenSources: () -> Unit,
     onOpenSpeed: () -> Unit,
@@ -1784,6 +1788,7 @@ private fun PlayerBottomControlsWithProgress(
         onScrubStart = onScrubStart,
         onScrubProgress = onScrubProgress,
         onScrubEnd = onScrubEnd,
+        onScrubCancel = onScrubCancel,
         onOpenEpisodes = onOpenEpisodes,
         onOpenSources = onOpenSources,
         onOpenSpeed = onOpenSpeed,

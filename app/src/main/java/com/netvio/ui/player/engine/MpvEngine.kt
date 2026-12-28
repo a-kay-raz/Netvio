@@ -994,7 +994,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
         pendingSeekMs = -1L
         val curMs = ((m.getPropertyDouble("time-pos") ?: 0.0) * 1000.0).toLong()
         val alreadyAtTarget = (startTimeApplied || target == 0L) &&
-            curMs in (target - 8_000L).coerceAtLeast(0L)..(target + 8_000L)
+            curMs in (target - 3_000L).coerceAtLeast(0L)..(target + 3_000L)
         if (alreadyAtTarget) {
             seekPendingTargetMs = -1L
             _positionMs.value = curMs
@@ -1280,7 +1280,9 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     // resumes.
     override fun seekTo(ms: Long) {
         val durationMs = _durationMs.value
-        val targetMs = if (durationMs > 0L) {
+        val targetMs = if (durationMs > 1_000L) {
+            ms.coerceIn(0L, durationMs - 1_000L)
+        } else if (durationMs > 0L) {
             ms.coerceIn(0L, durationMs)
         } else {
             max(0L, ms)

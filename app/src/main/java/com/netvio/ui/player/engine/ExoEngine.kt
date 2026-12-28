@@ -675,10 +675,38 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
         val holdTarget = seekHoldTargetMs
         if (holdTarget >= 0L) {
             val ageMs = System.currentTimeMillis() - seekHoldAtMs
-            val landed = abs(actualPosMs - holdTarget) <= 2_500L ||
-                (holdTarget > seekHoldFromMs && actualPosMs > holdTarget) ||
-                (holdTarget < seekHoldFromMs && actualPosMs < holdTarget) ||
-                ageMs > 20_000L
+            val buffering = exo.playbackState ==
+                Player.STATE_BUFFERING && exo.playWhenReady
+            // Direction-aware near tolerance: a forward seek
+            // landing seconds short (or a backward seek
+            // landing seconds past) has not landed yet.
+            val nearTarget = when {
+                holdTarget > seekHoldFromMs ->
+                    actualPosMs >= holdTarget - 500L
+                holdTarget < seekHoldFromMs ->
+                    actualPosMs <= holdTarget + 500L
+                else -> abs(actualPosMs - holdTarget) <= 500L
+            }
+            val passed = (holdTarget > seekHoldFromMs &&
+                actualPosMs > holdTarget) ||
+                (holdTarget < seekHoldFromMs &&
+                    actualPosMs < holdTarget)
+            // Keyframe landing (backward far seek can land
+            // after the target): READY, not buffering, aged
+            // and moved toward the target means settled
+            // where it will land (MPV parity) instead of a
+            // frozen thumb until the timeout.
+            val movedToward = (holdTarget > seekHoldFromMs &&
+                actualPosMs > seekHoldFromMs) ||
+                (holdTarget < seekHoldFromMs &&
+                    actualPosMs < seekHoldFromMs)
+            val settled = exo.playbackState == Player.STATE_READY &&
+                !buffering && ageMs >= 1_000L && movedToward
+            // Timeout extends while still buffering (hard
+            // cap 60s so the thumb never freezes forever).
+            val timedOut = (ageMs > 20_000L && !buffering) ||
+                ageMs > 60_000L
+            val landed = nearTarget || passed || settled || timedOut
             if (landed) {
                 seekHoldTargetMs = -1L
                 snapPosMs = actualPosMs
@@ -1060,14 +1088,24 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
             return
         }
         poll()
-        val posMs = snapPosMs
+        // Far/in-buffer measured against the ACTUAL engine
+        // position and buffered window, never snapPosMs:
+        // while a seek hold is active snapPosMs IS the held
+        // target, so rapid +10s taps each measured ~10s
+        // from the last target and never counted as far,
+        // firing an exact seek per tap instead of
+        // coalescing once accumulation passes 60s.
+        val posMs = exo.currentPosition.coerceAtLeast(0L)
+        val bufferedMs = exo.bufferedPosition.coerceAtLeast(0L)
         val durationMs = exo.duration
-        val targetMs = if (durationMs > 0L) {
+        val targetMs = if (durationMs > 1_000L) {
+            ms.coerceIn(0L, durationMs - 1_000L)
+        } else if (durationMs > 0L) {
             ms.coerceIn(0L, durationMs)
         } else {
             max(0L, ms)
         }
-        val inBuffer = targetMs <= snapBufferedMs &&
+        val inBuffer = targetMs <= bufferedMs &&
             targetMs >= posMs - 32_000L
         val farSeek = !inBuffer && abs(targetMs - posMs) > 60_000L
         val hadPendingFarSeek = pendingFarSeek != null

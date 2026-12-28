@@ -438,8 +438,26 @@ class PlayerViewModel(
     ): Boolean {
         val target = pendingSeekTargetMs ?: return true
         val ageMs = System.currentTimeMillis() - pendingSeekAtMs
-        if (ageMs > 20_000L) return true
-        if (kotlin.math.abs(posMs - target) <= 2_500L) return true
+        // Timeout extends while buffering (hard cap 60s).
+        if ((ageMs > 20_000L && !buffering) || ageMs > 60_000L) {
+            return true
+        }
+        // Engines publish the held target as their position
+        // until the seek lands, so pos == target on the
+        // first tick proves nothing: require a settled
+        // engine (READY, not buffering) plus a minimum age
+        // before near/passed counts as landed, or the hold
+        // clears instantly and the resume guard marks a
+        // fake LANDED on the held value.
+        val settled = state == EnginePlaybackState.READY &&
+            !buffering && ageMs >= 350L
+        if (!settled) return false
+        val nearTarget = when {
+            target > pendingSeekFromMs -> posMs >= target - 500L
+            target < pendingSeekFromMs -> posMs <= target + 500L
+            else -> kotlin.math.abs(posMs - target) <= 500L
+        }
+        if (nearTarget) return true
         val passed = (target > pendingSeekFromMs && posMs > target) ||
             (target < pendingSeekFromMs && posMs < target)
         if (passed) return true
@@ -4018,8 +4036,14 @@ class PlayerViewModel(
         }
         val isLive = !isOffline && (source.isLive ||
             currentType == MediaType.LIVE_TV || isCurrentLiveStream)
+        val knownDurationMs = maxOf(
+            resumeGuard.expectedDurationMs,
+            _uiState.value.durationMs
+        )
         val startMs = if (isLive) {
             0L
+        } else if (knownDurationMs > 1_000L) {
+            (seekToPosition ?: 0L).coerceIn(0L, knownDurationMs - 1_000L)
         } else {
             (seekToPosition ?: 0L).coerceAtLeast(0L)
         }
@@ -5698,6 +5722,9 @@ class PlayerViewModel(
     }
 
     fun seekTo(positionMs: Long) {
+        // Clear scrubbing before anything can early-return,
+        // or a cancelled/engine-less seek leaves it stuck.
+        _uiState.update { it.copy(isScrubbing = false) }
         val live = engine ?: return
         seekDebounceJob?.cancel()
         clearSeekHold()
@@ -5706,7 +5733,9 @@ class PlayerViewModel(
         val effectiveDuration = live.durationMs.value.takeIf { it > 0L }
             ?: _playbackProgress.value.durationMs.takeIf { it > 0L }
             ?: _uiState.value.durationMs
-        val clamped = if (effectiveDuration > 0) {
+        val clamped = if (effectiveDuration > 1_000L) {
+            positionMs.coerceIn(0L, effectiveDuration - 1_000L)
+        } else if (effectiveDuration > 0) {
             positionMs.coerceIn(0L, effectiveDuration)
         } else {
             positionMs.coerceAtLeast(0L)
@@ -5743,7 +5772,9 @@ class PlayerViewModel(
             ?: _playbackProgress.value.durationMs.takeIf { it > 0L }
             ?: _uiState.value.durationMs
         val target = current + deltaMs
-        val newPos = if (effectiveDuration > 0) {
+        val newPos = if (effectiveDuration > 1_000L) {
+            target.coerceIn(0L, effectiveDuration - 1_000L)
+        } else if (effectiveDuration > 0) {
             target.coerceIn(0L, effectiveDuration)
         } else {
             target.coerceAtLeast(0L)
@@ -5782,8 +5813,21 @@ class PlayerViewModel(
     }
 
     fun onScrubStart(positionMs: Long) {
+        // A pending double-tap seek debounce must not fire
+        // mid-scrub and fight the drag target.
+        seekDebounceJob?.cancel()
         _uiState.update { it.copy(isScrubbing = true, scrubPositionMs = positionMs) }
         autoHideJob?.cancel()
+    }
+
+    fun onScrubCancel() {
+        _uiState.update {
+            it.copy(
+                isScrubbing = false,
+                scrubPositionMs = it.currentPositionMs
+            )
+        }
+        resetAutoHideTimer()
     }
 
     fun onScrubProgress(positionMs: Long) {

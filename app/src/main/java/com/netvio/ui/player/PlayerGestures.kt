@@ -121,6 +121,8 @@ fun PlayerGestureOverlay(
     onLockedScreenTap: () -> Unit = {},
     onBrightnessAdjusted: (Float) -> Unit = {},
     seekIntervalSeconds: Int = 10,
+    currentPositionMs: Long = 0L,
+    durationMs: Long = 0L,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -146,6 +148,8 @@ fun PlayerGestureOverlay(
 
     // Double-Tap Seek State Machine Registers (Section 4.1)
     var internalAccumSeconds by remember { mutableIntStateOf(0) }
+    var accumBasePositionMs by remember { mutableLongStateOf(0L) }
+    var accumBaseDurationMs by remember { mutableLongStateOf(0L) }
     var displayFrozenSeconds by remember { mutableIntStateOf(0) }
     var currentSign by remember { mutableIntStateOf(0) }
     var tapCount by remember { mutableIntStateOf(0) }
@@ -248,12 +252,31 @@ fun PlayerGestureOverlay(
         if (currentSign != 0 && currentSign != sigma) {
             internalAccumSeconds = 0
             tapCount = 1
+            accumBasePositionMs = currentPositionMs
+            accumBaseDurationMs = durationMs
         } else {
+            if (currentSign == 0) {
+                accumBasePositionMs = currentPositionMs
+                accumBaseDurationMs = durationMs
+            }
             tapCount += 1
         }
         currentSign = sigma
         internalAccumSeconds += (sigma * seekIntervalSeconds)
-        displayFrozenSeconds = internalAccumSeconds
+        // Display clamp: accumulated seconds never claim
+        // past the start/end the seek itself clamps to.
+        displayFrozenSeconds = when {
+            sigma > 0 && accumBaseDurationMs > 0L -> minOf(
+                internalAccumSeconds,
+                ((accumBaseDurationMs - accumBasePositionMs) /
+                    1000L).toInt().coerceAtLeast(0)
+            )
+            sigma < 0 -> maxOf(
+                internalAccumSeconds,
+                -(accumBasePositionMs / 1000L).toInt()
+            )
+            else -> internalAccumSeconds
+        }
 
         try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
         currentOnDoubleTapSeek(sigma * seekIntervalSeconds * 1000L)

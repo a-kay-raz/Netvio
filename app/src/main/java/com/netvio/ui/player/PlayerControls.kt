@@ -1046,6 +1046,7 @@ fun PlayerScrubber(
     onScrubStart: (positionMs: Long) -> Unit,
     onScrubProgress: (positionMs: Long) -> Unit,
     onScrubEnd: (positionMs: Long) -> Unit,
+    onScrubCancel: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -1057,6 +1058,8 @@ fun PlayerScrubber(
     val currentOnScrubStart by rememberUpdatedState(onScrubStart)
     val currentOnScrubProgress by rememberUpdatedState(onScrubProgress)
     val currentOnScrubEnd by rememberUpdatedState(onScrubEnd)
+    val currentOnScrubCancel by rememberUpdatedState(onScrubCancel)
+    val currentDurationMs by rememberUpdatedState(durationMs)
 
     val activeFraction = if (isDragging) dragFraction else (currentPositionMs.toFloat() / effectiveDuration).coerceIn(0f, 1f)
     val displayPositionMs = if (isDragging) (dragFraction * effectiveDuration).toLong() else (if (isScrubbing) scrubPositionMs else currentPositionMs)
@@ -1157,35 +1160,50 @@ fun PlayerScrubber(
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        // Duration unknown: a drag would
+                        // commit seekTo(0) on release and lose
+                        // the resume position. No gesture.
+                        if (currentDurationMs <= 0L) return@awaitEachGesture
                         down.consume()
                         isDragging = true
-                        val w = size.width.toFloat()
-                        dragFraction = if (w > 0f) (down.position.x / w).coerceIn(0f, 1f) else 0f
-                        val dur = currentEffectiveDuration
-                        val initialTarget = (dragFraction * dur).toLong()
-                        currentOnScrubStart(initialTarget)
-                        try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
+                        var committed = false
+                        try {
+                            val w = size.width.toFloat()
+                            dragFraction = if (w > 0f) (down.position.x / w).coerceIn(0f, 1f) else 0f
+                            val dur = currentEffectiveDuration
+                            val initialTarget = (dragFraction * dur).toLong()
+                            currentOnScrubStart(initialTarget)
+                            try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
 
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                // Release fraction comes from
+                                // the up position itself, not
+                                // the last move sample.
+                                val currentW = size.width.toFloat()
+                                dragFraction = if (currentW > 0f) (change.position.x / currentW).coerceIn(0f, 1f) else 0f
                                 change.consume()
-                                break
+                                if (!change.pressed) break
+                                val currentTarget = (dragFraction * currentEffectiveDuration).toLong()
+                                currentOnScrubProgress(currentTarget)
                             }
-                            change.consume()
-                            val currentW = size.width.toFloat()
-                            dragFraction = if (currentW > 0f) (change.position.x / currentW).coerceIn(0f, 1f) else 0f
-                            val currentTarget = (dragFraction * currentEffectiveDuration).toLong()
-                            currentOnScrubProgress(currentTarget)
-                        }
 
-                        // Commit first: clearing isDragging
-                        // first snapped the thumb back to the
-                        // pre-seek position for a frame.
-                        val finalTarget = (dragFraction * currentEffectiveDuration).toLong()
-                        currentOnScrubEnd(finalTarget)
-                        isDragging = false
+                            // Commit first: clearing isDragging
+                            // first snapped the thumb back to the
+                            // pre-seek position for a frame.
+                            if (currentDurationMs > 0L) {
+                                val finalTarget = (dragFraction * currentEffectiveDuration).toLong()
+                                committed = true
+                                currentOnScrubEnd(finalTarget)
+                            }
+                        } finally {
+                            // Cancelled drag (pointer cancel /
+                            // gesture teardown): never leave
+                            // isScrubbing stuck on.
+                            isDragging = false
+                            if (!committed) currentOnScrubCancel()
+                        }
                     }
                 }
         ) {
@@ -1547,6 +1565,7 @@ fun PlayerBottomControls(
     onScrubStart: (positionMs: Long) -> Unit,
     onScrubProgress: (positionMs: Long) -> Unit,
     onScrubEnd: (positionMs: Long) -> Unit,
+    onScrubCancel: () -> Unit = {},
     onOpenEpisodes: (() -> Unit)? = null,
     onOpenSources: (() -> Unit)? = null,
     onOpenSpeed: () -> Unit,
@@ -2033,6 +2052,7 @@ fun PlayerBottomControls(
                     onScrubStart = onScrubStart,
                     onScrubProgress = onScrubProgress,
                     onScrubEnd = onScrubEnd,
+                    onScrubCancel = onScrubCancel,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
