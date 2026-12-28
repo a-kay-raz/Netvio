@@ -31,7 +31,7 @@ class NetvioApp : Application(), SingletonImageLoader.Factory {
     @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     override fun onCreate() {
         super.onCreate()
-        com.netvio.core.logs.NetvioLog.install()
+        com.netvio.core.logs.NetvioLog.install(this)
         // Disable Compose Foundation 1.10.0 experimental ToolbarRequester context-menu path
         // to prevent IllegalStateException("ToolbarRequester is not initialized.") during
         // BasicTextField gesture cancellation / disposal (uses stable legacy TextToolbar).

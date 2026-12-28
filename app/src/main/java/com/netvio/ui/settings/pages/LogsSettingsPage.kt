@@ -76,7 +76,8 @@ fun LogsSettingsPage(
         OpenSettingsSectionHeader(
             title = "Player & app logs",
             description = "Playback and app diagnostics in one place, kept separate. " +
-                "Last ${NetvioLog.MAX_LINES} lines each, secrets removed."
+                "Last ${NetvioLog.MAX_LINES} lines each, secrets removed. " +
+                "Logs survive a crash: the previous session stays above the marker."
         )
 
         Spacer(modifier = Modifier.height(Dimens.spacing12))

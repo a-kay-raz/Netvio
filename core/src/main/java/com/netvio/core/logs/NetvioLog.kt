@@ -1,9 +1,12 @@
 package com.netvio.core.logs
 
+import android.content.Context
 import android.os.Process
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -16,10 +19,22 @@ import java.util.Locale
  * classified by tag/message. Direct [player]/[app] calls add events that
  * are not otherwise logged. Each buffer is a ring capped at [MAX_LINES].
  * Secrets are redacted before a line is stored.
+ *
+ * Both buffers are also appended to files under filesDir/logs as each
+ * line arrives (write-through, no buffering): a native crash / process
+ * death loses the in-memory buffers, and the last lines before the
+ * crash are exactly the ones needed. On the next start the previous
+ * session's lines are loaded back above a session marker. Files rotate
+ * at [MAX_FILE_BYTES] (one .1 generation kept).
  */
 object NetvioLog {
 
     const val MAX_LINES = 2000
+
+    private const val MAX_FILE_BYTES = 1_500_000L
+
+    private const val SESSION_MARKER =
+        "----- previous session above, current session below -----"
 
     data class LogLine(
         val timeMs: Long,
@@ -42,6 +57,17 @@ object NetvioLog {
     @Volatile
     private var installed = false
 
+    // Append targets, set by install(context). Null until then:
+    // lines before install stay in memory only (install runs first
+    // in Application.onCreate, so this is just a safety net).
+    @Volatile
+    private var playerFile: File? = null
+
+    @Volatile
+    private var appFile: File? = null
+
+    private val fileLock = Any()
+
     fun player(level: String, tag: String, message: String) =
         add(_playerLines, level, tag, message)
 
@@ -59,10 +85,20 @@ object NetvioLog {
 
     fun clearPlayer() {
         _playerLines.value = emptyList()
+        clearFile(playerFile)
     }
 
     fun clearApp() {
         _appLines.value = emptyList()
+        clearFile(appFile)
+    }
+
+    private fun clearFile(file: File?) {
+        file ?: return
+        synchronized(fileLock) {
+            runCatching { file.writeText("") }
+            runCatching { File(file.path + ".1").delete() }
+        }
     }
 
     fun playerText(): String = _playerLines.value.joinToString("\n") { it.formatted() }
@@ -79,12 +115,63 @@ object NetvioLog {
             timeMs = System.currentTimeMillis(),
             level = level,
             tag = tag,
-            message = redact(message).take(2000)
+            // One physical line per entry, so the persisted
+            // file always parses back line by line.
+            message = redact(message).replace('\n', ' ').take(2000)
         )
         synchronized(flow) {
             val next = flow.value + line
             flow.value = if (next.size > MAX_LINES) next.takeLast(MAX_LINES) else next
         }
+        // Write-through append: the write syscall lands in the OS
+        // page cache immediately, so the line survives process
+        // death (native crash) even though it would not survive
+        // power loss without fsync. Per-line fsync would stall
+        // the logcat reader thread for no crash benefit.
+        appendToFile(if (flow === _playerLines) playerFile else appFile, line)
+    }
+
+    private fun appendToFile(file: File?, line: LogLine) {
+        file ?: return
+        synchronized(fileLock) {
+            runCatching {
+                if (file.length() > MAX_FILE_BYTES) {
+                    val rotated = File(file.path + ".1")
+                    rotated.delete()
+                    file.renameTo(rotated)
+                }
+                FileOutputStream(file, true).use { out ->
+                    out.write((line.formatted() + "\n").toByteArray(Charsets.UTF_8))
+                    out.flush()
+                }
+            }
+        }
+    }
+
+    private val storedLine = Regex(
+        """^(\d{2}):(\d{2}):(\d{2})\.(\d{3}) ([VDIWEF])/([^:]+): (.*)$"""
+    )
+
+    /** Previous session's lines from [file] (+ rotated .1), oldest first. */
+    private fun loadPrevious(file: File): List<LogLine> {
+        val lines = mutableListOf<LogLine>()
+        for (source in listOf(File(file.path + ".1"), file)) {
+            runCatching {
+                if (!source.isFile) return@runCatching
+                source.forEachLine(Charsets.UTF_8) { raw ->
+                    val m = storedLine.find(raw) ?: return@forEachLine
+                    val (h, min, sec, ms, level, tag, message) = m.destructured
+                    lines += LogLine(
+                        timeMs = ((h.toLong() * 60 + min.toLong()) * 60 +
+                            sec.toLong()) * 1000 + ms.toLong(),
+                        level = level,
+                        tag = tag,
+                        message = message
+                    )
+                }
+            }
+        }
+        return lines.takeLast(MAX_LINES)
     }
 
     /** Strip query strings and secret-looking values before storage. */
@@ -210,10 +297,37 @@ object NetvioLog {
     /**
      * Start capturing this process's logcat stream and record uncaught
      * crashes into the app buffer before the previous handler runs.
+     * Previous session lines are restored from disk first, above a
+     * session marker, so a crash that killed the process still
+     * leaves its logs in Diagnostics on the next start. The crash
+     * handler writes through app(), which appends synchronously,
+     * so the stack is on disk before the previous handler runs.
      */
-    fun install() {
+    fun install(context: Context) {
         if (installed) return
         installed = true
+
+        runCatching {
+            val dir = File(context.filesDir, "logs").apply { mkdirs() }
+            val pFile = File(dir, "player.log")
+            val aFile = File(dir, "app.log")
+            val prevPlayer = loadPrevious(pFile)
+            val prevApp = loadPrevious(aFile)
+            playerFile = pFile
+            appFile = aFile
+            // Anything logged before install (safety net only)
+            // stays below the previous session.
+            _playerLines.value =
+                (prevPlayer + _playerLines.value).takeLast(MAX_LINES)
+            _appLines.value =
+                (prevApp + _appLines.value).takeLast(MAX_LINES)
+            if (prevPlayer.isNotEmpty()) {
+                player("I", "Netvio", SESSION_MARKER)
+            }
+            if (prevApp.isNotEmpty()) {
+                app("I", "Netvio", SESSION_MARKER)
+            }
+        }
 
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
