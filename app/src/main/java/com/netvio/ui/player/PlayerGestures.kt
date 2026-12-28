@@ -208,41 +208,17 @@ fun PlayerGestureOverlay(
             delay(350L)
             justFinishedPinch = false
         }
+        // Snap to the committed mode in one resize. The old
+        // settling spring resized the SurfaceView every frame
+        // (surfaceChanged + engine reconfig flicker), bounced
+        // past Fill on zoom-in, and kept writing scale/mode
+        // after a new pinch had already started.
         val finalMode = pendingPinchMode
         val targetScale = if (finalMode == AspectRatioMode.ZOOM) currentFillScale else 1.0f
-        val isZoomingOut = finalMode == AspectRatioMode.FIT
-
-        // Critical damping (1.0f) for zoom out: lands squarely on 1.0f with zero overshoot or black-bar flicker!
-        // Organic damping (0.82f) for zoom in: confident outward unfurl where overshoot is clipped off-screen.
-        val springSpec = if (isZoomingOut) {
-            spring<Float>(
-                stiffness = 650f,
-                dampingRatio = Spring.DampingRatioNoBouncy
-            )
-        } else {
-            spring<Float>(
-                stiffness = 650f,
-                dampingRatio = 0.82f
-            )
-        }
-
-        scope.launch {
-            if (reduceMotion) {
-                interactiveSurfaceScale = targetScale
-            } else {
-                val anim = Animatable(interactiveSurfaceScale)
-                anim.animateTo(
-                    targetValue = targetScale,
-                    animationSpec = springSpec
-                ) {
-                    interactiveSurfaceScale = this.value
-                    currentOnPinchScaleChanged(this.value)
-                }
-            }
-            currentOnPinchAspect(finalMode, if (finalMode == AspectRatioMode.ZOOM) "Fill Screen" else "Fit to Screen")
-            currentOnPinchScaleChanged(targetScale)
-            currentOnPinchGestureActiveChanged(false)
-        }
+        interactiveSurfaceScale = targetScale
+        currentOnPinchScaleChanged(targetScale)
+        currentOnPinchAspect(finalMode, if (finalMode == AspectRatioMode.ZOOM) "Fill Screen" else "Fit to Screen")
+        currentOnPinchGestureActiveChanged(false)
     }
 
     fun triggerHud(isVol: Boolean, percent: Int) {
@@ -452,6 +428,9 @@ fun PlayerGestureOverlay(
                                         activePinchStartMode = pinchStartMode
                                         pendingPinchMode = activePinchStartMode
                                         isPinchActive = true
+                                        // A pending single-tap HUD toggle from
+                                        // the first finger must not fire mid-pinch.
+                                        pendingSingleTapJob?.cancel()
                                         currentOnPinchGestureActiveChanged(true)
                                         val startScale = if (activePinchStartMode == AspectRatioMode.ZOOM) currentFillScale else 1.0f
                                         interactiveSurfaceScale = startScale

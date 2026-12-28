@@ -1205,10 +1205,27 @@ class PlayerViewModel(
                 }
             },
             viewModelScope.launch {
+                // Coalesce: MPV reports dwidth/dheight/rotate as
+                // separate events, so a source switch briefly
+                // published a mixed old/new aspect and the
+                // surface resized twice (zoom glitch). Publish
+                // only the settled size; null (new load) is
+                // immediate.
+                var pendingSizeJob: Job? = null
                 live.videoSize.collect { size ->
                     if (engine !== live) return@collect
-                    _videoSize.value = size
-                    if (size != null) updateMediaFormatInfo()
+                    pendingSizeJob?.cancel()
+                    if (size == null) {
+                        _videoSize.value = null
+                    } else {
+                        pendingSizeJob = viewModelScope.launch {
+                            delay(60L)
+                            if (engine === live) {
+                                _videoSize.value = size
+                                updateMediaFormatInfo()
+                            }
+                        }
+                    }
                 }
             },
             viewModelScope.launch {

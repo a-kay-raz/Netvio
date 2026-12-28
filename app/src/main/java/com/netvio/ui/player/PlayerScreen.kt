@@ -14,8 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -53,6 +51,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -128,15 +128,19 @@ fun PlayerScreen(
     val videoWidth = engineVideoSize?.width ?: 0
     val videoHeight = engineVideoSize?.height ?: 0
 
+    // Fill scale must match the actual player box, not the
+    // raw display: cutout/inset/pip-sized windows differ
+    // from displayMetrics, and using the display aspect
+    // left black bars (or over-cropped) in Fill mode.
+    var playerBoxSize by remember { mutableStateOf(IntSize.Zero) }
     val displayMetrics = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics
-    val screenW = displayMetrics.widthPixels.toFloat()
-    val screenH = displayMetrics.heightPixels.toFloat()
-    val screenAspect = if (screenH > 0f) maxOf(screenW, screenH) / minOf(screenW, screenH) else (16f / 9f)
+    val boxW = if (playerBoxSize.width > 0) playerBoxSize.width.toFloat() else displayMetrics.widthPixels.toFloat()
+    val boxH = if (playerBoxSize.height > 0) playerBoxSize.height.toFloat() else displayMetrics.heightPixels.toFloat()
+    val boxAspectForFill = if (boxH > 0f) boxW / boxH else (16f / 9f)
     val videoAspect = engineVideoSize?.aspectRatio?.takeIf { it > 0f } ?: (16f / 9f)
     // Exact cover scale: an exact-aspect video fills at 1.0 with no crop.
-    // (The old 1.08 floor cropped 8% even when aspects already matched.)
-    val fillScale = if (videoAspect > 0f && screenAspect > 0f) {
-        maxOf(screenAspect / videoAspect, videoAspect / screenAspect).coerceIn(1.0f, 3.0f)
+    val fillScale = if (videoAspect > 0f && boxAspectForFill > 0f) {
+        maxOf(boxAspectForFill / videoAspect, videoAspect / boxAspectForFill).coerceIn(1.0f, 3.0f)
     } else {
         1.0f
     }
@@ -146,27 +150,17 @@ fun PlayerScreen(
         mutableFloatStateOf(if (uiState.aspectRatioMode == AspectRatioMode.ZOOM) fillScale else 1.0f)
     }
 
-    LaunchedEffect(uiState.aspectRatioMode, fillScale) {
+    // Snap, never spring-animate the surface size: every
+    // animated frame resized the SurfaceView, which fired
+    // surfaceChanged + engine reconfig per frame (flicker)
+    // and bounced past Fill (overshoot crop). Mode changes,
+    // video-size arrival and pinch release all land in one
+    // resize. Pinch itself still follows the fingers live.
+    LaunchedEffect(uiState.aspectRatioMode, fillScale, isPinchGestureInProgress) {
         if (!isPinchGestureInProgress) {
-            val targetScale = when (uiState.aspectRatioMode) {
+            videoSurfaceScale = when (uiState.aspectRatioMode) {
                 AspectRatioMode.ZOOM -> fillScale
                 else -> 1.0f
-            }
-            if (kotlin.math.abs(videoSurfaceScale - targetScale) > 0.005f) {
-                val isZoomingOut = targetScale <= 1.01f
-                val anim = Animatable(videoSurfaceScale)
-                anim.animateTo(
-                    targetValue = targetScale,
-                    animationSpec = if (isZoomingOut) {
-                        spring<Float>(stiffness = 650f, dampingRatio = Spring.DampingRatioNoBouncy)
-                    } else {
-                        spring<Float>(stiffness = 650f, dampingRatio = 0.82f)
-                    }
-                ) {
-                    videoSurfaceScale = this.value
-                }
-            } else {
-                videoSurfaceScale = targetScale
             }
         }
     }
@@ -595,7 +589,9 @@ fun PlayerScreen(
         // (HW+ mediacodec_embed and Exo need view sizing,
         // MPV gpu also gets setAspectMode from the VM).
         BoxWithConstraints(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { if (it != playerBoxSize) playerBoxSize = it },
             contentAlignment = Alignment.Center
         ) {
             val boxAspect = if (maxHeight.value > 0f) {

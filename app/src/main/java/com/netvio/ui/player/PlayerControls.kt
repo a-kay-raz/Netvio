@@ -1750,7 +1750,7 @@ fun PlayerBottomControls(
                     ) {
                         Box(
                             modifier = Modifier
-                                .heightIn(min = 30.dp)
+                                .height(30.dp)
                                 .videoOverlayGlass(
                                     shape = PlayerTokens.RadiusPill,
                                     pressState = if (isAspectExpanded) null else aspectPressState,
@@ -1770,7 +1770,7 @@ fun PlayerBottomControls(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(36.dp)
+                                            .size(Dimens.spacing24)
                                             .playerPressable(
                                                 liquidSwellScale = NetvioMotionTokens.LiquidButtonSwellScaleCircle,
                                                 role = Role.Button,
@@ -1798,7 +1798,7 @@ fun PlayerBottomControls(
                                         val isSelected = aspectRatioMode == mode
                                         Box(
                                             modifier = Modifier
-                                                .height(36.dp)
+                                                .height(Dimens.spacing24)
                                                 .playerPressable(
                                                     isWhiteElement = isSelected,
                                                     role = Role.Button,

@@ -66,6 +66,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     override val events: SharedFlow<EngineEvent> = _events
 
     private val handler = Handler(Looper.getMainLooper())
+    private var pendingSurfaceSize: Runnable? = null
 
     private val mpvExecutor by lazy {
         Executors.newSingleThreadExecutor { runnable ->
@@ -200,12 +201,29 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
             height: Int,
         ) {
             if (active && surfaceAttached && width > 0 && height > 0) {
-                val (rw, rh) = renderSize(width, height)
-                if (sendSurfaceSize(rw, rh)) applyAspect()
+                // Debounce: pinch/mode changes resize the view
+                // many times in a row; sending every size made
+                // MPV reconfigure the VO per step (flicker).
+                // The surface aspect is constant while scaling,
+                // so the last buffer stretches correctly until
+                // the settled size lands 100ms after the last
+                // change. Initial attach still sends immediately.
+                pendingSurfaceSize?.let { handler.removeCallbacks(it) }
+                val task = Runnable {
+                    pendingSurfaceSize = null
+                    if (active && surfaceAttached) {
+                        val (rw, rh) = renderSize(width, height)
+                        if (sendSurfaceSize(rw, rh)) applyAspect()
+                    }
+                }
+                pendingSurfaceSize = task
+                handler.postDelayed(task, 100L)
             }
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
+            pendingSurfaceSize?.let { handler.removeCallbacks(it) }
+            pendingSurfaceSize = null
             // Detach resets the sent size: a recreated
             // surface at the same size still needs
             // android-surface-size resent.
