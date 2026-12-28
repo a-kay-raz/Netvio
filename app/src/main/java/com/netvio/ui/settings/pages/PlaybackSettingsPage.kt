@@ -125,7 +125,7 @@ fun PlaybackSettingsPage(
     val bestMatchPick by viewModel.bestMatchPick.collectAsState()
 
     // Player engine pick lives in PreferencesRepository; MPV is
-    // the default, Exo (NextLib) is the opt-in second engine.
+    // the default, Exo is the opt-in second engine.
     val context = LocalContext.current
     val prefsRepo = remember(context) {
         com.netvio.data.preferences.PreferencesRepository.getInstance(context)
@@ -316,7 +316,7 @@ fun PlaybackSettingsPage(
                     if (engine ==
                         com.netvio.data.preferences.PreferencesRepository.ENGINE_EXO
                     ) {
-                        "Exo (NextLib)"
+                        "Exo"
                     } else {
                         "MPV"
                     }

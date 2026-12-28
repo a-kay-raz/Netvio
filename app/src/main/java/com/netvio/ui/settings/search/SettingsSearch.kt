@@ -38,7 +38,7 @@ fun getAllSettingsSearchEntries(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(
         id = "player_engine",
         title = "Player engine",
-        description = "Choose MPV or Exo (NextLib) player",
+        description = "Choose MPV or Exo player",
         category = SettingsCategory.General,
         page = SettingsPage.Playback,
         keywords = listOf("player", "engine", "mpv", "exo", "nextlib"),
