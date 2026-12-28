@@ -311,7 +311,7 @@ object TmdbHomeDiscoveryClient {
         }?.let { (feed, type) ->
             return feed.url to type
         }
-        TmdbBridge.buildIndianCoreFeeds().firstOrNull { feed ->
+        TmdbBridge.buildIndianCoreFeeds(TmdbBridge.DEFAULT_API_KEY).firstOrNull { feed ->
             feed.title.equals(norm, ignoreCase = true)
         }?.let { feed ->
             val type = if (feed.url.contains("/discover/tv")) MediaType.TV_SERIES else MediaType.MOVIE
