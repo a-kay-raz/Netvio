@@ -88,6 +88,7 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
     @Volatile private var fileLoaded = false
     @Volatile private var startFileSeen = false
     @Volatile private var firstFrameRendered = false
+    @Volatile private var lastTimePosSec = -1.0
     @Volatile private var readyEmitted = false
     // -1 = none; 0 is a real seek-to-start target.
     @Volatile private var pendingSeekMs = -1L
@@ -513,6 +514,12 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
                         refreshTracksLocked(m)
                         val first = !firstFrameRendered
                         firstFrameRendered = true
+                        // The "pause" property may never change
+                        // across loadfile (already false), so its
+                        // observer alone left isPlaying stuck
+                        // false while actually playing.
+                        _isPlaying.value = !userPaused &&
+                            m.getPropertyBoolean("pause") != true
                         _isBuffering.value = stillCaching && !userPaused
                         _playbackState.value = EnginePlaybackState.READY
                         if (first) {
@@ -589,6 +596,12 @@ class MpvEngine(private val ctx: Context) : PlayerEngine {
             if (released || !active) return
             when (property) {
                 "time-pos" -> if (value >= 0.0 && fileLoaded) {
+                    if (value > lastTimePosSec && !userPaused &&
+                        _playbackState.value != EnginePlaybackState.ENDED
+                    ) {
+                        _isPlaying.value = true
+                    }
+                    lastTimePosSec = value
                     onTimePos((value * 1000.0).toLong())
                 }
                 // Only the loaded file's duration counts; a

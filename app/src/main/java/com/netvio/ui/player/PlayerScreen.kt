@@ -143,19 +143,45 @@ fun PlayerScreen(
     // mid-playback buffering/seek never does, so the paused frame and
     // the breathing logo stay as they were there.
     var hasFirstFrame by remember { mutableStateOf(false) }
-    LaunchedEffect(uiState.isPlaying, engineVideoSize) {
-        if (uiState.isPlaying) {
-            if (engineVideoSize != null) {
+    var lastBackdropPosMs by remember { mutableLongStateOf(-1L) }
+    LaunchedEffect(
+        uiState.isPlaying,
+        engineVideoSize,
+        uiState.currentPositionMs,
+        uiState.isLoading
+    ) {
+        val posMs = uiState.currentPositionMs
+        val advancing = lastBackdropPosMs >= 0L && posMs > lastBackdropPosMs
+        lastBackdropPosMs = posMs
+        when {
+            // Playing, or position advancing with a decoded
+            // video size: a frame is definitely on screen.
+            // (MPV isPlaying alone was not reliable.)
+            uiState.isPlaying && engineVideoSize != null ->
                 hasFirstFrame = true
-            } else {
+            advancing && engineVideoSize != null ->
+                hasFirstFrame = true
+            // Loaded (not loading) with a video size: paused
+            // first frame is rendered too.
+            !uiState.isLoading && engineVideoSize != null -> {
+                delay(600L)
+                hasFirstFrame = true
+            }
+            // Audio-only / no size ever reported: short
+            // playing grace, as before.
+            uiState.isPlaying -> {
                 delay(1200L)
                 hasFirstFrame = true
             }
         }
     }
-    LaunchedEffect(uiState.isLoading, uiState.isPlaying) {
-        if (uiState.isLoading && !uiState.isPlaying) {
+    // Re-arm only on a fresh load: video size resets to null
+    // per load, while mid-playback buffering/seek keeps it,
+    // so the backdrop never re-shows over playing video.
+    LaunchedEffect(uiState.isLoading, engineVideoSize) {
+        if (uiState.isLoading && engineVideoSize == null) {
             hasFirstFrame = false
+            lastBackdropPosMs = -1L
         }
     }
 
