@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
@@ -357,6 +359,20 @@ fun LinkSelectionContent(
                 group.streams.minOfOrNull { position[it] ?: Int.MAX_VALUE } ?: Int.MAX_VALUE
             }
     }
+
+    // Scroll stability: while the user is scrolling, keep showing the group
+    // order from when the scroll started. Streams streaming in re-rank
+    // displayGroups on every update; applying that mid-scroll reorders
+    // groups under the user's finger and jumps the scroll position. The
+    // latest order applies as soon as the scroll settles.
+    val linkListState = rememberLazyListState()
+    var frozenDisplayGroups by remember { mutableStateOf(displayGroups) }
+    LaunchedEffect(displayGroups, linkListState.isScrollInProgress) {
+        if (!linkListState.isScrollInProgress) {
+            frozenDisplayGroups = displayGroups
+        }
+    }
+    val shownGroups = if (linkListState.isScrollInProgress) frozenDisplayGroups else displayGroups
 
     Column(
         modifier = modifier
@@ -719,65 +735,79 @@ fun LinkSelectionContent(
                 }
             }
             else -> {
-                LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                    // Every addon group shows its links, one group after another.
-                    displayGroups.forEach { group ->
-                        item(key = "link_group_section_${group.addonId}") {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = 12.dp, bottom = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = "${group.addonName} · ${group.streams.size}",
-                                            style = TextStyle(
-                                                fontFamily = AppFontFamily,
-                                                fontWeight = FontWeight.Medium,
-                                                fontSize = 13.sp,
-                                                color = DownloadTokens.textPrimary
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
+                // Flat list: one item per group header and one per stream
+                // row (stable keys + content types), so rows recycle and a
+                // group growing while streams arrive never re-measures a
+                // whole group or jumps the scroll position.
+                LazyColumn(
+                    state = linkListState,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    shownGroups.forEach { group ->
+                        item(
+                            key = "link_group_header_${group.addonId}",
+                            contentType = "link_group_header"
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 12.dp, bottom = 2.dp)
+                            ) {
+                                Text(
+                                    text = "${group.addonName} · ${group.streams.size}",
+                                    style = TextStyle(
+                                        fontFamily = AppFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 13.sp,
+                                        color = DownloadTokens.textPrimary
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Text(
+                                    text = if (group.addonId.startsWith("cs3:")) "CS3" else "Addon",
+                                    style = TextStyle(
+                                        fontFamily = AppFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 10.sp,
+                                        color = DownloadTokens.textSecondary
+                                    ),
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .border(
+                                            DownloadTokens.hairlineHeight,
+                                            DownloadTokens.hairline,
+                                            RoundedCornerShape(999.dp)
                                         )
-                                        Text(
-                                            text = if (group.addonId.startsWith("cs3:")) "CS3" else "Addon",
-                                            style = TextStyle(
-                                                fontFamily = AppFontFamily,
-                                                fontWeight = FontWeight.Medium,
-                                                fontSize = 10.sp,
-                                                color = DownloadTokens.textSecondary
-                                            ),
-                                            maxLines = 1,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(999.dp))
-                                                .border(
-                                                    DownloadTokens.hairlineHeight,
-                                                    DownloadTokens.hairline,
-                                                    RoundedCornerShape(999.dp)
-                                                )
-                                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                    group.streams.forEachIndexed { index, stream ->
-                                        LinkStreamRow(
-                                            stream = stream,
-                                            onClick = { onStreamSelected(stream) },
-                                            onLongClick = onLongClick?.let { { it(stream) } }
-                                        )
-                                        if (index < group.streams.lastIndex) {
-                                            HorizontalDivider(
-                                                thickness = DownloadTokens.hairlineHeight,
-                                                color = DownloadTokens.hairline
-                                            )
-                                        }
-                                    }
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        itemsIndexed(
+                            items = group.streams,
+                            key = { _, stream -> linkRowKey(group, stream) },
+                            contentType = { _, _ -> "link_stream_row" }
+                        ) { index, stream ->
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                LinkStreamRow(
+                                    stream = stream,
+                                    onClick = { onStreamSelected(stream) },
+                                    onLongClick = onLongClick?.let { { it(stream) } }
+                                )
+                                if (index < group.streams.lastIndex) {
+                                    HorizontalDivider(
+                                        thickness = DownloadTokens.hairlineHeight,
+                                        color = DownloadTokens.hairline
+                                    )
+                                } else {
                                     Spacer(modifier = Modifier.height(8.dp))
                                 }
                             }
+                        }
                     }
 
                     // Subtle loading indicator at bottom of list while background scrapers are still running
@@ -977,17 +1007,27 @@ private fun <T> SourcesFilterDropdown(
     }
 }
 
+// Stable row identity, same identity the dedupe above uses, so a row keeps
+// its place (and composition) when more streams arrive or groups re-rank.
+private fun linkRowKey(group: AddonStreamGroup, stream: StreamItem): String {
+    val id = stream.playableDirectUrl ?: stream.effectiveMagnetOrHash ?: stream.url
+        ?: "${stream.name}_${stream.title}_${stream.size}"
+    return "link_row_${group.addonId}_${id}_${stream.quality.orEmpty()}"
+}
+
 @Composable
 private fun LinkStreamRow(
     stream: StreamItem,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
-    val metaParts = buildList {
-        stream.quality?.takeIf { it.isNotBlank() }?.let { add(it) }
-        stream.size?.takeIf { it.isNotBlank() }?.let { add(it) }
-        if (stream.isTorrentStream) {
-            stream.seeders?.let { add("$it seeders") }
+    val metaParts = remember(stream) {
+        buildList {
+            stream.quality?.takeIf { it.isNotBlank() }?.let { add(it) }
+            stream.size?.takeIf { it.isNotBlank() }?.let { add(it) }
+            if (stream.isTorrentStream) {
+                stream.seeders?.let { add("$it seeders") }
+            }
         }
     }
 
