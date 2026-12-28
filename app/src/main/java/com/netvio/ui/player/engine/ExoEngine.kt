@@ -522,7 +522,7 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
                 (48 * 1024 * 1024 * bufferScale).toInt()
                     .coerceIn(12 * 1024 * 1024, 96 * 1024 * 1024),
             )
-            .setPrioritizeTimeOverSizeThresholds(true)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         val exo = ExoPlayer.Builder(ctx, renderers)
             .setLoadControl(loadControl)

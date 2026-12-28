@@ -10,6 +10,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.netvio.MainActivity
@@ -43,6 +46,9 @@ object BackgroundPlaybackController {
     var onStopPlayback: (() -> Unit)? = null
     var isPlaying: () -> Boolean = { false }
     var currentTitle: () -> String = { "Netvio" }
+    var positionMs: () -> Long = { 0L }
+    var durationMs: () -> Long = { 0L }
+    @Volatile var inBackground: Boolean = false
 
     fun setEnabled(enabled: Boolean) {
         _isEnabled.value = enabled
@@ -53,7 +59,11 @@ object BackgroundPlaybackController {
     /** True when playback should keep going (audio only) on app-stop. */
     fun shouldKeepPlayingInBackground(): Boolean = _isEnabled.value && isPlaying()
 
-    fun start(context: Context) {
+    fun start(context: Context, background: Boolean = false) {
+        inBackground = background
+        com.netvio.core.logs.NetvioLog.playerEvent(
+            "Playback FGS start background=$background"
+        )
         val intent = Intent(context, BackgroundAudioService::class.java)
             .setAction(BackgroundAudioService.ACTION_START)
         try {
@@ -98,6 +108,9 @@ object BackgroundPlaybackController {
         onStopPlayback = null
         isPlaying = { false }
         currentTitle = { "Netvio" }
+        positionMs = { 0L }
+        durationMs = { 0L }
+        inBackground = false
     }
 }
 
@@ -108,6 +121,8 @@ object BackgroundPlaybackController {
  * protection against process reclaim.
  */
 class BackgroundAudioService : Service() {
+
+    private var mediaSession: MediaSession? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -140,12 +155,55 @@ class BackgroundAudioService : Service() {
     }
 
     override fun onDestroy() {
+        mediaSession?.isActive = false
+        mediaSession?.release()
+        mediaSession = null
         BackgroundPlaybackController.setServiceRunning(false)
         super.onDestroy()
     }
 
+    private fun ensureMediaSession(): MediaSession {
+        mediaSession?.let { return it }
+        val session = MediaSession(this, "NetvioPlayback")
+        session.setCallback(object : MediaSession.Callback() {
+            override fun onPlay() {
+                BackgroundPlaybackController.onTogglePlayPause?.invoke()
+                showNotification()
+            }
+            override fun onPause() {
+                BackgroundPlaybackController.onTogglePlayPause?.invoke()
+                showNotification()
+            }
+            override fun onStop() {
+                BackgroundPlaybackController.onStopPlayback?.invoke()
+                showNotification()
+            }
+        })
+        session.isActive = true
+        mediaSession = session
+        return session
+    }
+
     private fun showNotification() {
         createChannel(this)
+        val session = ensureMediaSession()
+        val playing = BackgroundPlaybackController.isPlaying()
+        session.setMetadata(
+            MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, BackgroundPlaybackController.currentTitle().ifBlank { "Netvio" })
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, BackgroundPlaybackController.durationMs().coerceAtLeast(0L))
+                .build()
+        )
+        session.setPlaybackState(
+            PlaybackState.Builder()
+                .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_STOP or PlaybackState.ACTION_PLAY_PAUSE)
+                .setState(
+                    if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                    BackgroundPlaybackController.positionMs().coerceAtLeast(0L),
+                    if (playing) 1f else 0f
+                )
+                .build()
+        )
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceCompat.startForeground(
@@ -180,9 +238,10 @@ class BackgroundAudioService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(title)
-            .setContentText(if (playing) "Playing in background" else "Paused")
+            .setContentText(if (playing && BackgroundPlaybackController.inBackground) "Playing in background" else if (playing) "Playing" else "Paused")
             .setContentIntent(openIntent)
             .setOngoing(true)
+            .setStyle(androidx.media.app.NotificationCompat.MediaStyle().setMediaSession(ensureMediaSession().sessionToken))
             .setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .addAction(

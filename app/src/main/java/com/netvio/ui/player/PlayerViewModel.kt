@@ -806,7 +806,6 @@ class PlayerViewModel(
                 BackgroundPlaybackController.setEnabled(enabled)
                 if (!enabled) {
                     backgroundPlaybackActive = false
-                    stopBackgroundAudioService()
                 }
             }
         }
@@ -973,6 +972,12 @@ class PlayerViewModel(
         BackgroundPlaybackController.currentTitle = {
             _uiState.value.mediaTitle.ifBlank { "Netvio" }
         }
+        BackgroundPlaybackController.positionMs = {
+            engine?.positionMs?.value ?: 0L
+        }
+        BackgroundPlaybackController.durationMs = {
+            engine?.durationMs?.value ?: 0L
+        }
     }
 
     private fun stopBackgroundAudioService() {
@@ -981,10 +986,13 @@ class PlayerViewModel(
         }
     }
 
-    /** Foreground return: the background-audio service is no longer needed. */
     fun onAppStartedWhileVisible() {
         backgroundPlaybackActive = false
-        stopBackgroundAudioService()
+        if (engine?.isPlaying?.value == true) {
+            BackgroundPlaybackController.start(getApplication())
+        } else {
+            BackgroundPlaybackController.refreshNotification(getApplication())
+        }
     }
 
     private fun registerNoisyReceiver() {
@@ -1134,13 +1142,10 @@ class PlayerViewModel(
                     }
                     if (playing && !wasPlaying) {
                         requestAudioFocus()
-                        if (backgroundPlaybackActive &&
-                            BackgroundPlaybackController.isEnabled()
-                        ) {
-                            BackgroundPlaybackController.start(
-                                getApplication()
-                            )
-                        }
+                        BackgroundPlaybackController.start(
+                            getApplication(),
+                            background = backgroundPlaybackActive
+                        )
                         resetAutoHideTimer()
                         playbackSyncCoordinator.onPlaybackResumed()
                         val pos = live.positionMs.value
@@ -1156,9 +1161,9 @@ class PlayerViewModel(
                                 dispatchScrobble("start", pct, forceAction = false)
                             }
                         }
-                    } else if (!playing && wasPlaying &&
-                        !suppressPauseSave
-                    ) {
+                    } else if (!playing && wasPlaying) {
+                        BackgroundPlaybackController.refreshNotification(getApplication())
+                        if (!suppressPauseSave) {
                         savePlaybackProgress(
                             notifyCloud = false,
                             triggerScrobble = true,
@@ -1167,6 +1172,7 @@ class PlayerViewModel(
                         )
                         if (resumeGuard.phase == ResumeGuardPhase.LANDED) {
                             playbackSyncCoordinator.onPlaybackPaused()
+                        }
                         }
                     }
                     wasPlaying = playing
@@ -6178,9 +6184,10 @@ class PlayerViewModel(
             // Background audio on: keep playing, FGS keeps the
             // process alive; stopped on foreground return / end.
             backgroundPlaybackActive = true
-            BackgroundPlaybackController.start(getApplication())
+            BackgroundPlaybackController.start(getApplication(), background = true)
         } else if (live != null && live.isPlaying.value) {
             live.pause()
+            stopBackgroundAudioService()
         } else {
             val saveJob = savePlaybackProgress(notifyCloud = false, triggerScrobble = true, scrobbleAction = "pause", isExplicitUserSave = true)
             playbackSyncCoordinator.onPlaybackEndedOrExited(saveJob)

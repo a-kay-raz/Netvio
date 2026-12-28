@@ -213,6 +213,7 @@ dependencies {
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.media3.datasource)
     implementation(libs.media3.database)
+    implementation(libs.androidx.media)
     implementation(files("libs/nextlib-media3ext-x.aar"))
 
     // Room Database

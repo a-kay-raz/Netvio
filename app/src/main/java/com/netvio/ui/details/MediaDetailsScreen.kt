@@ -289,9 +289,9 @@ fun MediaDetailsScreen(
     val addonState by addonRepo.uiState.collectAsState()
     var showNoPluginsDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        com.netvio.core.p2p.P2pStreamingEngine.prewarmEngine(context)
-    }
+    // No P2P pre-warm here: the native engine stays resident
+    // and raises kill pressure during direct playback. It
+    // starts on demand when a torrent source is chosen.
 
     val hasAnyStreamProviders = remember(cs3Plugins, addonState.addons) {
         cs3Plugins.any { plugin ->
