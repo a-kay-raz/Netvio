@@ -10,9 +10,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.media.MediaMetadata
-import android.media.session.MediaSession
-import android.media.session.PlaybackState
+import android.support.v4.media.MediaMetadataCompat
+import android.support.v4.media.session.MediaSessionCompat
+import android.support.v4.media.session.PlaybackStateCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.netvio.MainActivity
@@ -122,7 +122,7 @@ object BackgroundPlaybackController {
  */
 class BackgroundAudioService : Service() {
 
-    private var mediaSession: MediaSession? = null
+    private var mediaSession: MediaSessionCompat? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -162,10 +162,10 @@ class BackgroundAudioService : Service() {
         super.onDestroy()
     }
 
-    private fun ensureMediaSession(): MediaSession {
+    private fun ensureMediaSession(): MediaSessionCompat {
         mediaSession?.let { return it }
-        val session = MediaSession(this, "NetvioPlayback")
-        session.setCallback(object : MediaSession.Callback() {
+        val session = MediaSessionCompat(this, "NetvioPlayback")
+        session.setCallback(object : MediaSessionCompat.Callback() {
             override fun onPlay() {
                 BackgroundPlaybackController.onTogglePlayPause?.invoke()
                 showNotification()
@@ -189,16 +189,16 @@ class BackgroundAudioService : Service() {
         val session = ensureMediaSession()
         val playing = BackgroundPlaybackController.isPlaying()
         session.setMetadata(
-            MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, BackgroundPlaybackController.currentTitle().ifBlank { "Netvio" })
-                .putLong(MediaMetadata.METADATA_KEY_DURATION, BackgroundPlaybackController.durationMs().coerceAtLeast(0L))
+            MediaMetadataCompat.Builder()
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, BackgroundPlaybackController.currentTitle().ifBlank { "Netvio" })
+                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, BackgroundPlaybackController.durationMs().coerceAtLeast(0L))
                 .build()
         )
         session.setPlaybackState(
-            PlaybackState.Builder()
-                .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_STOP or PlaybackState.ACTION_PLAY_PAUSE)
+            PlaybackStateCompat.Builder()
+                .setActions(PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or PlaybackStateCompat.ACTION_STOP or PlaybackStateCompat.ACTION_PLAY_PAUSE)
                 .setState(
-                    if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                    if (playing) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED,
                     BackgroundPlaybackController.positionMs().coerceAtLeast(0L),
                     if (playing) 1f else 0f
                 )
