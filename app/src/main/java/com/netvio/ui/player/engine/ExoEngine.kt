@@ -1133,7 +1133,12 @@ class ExoEngine(private val ctx: Context) : PlayerEngine {
     private fun seekInternal(targetMs: Long, inBuffer: Boolean, farSeek: Boolean) {
         val exo = player ?: return
         val duration = exo.duration
-        val clamped = if (duration > 0L) {
+        // Same end margin as seekTo: a coalesced far seek
+        // can land here after the duration became known,
+        // and seeking exactly to duration ends playback.
+        val clamped = if (duration > 1_000L) {
+            targetMs.coerceIn(0L, duration - 1_000L)
+        } else if (duration > 0L) {
             targetMs.coerceIn(0L, duration)
         } else {
             max(0L, targetMs)

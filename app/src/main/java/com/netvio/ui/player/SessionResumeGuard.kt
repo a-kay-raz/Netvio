@@ -133,7 +133,14 @@ class SessionResumeGuard {
     fun prepareSourceSwitch(requestedTargetMs: Long?) {
         sourceContinuousPlayMs = 0L
         clipClass = ClipDurationClass.NORMAL
-        val target = requestedTargetMs?.takeIf { it > 5_000L }
+        // An explicit switch target is carried exactly,
+        // including a rewind to the first seconds: dropping
+        // <=5s targets left canonical at the old high
+        // position, which blocked saves at the rewound spot
+        // and made a later failover seek forward again.
+        // Only a null target (position unknown) keeps the
+        // previous canonical.
+        val target = requestedTargetMs?.coerceAtLeast(0L)
         if (target != null) {
             // The switch target is the user's current
             // position, including an explicit rewind:
@@ -144,8 +151,14 @@ class SessionResumeGuard {
             explicitRewindTargetMs = null
         }
         coldResumeTargetMs = null
-        activeSeekTargetMs = target
-        phase = if (target != null) ResumeGuardPhase.SEEKING_RESUME else ResumeGuardPhase.LANDED
+        // A target in the first seconds needs no resume
+        // seek verification; it is already landed.
+        activeSeekTargetMs = target?.takeIf { it > 5_000L }
+        phase = if (activeSeekTargetMs != null) {
+            ResumeGuardPhase.SEEKING_RESUME
+        } else {
+            ResumeGuardPhase.LANDED
+        }
         requiresContinuousPlayBeforeComplete = false
         awaitingSeekCommit = false
         readySettleElapsedMs = 0L

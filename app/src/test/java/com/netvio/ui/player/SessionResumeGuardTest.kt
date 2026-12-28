@@ -294,4 +294,43 @@ class SessionResumeGuardTest {
         assertEquals(fortyEightMinutesMs, guard.expectedDurationMs)
         assertEquals(ResumeGuardPhase.BLOCKED_UNSEEKABLE, guard.phase)
     }
+
+    @Test
+    fun sourceSwitchCarriesRewindToFirstSecondsExactly() {
+        val guard = SessionResumeGuard()
+        guard.beginSession(
+            savedPositionMs = twentyFiveMinutesMs,
+            savedDurationMs = fortyFiveMinutesMs,
+            metadataDurationMs = fortyFiveMinutesMs
+        )
+        guard.onPlaybackPositionObserved(
+            actualPositionMs = twentyFiveMinutesMs,
+            actualDurationMs = fortyFiveMinutesMs,
+            isPlaying = true,
+            deltaWallMs = 500L,
+            hasPassedReadySettle = true
+        )
+        assertEquals(ResumeGuardPhase.LANDED, guard.phase)
+
+        // User rewound to 0:03, then switches source: the
+        // switch target is 0:03 exactly, canonical follows
+        // it down, and saves at the rewound spot are allowed
+        // instead of a later switch seeking forward again.
+        guard.prepareSourceSwitch(requestedTargetMs = 3_000L)
+        assertEquals(3_000L, guard.canonicalProgressMs)
+        assertEquals(ResumeGuardPhase.LANDED, guard.phase)
+        assertTrue(guard.canPersistProgress(3_500L))
+        assertEquals(
+            3_500L,
+            guard.resolveResumePositionForSwitch(
+                pendingSeekTargetMs = null,
+                playerPositionMs = 3_500L,
+                liveProgressMs = 3_500L
+            )
+        )
+
+        // A null target (position unknown) keeps canonical.
+        guard.prepareSourceSwitch(requestedTargetMs = null)
+        assertEquals(3_000L, guard.canonicalProgressMs)
+    }
 }

@@ -410,6 +410,14 @@ class PlayerViewModel(
     private var pendingSeekFromMs: Long = 0L
     private var pendingSeekAtMs: Long = 0L
     private var seekDebounceJob: Job? = null
+    // True between a source/episode switch decision and
+    // the new source actually reaching the engine
+    // (playStreamSourceInternal). Until then the engine
+    // still reports the OLD source's position/duration:
+    // the ticker must not publish that stale duration,
+    // fake-land the resume guard on the old position, or
+    // fire Up Next from it.
+    private var awaitingSourceLoad: Boolean = false
 
     // Seek hold: from the moment a seek/start position is
     // requested until the engine position actually lands
@@ -1358,6 +1366,54 @@ class PlayerViewModel(
             showToast("Different cut length detected - adjusting resume safely.")
         }
 
+        // Carried position at/past this cut's end (the new
+        // source is shorter than the one the position came
+        // from): seek back to the safe tail instead of
+        // sitting at the end, where ENDED would mark the
+        // title complete / auto-advance. Exact carry is
+        // kept whenever the target is inside the duration.
+        val resumeTarget = resumeGuard.activeSeekTargetMs
+        if (clipClass != ClipDurationClass.BOGUS_SHORT &&
+            !isLiveOrOffline &&
+            duration > 35_000L &&
+            resumeTarget != null &&
+            resumeTarget >= duration - 1_000L &&
+            (resumeGuard.phase == ResumeGuardPhase.SEEKING_RESUME ||
+                resumeGuard.phase == ResumeGuardPhase.SEEKING_USER)
+        ) {
+            val clamped = resumeGuard.clampTargetForDuration(
+                resumeTarget, duration
+            )
+            resumeGuard.prepareSourceSwitch(clamped)
+            readySettleElapsedMs = 0L
+            awaitingReadySettle = true
+            resumeGuard.onSeekDispatched()
+            armSeekHold(
+                clamped,
+                live.positionMs.value.coerceAtLeast(0L)
+            )
+            live.seekTo(clamped)
+            if (!shorterCutNoticeShown) {
+                shorterCutNoticeShown = true
+                showToast(
+                    "Different cut length detected - adjusting resume safely."
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isBuffering = playWhenReadyIntent,
+                    currentPositionMs = clamped,
+                    durationMs = duration
+                )
+            }
+            updatePlaybackProgressState(
+                positionMs = clamped,
+                durationMs = duration
+            )
+            return
+        }
+
         val deferredSeek = pendingDeferredSeekMs
         if (deferredSeek != null && deferredSeek > 0L) {
             pendingDeferredSeekMs = null
@@ -1451,6 +1507,44 @@ class PlayerViewModel(
                 )
             }
             return
+        }
+        // ENDED before the resume seek could land because
+        // the carried position is at/past this shorter
+        // cut's end: reload the SAME source at the safe
+        // tail and play from there. This is not a dead
+        // source (no failover, no error screen, no
+        // complete/next), and the clamped target is inside
+        // the duration, so a second ENDED falls through to
+        // the ended-early handling below instead of looping.
+        val endedResumeTarget = resumeGuard.activeSeekTargetMs
+        if (!isLiveOrOfflineEnded &&
+            endedDuration > 35_000L &&
+            endedResumeTarget != null &&
+            endedResumeTarget >= endedDuration - 1_000L &&
+            (resumeGuard.phase == ResumeGuardPhase.SEEKING_RESUME ||
+                resumeGuard.phase == ResumeGuardPhase.SEEKING_USER)
+        ) {
+            val reloadSource = activePlaybackSource
+                ?: _uiState.value.selectedServer?.streamSource
+            if (reloadSource != null) {
+                val clamped = resumeGuard.clampTargetForDuration(
+                    endedResumeTarget, endedDuration
+                )
+                resumeGuard.prepareSourceSwitch(clamped)
+                if (!shorterCutNoticeShown) {
+                    shorterCutNoticeShown = true
+                    showToast(
+                        "Different cut length detected - adjusting resume safely."
+                    )
+                }
+                playStreamSourceInternal(
+                    source = reloadSource,
+                    subtitles = activePlaybackSubtitles,
+                    seekToPosition = clamped.takeIf { it > 0L },
+                    isOffline = activePlaybackIsOffline
+                )
+                return
+            }
         }
         if (!isOfflineEnded &&
             resumeGuard.phase != ResumeGuardPhase.LANDED
@@ -2091,6 +2185,12 @@ class PlayerViewModel(
                     _uiState.value.isOfflinePlayback
                 val savedPos = (resumePositionMs
                     ?: resolveResumePositionForSwitch()).coerceAtLeast(0L)
+                // The reload is a resume seek like a source
+                // switch: guard verifies the landing (and
+                // the end-clamp can pull a near-end position
+                // back) instead of treating an instant ENDED
+                // on the recreated engine as a finished title.
+                resumeGuard.prepareSourceSwitch(savedPos)
                 engine?.let { releaseEngine(it) }
                 val created = ensureEngine(forceKind = EngineKind.EXO)
                 created.setDecoderMode(engineDecoderString(kind, mode))
@@ -2352,6 +2452,16 @@ class PlayerViewModel(
         shorterCutNoticeShown = false
         awaitingReadySettle = false
         readySettleElapsedMs = 0L
+        // No position state from the previous title/episode
+        // may carry into this one: a stale seek hold or a
+        // pending debounced seek would publish/seek the old
+        // position on the new episode, and the ticker must
+        // not read the old engine position/duration until
+        // the new source actually loads.
+        clearSeekHold()
+        pendingDeferredSeekMs = null
+        seekDebounceJob?.cancel()
+        awaitingSourceLoad = true
         if (!isSameShowTransition) {
             currentOriginalLanguage = null
             sessionServerPositions.clear()
@@ -3134,6 +3244,13 @@ class PlayerViewModel(
                                         // Immediate 0ms start for prime candidate
                                         fastStartJob?.cancel()
                                         fastStartJob = null
+                                        // Capture before setting: reading
+                                        // hasStartedPlayback after setting
+                                        // it made every first start a
+                                        // "recovery" carrying the previous
+                                        // title/episode engine position
+                                        // instead of the cold resume.
+                                        val wasStarted = hasStartedPlayback
                                         hasStartedPlayback = true
                                         playbackStartTimestampMs = System.currentTimeMillis()
                                         withContext(Dispatchers.Main) {
@@ -3141,7 +3258,7 @@ class PlayerViewModel(
                                             // Recovery prime carries the
                                             // current position, not the
                                             // cold resume position.
-                                            val primePos = if (hasStartedPlayback) {
+                                            val primePos = if (wasStarted) {
                                                 resolveResumePositionForSwitch()
                                                     .takeIf { it > 0L }
                                                     ?: resumePosition
@@ -4147,6 +4264,15 @@ class PlayerViewModel(
         activePlaybackSource = source
         activePlaybackSubtitles = subtitles
         activePlaybackIsOffline = isOffline
+        // The new source reaches the engine below; from
+        // here engine position/duration are this source's.
+        awaitingSourceLoad = false
+        // A pending debounced seek from the previous source
+        // must not re-fire on this load: its target was
+        // already carried into seekToPosition by the switch
+        // paths, so firing again would apply it twice and
+        // flip the guard to a user seek.
+        seekDebounceJob?.cancel()
         suppressPauseSave = false
         loadingPauseIntent = false
         startupStallStartMs = null
@@ -4304,10 +4430,14 @@ class PlayerViewModel(
         }
         val isLive = !isOffline && (source.isLive ||
             currentType == MediaType.LIVE_TV || isCurrentLiveStream)
-        val knownDurationMs = maxOf(
-            resumeGuard.expectedDurationMs,
-            _uiState.value.durationMs
-        )
+        // Only an actual measured duration may clamp the
+        // carried position (same-source reloads, offline
+        // file). The metadata/saved expected duration is an
+        // estimate that can sit minutes below the real cut;
+        // clamping to it rewound an exact carry. A target
+        // past the NEW source's real duration is pulled
+        // back on READY/ENDED once that duration is known.
+        val knownDurationMs = _uiState.value.durationMs
         val startMs = if (isLive) {
             0L
         } else if (knownDurationMs > 1_000L) {
@@ -5432,17 +5562,25 @@ class PlayerViewModel(
         if (previousServerId != null && resumeGuard.phase == ResumeGuardPhase.LANDED && currentPos > 0L) {
             sessionServerPositions[previousServerId] = currentPos
         }
-        val targetPosForNewServer = if (resumeGuard.phase == ResumeGuardPhase.LANDED) {
-            currentPos
-        } else {
-            resumeGuard.canonicalProgressMs.coerceAtLeast(currentPos)
-        }
-        resumeGuard.prepareSourceSwitch(targetPosForNewServer.takeIf { it > 5_000L })
+        // Carry the resolved position exactly in every
+        // phase: resolve already returns the in-flight
+        // seek/resume target (including an explicit rewind
+        // below canonical) or canonical when blocked.
+        // Forcing it up to canonical here discarded a
+        // seek-back and jumped forward on source switch.
+        val targetPosForNewServer = currentPos
+        resumeGuard.prepareSourceSwitch(targetPosForNewServer)
         unseekableNoticeShown = false
         shorterCutNoticeShown = false
         readySettleElapsedMs = 0L
         awaitingReadySettle = false
         lastTickerWallMs = 0L
+        // Until the new source loads, the engine still
+        // reports the old source's position/duration; the
+        // ticker must not republish that stale duration or
+        // fake-land the guard on the old position.
+        awaitingSourceLoad = true
+        seekDebounceJob?.cancel()
 
         // 1. Pause immediately to prevent old audio/video bleed;
         // the new load replaces the current one on the engine.
@@ -5477,9 +5615,20 @@ class PlayerViewModel(
                 availableQualities = updatedQualities,
                 selectedQuality = keepQuality ?: defaultAutoQuality,
                 userError = null,
-                errorMessage = null
+                errorMessage = null,
+                // Duration belongs to the old source until
+                // the new one reports its own; keeping it
+                // made the scrubber/seek clamp/Up Next use a
+                // stale length for the new cut.
+                durationMs = 0L,
+                currentPositionMs = targetPosForNewServer
             )
         }
+        updatePlaybackProgressState(
+            positionMs = targetPosForNewServer,
+            bufferedMs = 0L,
+            durationMs = 0L
+        )
         rebuildUnifiedQualityOptions()
         playStreamSource(
             source = serverOption.streamSource,
@@ -6926,14 +7075,25 @@ class PlayerViewModel(
                     val seekHold = pendingSeekTargetMs
                     if (!_uiState.value.isScrubbing &&
                         (state == EnginePlaybackState.READY || playing ||
-                            deferred != null || seekHold != null)
+                            deferred != null || seekHold != null ||
+                            awaitingSourceLoad)
                     ) {
-                        val effectivePos = seekHold ?: deferred ?: pos
                         val currentState = _uiState.value
                         val prevProgress = _playbackProgress.value
+                        // While a switch is awaiting its load,
+                        // engine pos/duration are still the OLD
+                        // source's: hold the carried position
+                        // and publish no duration.
+                        val effectivePos = seekHold ?: deferred
+                            ?: if (awaitingSourceLoad) {
+                                prevProgress.currentPositionMs
+                            } else {
+                                pos
+                            }
                         val resolvedDurationMs = when {
                             currentState.isLiveStream ||
-                                isCurrentLiveStream -> 0L
+                                isCurrentLiveStream ||
+                                awaitingSourceLoad -> 0L
                             engineDuration > 0L -> engineDuration
                             else -> maxOf(
                                 currentState.durationMs,
@@ -6986,6 +7146,7 @@ class PlayerViewModel(
                             }
                             lastTickerWallMs = tickNow
                             if (deferred == null && seekHold == null &&
+                                !awaitingSourceLoad &&
                                 state == EnginePlaybackState.READY
                             ) {
                                 val isRemoteProgressive = !activePlaybackIsOffline && !currentState.isOfflinePlayback &&
@@ -7041,7 +7202,7 @@ class PlayerViewModel(
                                     showToast(msg, durationMs = 4000L)
                                 }
                             }
-                            if (seekHold == null) {
+                            if (seekHold == null && !awaitingSourceLoad) {
                                 if (resumeGuard.canTriggerUpNextOrAutoAdvance()) {
                                     checkAndTriggerUpNext(
                                         effectivePos,
