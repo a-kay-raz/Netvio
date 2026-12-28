@@ -5,10 +5,13 @@ import android.net.wifi.WifiManager
 import com.netvio.data.tv.TvHandoffSanitizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -31,7 +34,25 @@ data class CastDevice(
     val ipAddress: String,
     val deviceType: String = "DLNA / Smart TV",
     val controlUrl: String? = null,
-    val isCompanionTv: Boolean = false
+    val isCompanionTv: Boolean = false,
+    /** UPnP UDN from the device description; the stable dedup identity. */
+    val udn: String? = null,
+    /** RenderingControl endpoint for volume, when the renderer exposes one. */
+    val renderingControlUrl: String? = null,
+    val lastSeenMs: Long = 0L
+) {
+    /** Dedup key: UDN when known, else IP + description port. */
+    val dedupKey: String
+        get() = udn?.takeIf { it.isNotBlank() }?.let { "udn:$it" }
+            ?: "ip:$ipAddress:${runCatching { URI(location).port }.getOrDefault(-1)}"
+}
+
+/** Live state of the active DLNA session, polled from the renderer. */
+data class CastPlaybackState(
+    val isPlaying: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val volume: Int? = null
 )
 
 object CastController {
@@ -59,9 +80,18 @@ object CastController {
     private val _activeCastDevice = MutableStateFlow<CastDevice?>(null)
     val activeCastDevice: StateFlow<CastDevice?> = _activeCastDevice.asStateFlow()
 
+    private val _castState = MutableStateFlow(CastPlaybackState())
+    val castState: StateFlow<CastPlaybackState> = _castState.asStateFlow()
+
+    private var pollJob: Job? = null
+
     /**
      * Scans local Wi-Fi network using SSDP (UPnP / DLNA Discovery).
-     * Safely guards multicast lock acquisition against missing permissions or OEM restrictions.
+     * Devices are published as soon as their SSDP reply arrives; the UPnP
+     * description (friendly name, control URLs, UDN) is fetched off the
+     * receive loop so a slow TV cannot block discovery of the others.
+     * Devices are deduplicated by UDN (fallback IP+port) and entries not
+     * seen in the latest scan expire, except the active cast target.
      */
     suspend fun scanDevices(context: Context) = withContext(Dispatchers.IO) {
         if (!scanGuard.compareAndSet(false, true)) return@withContext
@@ -81,8 +111,9 @@ object CastController {
             multicastLock = null
         }
 
-
-        val found = mutableListOf<CastDevice>()
+        val scanStartedMs = System.currentTimeMillis()
+        val seenKeys = mutableSetOf<String>()
+        val descriptionJobs = mutableListOf<Job>()
 
         try {
             val group = InetAddress.getByName("239.255.255.250")
@@ -125,30 +156,42 @@ object CastController {
                             ?.substringAfter(":")?.trim()
                             ?: "Smart TV ($ip)"
 
-                        if (found.any { it.ipAddress == ip && it.location == location }) continue
+                        // USN carries the UDN: uuid:<udn>::urn:...
+                        val usn = response.lines()
+                            .firstOrNull { it.startsWith("USN:", ignoreCase = true) }
+                            ?.substringAfter(":")?.trim()
+                        val udn = usn?.substringBefore("::")
+                            ?.removePrefix("uuid:")?.takeIf { it.isNotBlank() }
 
-                        val (friendlyName, controlUrl) = fetchUpnpDescription(location)
-                        val resolvedName = friendlyName?.ifBlank { null } ?: serverName
-
-                        val dev = CastDevice(
+                        val placeholder = CastDevice(
                             id = "${ip}::$location",
-                            name = resolvedName,
+                            name = serverName,
                             location = location,
                             ipAddress = ip,
-                            deviceType = if (controlUrl != null) "DLNA Renderer" else "UPnP / Smart TV",
-                            controlUrl = controlUrl,
-                            isCompanionTv = false
+                            udn = udn,
+                            lastSeenMs = System.currentTimeMillis()
                         )
+                        val key = placeholder.dedupKey
+                        if (!seenKeys.add(key)) {
+                            // Same renderer answering both ST queries: just refresh.
+                            touchDevice(key)
+                            continue
+                        }
+                        upsertDevice(placeholder)
 
-                        if (found.none { it.ipAddress == dev.ipAddress }) {
-                            found.add(dev)
-                            _discoveredDevices.value = found.toList()
-                        } else if (controlUrl != null) {
-                            val idx = found.indexOfFirst { it.ipAddress == dev.ipAddress && it.controlUrl == null }
-                            if (idx >= 0) {
-                                found[idx] = dev
-                                _discoveredDevices.value = found.toList()
-                            }
+                        // Non-blocking description fetch.
+                        descriptionJobs += scope.launch {
+                            val desc = fetchUpnpDescription(location) ?: return@launch
+                            val enriched = placeholder.copy(
+                                name = desc.friendlyName?.ifBlank { null } ?: placeholder.name,
+                                deviceType = if (desc.controlUrl != null) "DLNA Renderer" else "UPnP / Smart TV",
+                                controlUrl = desc.controlUrl,
+                                renderingControlUrl = desc.renderingControlUrl,
+                                udn = desc.udn ?: placeholder.udn,
+                                lastSeenMs = System.currentTimeMillis()
+                            )
+                            seenKeys.add(enriched.dedupKey)
+                            upsertDevice(enriched, replaceKey = key)
                         }
                     } catch (_: SocketTimeoutException) {
                         break
@@ -166,58 +209,113 @@ object CastController {
             _isScanning.value = false
             scanGuard.set(false)
         }
+
+        // Stale expiry: drop devices this scan did not see (description
+        // fetches may still land and re-add a live one). Keep the active
+        // cast target even if it missed this scan.
+        val activeKey = _activeCastDevice.value?.dedupKey
+        _discoveredDevices.value = _discoveredDevices.value.filter { dev ->
+            dev.dedupKey in seenKeys || dev.dedupKey == activeKey ||
+                dev.lastSeenMs >= scanStartedMs
+        }
     }
 
-    private fun fetchUpnpDescription(locationUrl: String): Pair<String?, String?> {
+    private fun touchDevice(key: String) {
+        _discoveredDevices.value = _discoveredDevices.value.map {
+            if (it.dedupKey == key) it.copy(lastSeenMs = System.currentTimeMillis()) else it
+        }
+    }
+
+    private fun upsertDevice(device: CastDevice, replaceKey: String? = null) {
+        val current = _discoveredDevices.value
+        val idx = current.indexOfFirst {
+            it.dedupKey == device.dedupKey || (replaceKey != null && it.dedupKey == replaceKey)
+        }
+        _discoveredDevices.value = if (idx >= 0) {
+            current.toMutableList().also { list ->
+                val old = list[idx]
+                list[idx] = device.copy(
+                    // Never lose a resolved control URL to a later placeholder.
+                    controlUrl = device.controlUrl ?: old.controlUrl,
+                    renderingControlUrl = device.renderingControlUrl ?: old.renderingControlUrl,
+                    udn = device.udn ?: old.udn
+                )
+            }
+        } else {
+            current + device
+        }
+    }
+
+    internal data class UpnpDescription(
+        val friendlyName: String?,
+        val controlUrl: String?,
+        val renderingControlUrl: String?,
+        val udn: String?
+    )
+
+    private fun fetchUpnpDescription(locationUrl: String): UpnpDescription? {
         if (!locationUrl.startsWith("http://", ignoreCase = true) &&
             !locationUrl.startsWith("https://", ignoreCase = true)
         ) {
-            return null to null
+            return null
         }
         return try {
             val req = Request.Builder().url(locationUrl).get().build()
             httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null to null
+                if (!resp.isSuccessful) return null
                 val xml = resp.body?.string().orEmpty()
                 parseUpnpDeviceDescription(xml, locationUrl)
             }
         } catch (_: Exception) {
-            null to null
+            null
         }
     }
 
     internal fun parseUpnpDeviceDescription(
         xml: String,
         locationUrl: String
-    ): Pair<String?, String?> {
-        if (xml.isBlank()) return null to null
+    ): UpnpDescription {
+        if (xml.isBlank()) return UpnpDescription(null, null, null, null)
         val friendlyName = Regex("(?is)<friendlyName>\\s*([^<]+?)\\s*</friendlyName>")
             .find(xml)?.groupValues?.get(1)?.let(::xmlUnescape)
+        val udn = Regex("(?is)<UDN>\\s*(?:uuid:)?([^<]+?)\\s*</UDN>")
+            .find(xml)?.groupValues?.get(1)?.trim()?.let(::xmlUnescape)
 
-        val serviceBlocks = Regex("(?is)<service>(.*?)</service>").findAll(xml)
-        var rawControlUrl: String? = null
-        for (match in serviceBlocks) {
+        var avTransportUrl: String? = null
+        var renderingUrl: String? = null
+        for (match in Regex("(?is)<service>(.*?)</service>").findAll(xml)) {
             val block = match.groupValues[1]
-            if (block.contains("AVTransport", ignoreCase = true)) {
-                rawControlUrl = Regex("(?is)<controlURL>\\s*([^<]+?)\\s*</controlURL>")
-                    .find(block)?.groupValues?.get(1)?.trim()
-                if (!rawControlUrl.isNullOrBlank()) break
+            val raw = Regex("(?is)<controlURL>\\s*([^<]+?)\\s*</controlURL>")
+                .find(block)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() }
+                ?: continue
+            val resolved = runCatching { URI(locationUrl).resolve(xmlUnescape(raw)).toString() }
+                .getOrNull() ?: continue
+            when {
+                block.contains("AVTransport", ignoreCase = true) && avTransportUrl == null ->
+                    avTransportUrl = resolved
+                block.contains("RenderingControl", ignoreCase = true) && renderingUrl == null ->
+                    renderingUrl = resolved
             }
         }
-
-        val resolvedControlUrl = rawControlUrl?.let { raw ->
-            runCatching { URI(locationUrl).resolve(xmlUnescape(raw)).toString() }.getOrNull()
-        }
-        return friendlyName to resolvedControlUrl
+        return UpnpDescription(friendlyName, avTransportUrl, renderingUrl, udn)
     }
 
     /**
-     * Sends a stream URL to a discovered DLNA UPnP AVTransport renderer and starts playback.
+     * Sends a stream URL to a discovered DLNA UPnP AVTransport renderer and
+     * starts playback at [startPositionMs] (Seek REL_TIME after Play, retried
+     * while the renderer buffers). [subtitleUrl] is advertised in the DIDL
+     * metadata (sec:CaptionInfoEx + subtitle res) for renderers that support
+     * external captions. Note: DLNA renderers fetch the URL themselves, so
+     * custom stream [headers] cannot be forwarded without a local proxy;
+     * header-protected streams may be rejected by the TV.
      */
     suspend fun castToDlnaDevice(
         device: CastDevice,
         streamUrl: String,
-        title: String
+        title: String,
+        startPositionMs: Long = 0L,
+        subtitleUrl: String? = null,
+        subtitleLabel: String? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         if (streamUrl.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("Video source is not loaded yet"))
@@ -228,42 +326,63 @@ object CastController {
             )
         }
 
+        val desc = if (device.controlUrl.isNullOrBlank()) fetchUpnpDescription(device.location) else null
         val controlUrl = device.controlUrl?.takeIf { it.isNotBlank() }
-            ?: fetchUpnpDescription(device.location).second
+            ?: desc?.controlUrl
             ?: return@withContext Result.failure(
                 IOException("${device.name} did not expose a DLNA playback control endpoint")
             )
+        val activeDevice = device.copy(
+            controlUrl = controlUrl,
+            renderingControlUrl = device.renderingControlUrl ?: desc?.renderingControlUrl,
+            udn = device.udn ?: desc?.udn
+        )
 
         val protocolInfo = when {
             streamUrl.contains(".m3u8", ignoreCase = true) -> "http-get:*:application/x-mpegURL:*"
             streamUrl.contains(".mpd", ignoreCase = true) -> "http-get:*:application/dash+xml:*"
+            streamUrl.contains(".mkv", ignoreCase = true) -> "http-get:*:video/x-matroska:*"
             else -> "http-get:*:video/mp4:*"
+        }
+        val subUrl = subtitleUrl?.takeIf {
+            it.isNotBlank() && !TvHandoffSanitizer.isLocalOnlyUrl(it)
+        }
+        val subMime = when {
+            subUrl == null -> null
+            subUrl.contains(".vtt", ignoreCase = true) -> "text/vtt"
+            else -> "text/srt"
         }
 
         val didlMetadata = buildString {
             append("<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" ")
             append("xmlns:dc=\"http://purl.org/dc/elements/1.1/\" ")
-            append("xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">")
+            append("xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" ")
+            append("xmlns:sec=\"http://www.sec.co.kr/\" ")
+            append("xmlns:pv=\"http://www.pv.com/pvns/\">")
             append("<item id=\"0\" parentID=\"-1\" restricted=\"1\">")
             append("<dc:title>${xmlEscape(title.ifBlank { "Netvio Stream" })}</dc:title>")
             append("<upnp:class>object.item.videoItem</upnp:class>")
             append("<res protocolInfo=\"$protocolInfo\">${xmlEscape(streamUrl)}</res>")
+            if (subUrl != null && subMime != null) {
+                // Samsung (sec:CaptionInfoEx) + generic subtitle res for LG/others.
+                append("<sec:CaptionInfoEx sec:type=\"${if (subMime == "text/vtt") "vtt" else "srt"}\">")
+                append(xmlEscape(subUrl))
+                append("</sec:CaptionInfoEx>")
+                append("<res protocolInfo=\"http-get:*:$subMime:*\">${xmlEscape(subUrl)}</res>")
+                append("<pv:subtitleFileUri>${xmlEscape(subUrl)}</pv:subtitleFileUri>")
+                if (!subtitleLabel.isNullOrBlank()) {
+                    append("<pv:subtitleFileType>${xmlEscape(subtitleLabel)}</pv:subtitleFileType>")
+                }
+            }
             append("</item></DIDL-Lite>")
         }
 
-        val setUriBody = """
-            <?xml version="1.0" encoding="utf-8"?>
-            <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
-              <s:Body>
-                <u:SetAVTransportURI xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">
-                  <InstanceID>0</InstanceID>
-                  <CurrentURI>${xmlEscape(streamUrl)}</CurrentURI>
-                  <CurrentURIMetaData>${xmlEscape(didlMetadata)}</CurrentURIMetaData>
-                </u:SetAVTransportURI>
-              </s:Body>
-            </s:Envelope>
-        """.trimIndent()
-
+        val setUriBody = soapEnvelope(
+            "SetAVTransportURI",
+            "<InstanceID>0</InstanceID>" +
+                "<CurrentURI>${xmlEscape(streamUrl)}</CurrentURI>" +
+                "<CurrentURIMetaData>${xmlEscape(didlMetadata)}</CurrentURIMetaData>"
+        )
         val setRes = postSoapAction(
             controlUrl = controlUrl,
             action = "urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI",
@@ -271,49 +390,177 @@ object CastController {
         )
         if (setRes.isFailure) return@withContext setRes
 
-        val playBody = """
-            <?xml version="1.0" encoding="utf-8"?>
-            <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
-              <s:Body>
-                <u:Play xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">
-                  <InstanceID>0</InstanceID>
-                  <Speed>1</Speed>
-                </u:Play>
-              </s:Body>
-            </s:Envelope>
-        """.trimIndent()
-
         val playRes = postSoapAction(
             controlUrl = controlUrl,
             action = "urn:schemas-upnp-org:service:AVTransport:1#Play",
-            bodyXml = playBody
+            bodyXml = soapEnvelope("Play", "<InstanceID>0</InstanceID><Speed>1</Speed>")
         )
-        if (playRes.isSuccess) {
-            _activeCastDevice.value = if (device.controlUrl == null) device.copy(controlUrl = controlUrl) else device
+        if (playRes.isFailure) return@withContext playRes
+
+        _activeCastDevice.value = activeDevice
+        _castState.value = CastPlaybackState(isPlaying = true, positionMs = startPositionMs)
+        startPolling(activeDevice)
+
+        // Start at the phone's current position. Renderers often reject Seek
+        // until they have buffered, so retry a few times; failure to seek
+        // does not fail the cast (it just plays from the start).
+        if (startPositionMs > 3_000L) {
+            scope.launch {
+                repeat(4) { attempt ->
+                    delay(if (attempt == 0) 800L else 1_500L)
+                    if (_activeCastDevice.value?.dedupKey != activeDevice.dedupKey) return@launch
+                    if (seekDlna(activeDevice, startPositionMs).isSuccess) return@launch
+                }
+            }
         }
         playRes
     }
 
-    suspend fun stopDlnaPlayback(device: CastDevice) = withContext(Dispatchers.IO) {
-        val controlUrl = device.controlUrl?.takeIf { it.isNotBlank() } ?: return@withContext
-        val stopBody = """
+    // ---- Remote controls -------------------------------------------------
+
+    suspend fun pauseDlna(device: CastDevice? = _activeCastDevice.value): Result<Unit> {
+        val target = device ?: return Result.failure(IOException("Not casting"))
+        return avTransportAction(target, "Pause", "<InstanceID>0</InstanceID>").also {
+            if (it.isSuccess) _castState.value = _castState.value.copy(isPlaying = false)
+        }
+    }
+
+    suspend fun resumeDlna(device: CastDevice? = _activeCastDevice.value): Result<Unit> {
+        val target = device ?: return Result.failure(IOException("Not casting"))
+        return avTransportAction(target, "Play", "<InstanceID>0</InstanceID><Speed>1</Speed>").also {
+            if (it.isSuccess) _castState.value = _castState.value.copy(isPlaying = true)
+        }
+    }
+
+    suspend fun seekDlna(
+        device: CastDevice,
+        positionMs: Long
+    ): Result<Unit> = avTransportAction(
+        device, "Seek",
+        "<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>${formatRelTime(positionMs)}</Target>"
+    ).also {
+        if (it.isSuccess) _castState.value = _castState.value.copy(positionMs = positionMs)
+    }
+
+    /** Relative seek from the last polled renderer position. */
+    suspend fun seekDlnaBy(deltaMs: Long): Result<Unit> {
+        val device = _activeCastDevice.value
+            ?: return Result.failure(IOException("Not casting"))
+        val target = (_castState.value.positionMs + deltaMs).coerceAtLeast(0L)
+        return seekDlna(device, target)
+    }
+
+    suspend fun setVolumeDlna(volumePercent: Int): Result<Unit> = withContext(Dispatchers.IO) {
+        val device = _activeCastDevice.value
+            ?: return@withContext Result.failure(IOException("Not casting"))
+        val rcUrl = device.renderingControlUrl?.takeIf { it.isNotBlank() }
+            ?: fetchUpnpDescription(device.location)?.renderingControlUrl
+            ?: return@withContext Result.failure(
+                IOException("${device.name} does not expose volume control")
+            )
+        if (device.renderingControlUrl.isNullOrBlank()) {
+            _activeCastDevice.value = device.copy(renderingControlUrl = rcUrl)
+        }
+        val clamped = volumePercent.coerceIn(0, 100)
+        val body = """
             <?xml version="1.0" encoding="utf-8"?>
             <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
               <s:Body>
-                <u:Stop xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">
-                  <InstanceID>0</InstanceID>
-                </u:Stop>
+                <u:SetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1">
+                  <InstanceID>0</InstanceID><Channel>Master</Channel>
+                  <DesiredVolume>$clamped</DesiredVolume>
+                </u:SetVolume>
               </s:Body>
             </s:Envelope>
         """.trimIndent()
+        postSoapAction(
+            controlUrl = rcUrl,
+            action = "urn:schemas-upnp-org:service:RenderingControl:1#SetVolume",
+            bodyXml = body
+        ).also {
+            if (it.isSuccess) _castState.value = _castState.value.copy(volume = clamped)
+        }
+    }
+
+    /** Current renderer position in ms, or null when it cannot be read. */
+    suspend fun getDlnaPositionMs(device: CastDevice): Long? = withContext(Dispatchers.IO) {
+        val controlUrl = device.controlUrl?.takeIf { it.isNotBlank() } ?: return@withContext null
+        val xml = postSoapForBody(
+            controlUrl = controlUrl,
+            action = "urn:schemas-upnp-org:service:AVTransport:1#GetPositionInfo",
+            bodyXml = soapEnvelope("GetPositionInfo", "<InstanceID>0</InstanceID>")
+        ) ?: return@withContext null
+        parseRelTime(tagValue(xml, "RelTime"))
+    }
+
+    private fun startPolling(device: CastDevice) {
+        pollJob?.cancel()
+        pollJob = scope.launch {
+            while (isActive && _activeCastDevice.value?.dedupKey == device.dedupKey) {
+                delay(2_000L)
+                val controlUrl = device.controlUrl ?: break
+                val posXml = postSoapForBody(
+                    controlUrl,
+                    "urn:schemas-upnp-org:service:AVTransport:1#GetPositionInfo",
+                    soapEnvelope("GetPositionInfo", "<InstanceID>0</InstanceID>")
+                )
+                val transportXml = postSoapForBody(
+                    controlUrl,
+                    "urn:schemas-upnp-org:service:AVTransport:1#GetTransportInfo",
+                    soapEnvelope("GetTransportInfo", "<InstanceID>0</InstanceID>")
+                )
+                if (posXml == null && transportXml == null) continue
+                val state = tagValue(transportXml.orEmpty(), "CurrentTransportState")
+                _castState.value = _castState.value.copy(
+                    isPlaying = when (state?.uppercase()) {
+                        "PLAYING", "TRANSITIONING" -> true
+                        "PAUSED_PLAYBACK", "STOPPED", "NO_MEDIA_PRESENT" -> false
+                        else -> _castState.value.isPlaying
+                    },
+                    positionMs = parseRelTime(tagValue(posXml.orEmpty(), "RelTime"))
+                        ?: _castState.value.positionMs,
+                    durationMs = parseRelTime(tagValue(posXml.orEmpty(), "TrackDuration"))
+                        ?: _castState.value.durationMs
+                )
+            }
+        }
+    }
+
+    private suspend fun avTransportAction(
+        device: CastDevice,
+        actionName: String,
+        innerXml: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val controlUrl = device.controlUrl?.takeIf { it.isNotBlank() }
+            ?: return@withContext Result.failure(IOException("Not casting"))
+        postSoapAction(
+            controlUrl = controlUrl,
+            action = "urn:schemas-upnp-org:service:AVTransport:1#$actionName",
+            bodyXml = soapEnvelope(actionName, innerXml)
+        )
+    }
+
+    suspend fun stopDlnaPlayback(device: CastDevice) = withContext(Dispatchers.IO) {
+        val controlUrl = device.controlUrl?.takeIf { it.isNotBlank() } ?: return@withContext
         runCatching {
             postSoapAction(
                 controlUrl = controlUrl,
                 action = "urn:schemas-upnp-org:service:AVTransport:1#Stop",
-                bodyXml = stopBody
+                bodyXml = soapEnvelope("Stop", "<InstanceID>0</InstanceID>")
             )
         }
     }
+
+    private fun soapEnvelope(actionName: String, innerXml: String): String = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+          <s:Body>
+            <u:$actionName xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">
+              $innerXml
+            </u:$actionName>
+          </s:Body>
+        </s:Envelope>
+    """.trimIndent()
 
     private fun postSoapAction(controlUrl: String, action: String, bodyXml: String): Result<Unit> {
         return try {
@@ -335,6 +582,47 @@ object CastController {
         }
     }
 
+    private fun postSoapForBody(controlUrl: String, action: String, bodyXml: String): String? {
+        return try {
+            val req = Request.Builder()
+                .url(controlUrl)
+                .header("Content-Type", "text/xml; charset=\"utf-8\"")
+                .header("SOAPACTION", "\"$action\"")
+                .post(bodyXml.toRequestBody(soapMediaType))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string() else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    internal fun formatRelTime(positionMs: Long): String {
+        val totalSec = (positionMs.coerceAtLeast(0L)) / 1000L
+        return String.format(
+            java.util.Locale.US, "%d:%02d:%02d",
+            totalSec / 3600, (totalSec % 3600) / 60, totalSec % 60
+        )
+    }
+
+    internal fun parseRelTime(raw: String?): Long? {
+        val v = raw?.trim()?.takeIf { it.isNotBlank() && !it.startsWith("NOT_IMPLEMENTED") }
+            ?: return null
+        val parts = v.split(":")
+        if (parts.size != 3) return null
+        val h = parts[0].toLongOrNull() ?: return null
+        val m = parts[1].toLongOrNull() ?: return null
+        val secParts = parts[2].split(".")
+        val s = secParts[0].toLongOrNull() ?: return null
+        val ms = secParts.getOrNull(1)?.padEnd(3, '0')?.take(3)?.toLongOrNull() ?: 0L
+        return ((h * 3600 + m * 60 + s) * 1000L) + ms
+    }
+
+    private fun tagValue(xml: String, tag: String): String? =
+        Regex("(?is)<(?:[^:>]+:)?$tag>\\s*([^<]+?)\\s*</(?:[^:>]+:)?$tag>")
+            .find(xml)?.groupValues?.get(1)?.let(::xmlUnescape)
+
     internal fun xmlEscape(value: String): String = buildString(value.length) {
         for (ch in value) {
             when (ch) {
@@ -349,23 +637,38 @@ object CastController {
     }
 
     private fun xmlUnescape(value: String): String = value
-        .replace("&amp;", "&")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
         .replace("&apos;", "'")
+        .replace("&amp;", "&")
 
     fun selectDevice(device: CastDevice?) {
         _activeCastDevice.value = device
+        if (device == null) {
+            pollJob?.cancel()
+            _castState.value = CastPlaybackState()
+        }
     }
 
-    fun disconnect() {
+    /**
+     * Stops the renderer and reports its last position via [onResumePosition]
+     * so local playback can resume where the TV left off.
+     */
+    fun disconnect(onResumePosition: ((Long) -> Unit)? = null) {
         val prev = _activeCastDevice.value
+        val lastKnownPosition = _castState.value.positionMs
         _activeCastDevice.value = null
+        pollJob?.cancel()
+        _castState.value = CastPlaybackState()
         if (prev != null && !prev.controlUrl.isNullOrBlank()) {
             scope.launch {
+                val pos = getDlnaPositionMs(prev) ?: lastKnownPosition
                 stopDlnaPlayback(prev)
+                if (pos > 0L) withContext(Dispatchers.Main) { onResumePosition?.invoke(pos) }
             }
+        } else if (lastKnownPosition > 0L) {
+            onResumePosition?.invoke(lastKnownPosition)
         }
     }
 }

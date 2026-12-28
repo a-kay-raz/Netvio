@@ -38,7 +38,11 @@ data class DownloadItem(
     val episodeNumber: Int? = null,
     val isM3u8: Boolean = false,
     val container: com.netvio.core.model.StreamContainer = if (isM3u8) com.netvio.core.model.StreamContainer.HLS else com.netvio.core.model.StreamContainer.AUTO,
-    val trackers: List<String> = emptyList()
+    val trackers: List<String> = emptyList(),
+    /** External subtitle captured with the download, for offline playback. */
+    val subtitleUrl: String? = null,
+    val subtitleLabel: String? = null,
+    val subtitleLocalPath: String? = null
 )
 
 data class StorageStats(

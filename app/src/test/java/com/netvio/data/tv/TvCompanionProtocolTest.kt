@@ -226,7 +226,9 @@ class TvCompanionProtocolTest {
         assertEquals("Projector", absName)
         assertEquals("http://192.168.1.25:5555/ctl/AVT", absUrl)
 
-        assertEquals(null to null, CastController.parseUpnpDeviceDescription("", "http://192.168.1.25/desc.xml"))
+        val blank = CastController.parseUpnpDeviceDescription("", "http://192.168.1.25/desc.xml")
+        assertNull(blank.friendlyName)
+        assertNull(blank.controlUrl)
 
         val noAvtXml = """
             <root><device><friendlyName>Speaker Only</friendlyName>

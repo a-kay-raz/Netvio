@@ -462,7 +462,9 @@ class DownloadRepository private constructor(private val context: Context) {
     fun startDownload(
         detail: MediaDetail,
         episode: EpisodeItem? = null,
-        option: DownloadOption
+        option: DownloadOption,
+        subtitleUrl: String? = null,
+        subtitleLabel: String? = null
     ) {
         val id = if (episode != null) {
             "${detail.id}_s${episode.seasonNumber}e${episode.episodeNumber}"
@@ -509,7 +511,9 @@ class DownloadRepository private constructor(private val context: Context) {
             episodeNumber = episode?.episodeNumber,
             isM3u8 = option.isM3u8,
             container = option.container,
-            trackers = option.trackers
+            trackers = option.trackers,
+            subtitleUrl = subtitleUrl?.takeIf { it.isNotBlank() },
+            subtitleLabel = subtitleLabel?.takeIf { it.isNotBlank() }
         )
 
         _downloads.update { current ->
@@ -684,7 +688,12 @@ class DownloadRepository private constructor(private val context: Context) {
             container = streamSource.container,
             trackers = streamSource.trackers
         )
-        startDownload(detail, episode, option)
+        val subtitle = streamSource.subtitles.firstOrNull { it.url.isNotBlank() }
+        startDownload(
+            detail, episode, option,
+            subtitleUrl = subtitle?.url,
+            subtitleLabel = subtitle?.language
+        )
     }
 
     fun pauseDownload(id: String) {

@@ -115,6 +115,7 @@ fun PlaybackSettingsPage(
     val bufferSizeMb by viewModel.bufferSizeMb.collectAsState()
     val hardwareAccel by viewModel.hardwareAcceleration.collectAsState()
     val smartFailover by viewModel.smartFailover.collectAsState()
+    val backgroundAudio by viewModel.backgroundAudio.collectAsState()
     val audioPassthrough by viewModel.audioPassthrough.collectAsState()
     val preferredAudioLanguage by viewModel.preferredAudioLanguage.collectAsState()
     val preferredSubtitleLanguage by viewModel.preferredSubtitleLanguage.collectAsState()
@@ -176,7 +177,7 @@ fun PlaybackSettingsPage(
         listOf(
             PopoverOption(CaptionFontStyle.SANS, "Clean Sans", "Modern crisp movie subtitles"),
             PopoverOption(CaptionFontStyle.SERIF, "Cinema Serif", "Classic arthouse editorial look"),
-            PopoverOption(CaptionFontStyle.CONDENSED, "Condensed", "Bold tight theatrical style"),
+            PopoverOption(CaptionFontStyle.CONDENSED, "Tight Sans", "Tight theatrical style"),
             PopoverOption(CaptionFontStyle.MONO, "Typewriter", "Clean closed-caption mono")
         )
     }
@@ -432,6 +433,15 @@ fun PlaybackSettingsPage(
             hazeState = hazeState
         )
 
+        // 4b. Background Audio Row
+        OpenSettingsToggleRow(
+            title = "Background audio",
+            subtitle = "Keep playing audio when you leave the app",
+            checked = backgroundAudio,
+            onCheckedChange = { viewModel.setBackgroundAudio(it) },
+            hazeState = hazeState
+        )
+
         // 5. Audio Passthrough Row
         OpenSettingsToggleRow(
             title = "Audio passthrough",
@@ -632,9 +642,9 @@ fun PlaybackSettingsPage(
             }
         )
 
-        // 3. Bold Weight Toggle
+        // 3. Strong Weight Toggle
         OpenSettingsToggleRow(
-            title = "Bold caption text",
+            title = "Strong caption text",
             subtitle = "Makes dialogue thicker and easier to scan",
             checked = captionStyle.isBold,
             onCheckedChange = { viewModel.setCaptionBold(it) },
@@ -907,7 +917,7 @@ fun PlaybackSettingsPage(
         if (showResetDialog) {
             NetvioGlassDialog(
                 title = "Reset playback defaults?",
-                message = "This will return video stream quality, buffer memory allocation, seek jump intervals, countdown automations, and closed-caption styles to their original defaults.",
+                message = "This will return the player engine (MPV), decoder modes, stream quality and result ordering, buffer size, hardware acceleration, smart failover, background audio, audio passthrough and decoder, preferred languages, P2P streams, seek interval, autoplay / skip / countdown automation, external subtitles, and caption styles to their original defaults.",
                 confirmText = "Reset defaults",
                 dismissText = "Cancel",
                 onConfirm = {

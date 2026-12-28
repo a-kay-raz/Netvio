@@ -74,6 +74,9 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
     private val _smartFailover = MutableStateFlow(false)
     val smartFailover: StateFlow<Boolean> = _smartFailover.asStateFlow()
 
+    private val _backgroundAudio = MutableStateFlow(false)
+    val backgroundAudio: StateFlow<Boolean> = _backgroundAudio.asStateFlow()
+
     private val _audioPassthrough = MutableStateFlow(false)
     val audioPassthrough: StateFlow<Boolean> = _audioPassthrough.asStateFlow()
 
@@ -119,6 +122,12 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
         viewModelScope.launch { prefs.playbackBufferSizeMb.collect { _bufferSizeMb.value = it } }
         viewModelScope.launch { prefs.hardwareAccelerationEnabled.collect { _hardwareAcceleration.value = it } }
         viewModelScope.launch { prefs.smartFailoverEnabled.collect { _smartFailover.value = it } }
+        viewModelScope.launch {
+            prefs.backgroundAudioEnabled.collect {
+                _backgroundAudio.value = it
+                com.netvio.ui.player.BackgroundPlaybackController.setEnabled(it)
+            }
+        }
         viewModelScope.launch { prefs.audioPassthroughEnabled.collect { _audioPassthrough.value = it } }
         viewModelScope.launch {
             prefs.audioDecoderMode.collect {
@@ -285,6 +294,12 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
         viewModelScope.launch { prefs.setSmartFailoverEnabled(enabled) }
     }
 
+    fun setBackgroundAudio(enabled: Boolean) {
+        _backgroundAudio.value = enabled
+        com.netvio.ui.player.BackgroundPlaybackController.setEnabled(enabled)
+        viewModelScope.launch { prefs.setBackgroundAudioEnabled(enabled) }
+    }
+
     fun setAudioPassthrough(enabled: Boolean) {
         _audioPassthrough.value = enabled
         viewModelScope.launch { prefs.setAudioPassthroughEnabled(enabled) }
@@ -414,6 +429,16 @@ class PlaybackSettingsViewModel(application: Application) : AndroidViewModel(app
     }
 
     fun resetDefaults() {
+        // Engine + decoder prefs live outside this VM's state;
+        // reset them too so the dialog text stays accurate.
+        viewModelScope.launch {
+            prefs.setPlayerEngine(PreferencesRepository.ENGINE_MPV)
+            prefs.setDecoderModeMpv(PreferencesRepository.DECODER_AUTO)
+            prefs.setPlayerDecoderMode(
+                com.netvio.ui.player.VideoDecoderMode.AUTO.prefValue
+            )
+        }
+        setBackgroundAudio(false)
         setDefaultQuality("Auto")
         setBufferSizeMb(50)
         setHardwareAcceleration(true)

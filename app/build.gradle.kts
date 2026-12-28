@@ -16,10 +16,13 @@ android {
         targetSdk = 35
         versionCode = 28
         versionName = "1.9.10"
-        // English-only app: drop library locale resources.
-        resConfigs("en")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // English-only app: drop library locale resources.
+    androidResources {
+        localeFilters += "en"
     }
 
     // Separate APK per ABI (arm64-v8a + armeabi-v7a), no universal APK.

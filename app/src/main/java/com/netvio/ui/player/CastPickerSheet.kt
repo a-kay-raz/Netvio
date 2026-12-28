@@ -69,6 +69,8 @@ fun CastPickerSheet(
     onDismiss: () -> Unit,
     handoffContext: TvHandoffPayload? = null,
     onPlaybackHandedOffToTv: (() -> Unit)? = null,
+    /** Called with the TV's last position on DLNA disconnect so local playback resumes there. */
+    onResumeLocalPlayback: ((Long) -> Unit)? = null,
     onOpenTvRemote: ((TvDevice?) -> Unit)? = null,
     isOverVideo: Boolean = true
 ) {
@@ -80,6 +82,7 @@ fun CastPickerSheet(
     val discoveredDevices by CastController.discoveredDevices.collectAsState()
     val activeDevice by CastController.activeCastDevice.collectAsState()
     val scanError by CastController.scanError.collectAsState()
+    val castState by CastController.castState.collectAsState()
 
     val tvManager = remember { TvCompanionManager.getInstance(context) }
     val tvConnectionState by tvManager.connectionState.collectAsState()
@@ -160,7 +163,7 @@ fun CastPickerSheet(
 
             // Active DLNA Cast Banner if connected
             if (activeDevice != null) {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = Dimens.spacing12)
@@ -197,7 +200,11 @@ fun CastPickerSheet(
                                 .playerPressable(
                                     role = Role.Button,
                                     onClickLabel = "Disconnect",
-                                    onClick = { CastController.disconnect() }
+                                    onClick = {
+                                        CastController.disconnect { posMs ->
+                                            onResumeLocalPlayback?.invoke(posMs)
+                                        }
+                                    }
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
@@ -214,6 +221,53 @@ fun CastPickerSheet(
                                     maxLines = 1,
                                     softWrap = false
                                 )
+                            }
+                        }
+                    }
+                    // DLNA remote controls: play/pause, seek, volume, position
+                    Spacer(modifier = Modifier.height(Dimens.spacing8))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (castState.durationMs > 0L) {
+                                "${CastController.formatRelTime(castState.positionMs)} / ${CastController.formatRelTime(castState.durationMs)}"
+                            } else {
+                                CastController.formatRelTime(castState.positionMs)
+                            },
+                            color = NetvioColors.TextWhite72,
+                            style = PlayerTokens.SheetSubtitle.tabularNumbers(),
+                            maxLines = 1
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            CastRemoteButton(label = "-10s") {
+                                coroutineScope.launch { CastController.seekDlnaBy(-10_000L) }
+                            }
+                            CastRemoteButton(label = if (castState.isPlaying) "Pause" else "Play") {
+                                coroutineScope.launch {
+                                    if (castState.isPlaying) CastController.pauseDlna()
+                                    else CastController.resumeDlna()
+                                }
+                            }
+                            CastRemoteButton(label = "+10s") {
+                                coroutineScope.launch { CastController.seekDlnaBy(10_000L) }
+                            }
+                            CastRemoteButton(label = "Vol -") {
+                                coroutineScope.launch {
+                                    CastController.setVolumeDlna((castState.volume ?: 50) - 10)
+                                        .onFailure { snackbarController.show(it.message ?: "Volume not supported on this TV") }
+                                }
+                            }
+                            CastRemoteButton(label = "Vol +") {
+                                coroutineScope.launch {
+                                    CastController.setVolumeDlna((castState.volume ?: 50) + 10)
+                                        .onFailure { snackbarController.show(it.message ?: "Volume not supported on this TV") }
+                                }
                             }
                         }
                     }
@@ -549,6 +603,10 @@ fun CastPickerSheet(
             CastPickerExternalPlayersSection(
                 streamSource = streamSource,
                 mediaTitle = mediaTitle,
+                positionMs = handoffContext?.positionMs ?: 0L,
+                subtitleUrl = handoffContext?.subtitleUrl,
+                subtitleLabel = handoffContext?.subtitleLabel,
+                onLaunched = onPlaybackHandedOffToTv,
                 onDismiss = onDismiss,
             )
 
@@ -563,6 +621,9 @@ fun CastPickerSheet(
                 onSendingChange = { isSendingToTv = it },
                 streamSource = streamSource,
                 mediaTitle = mediaTitle,
+                positionMs = handoffContext?.positionMs ?: 0L,
+                subtitleUrl = handoffContext?.subtitleUrl,
+                subtitleLabel = handoffContext?.subtitleLabel,
                 onPlaybackHandedOffToTv = onPlaybackHandedOffToTv,
                 onDismiss = onDismiss,
             )
@@ -627,6 +688,10 @@ fun CastPickerSheet(
 private fun CastPickerExternalPlayersSection(
     streamSource: StreamSource?,
     mediaTitle: String,
+    positionMs: Long = 0L,
+    subtitleUrl: String? = null,
+    subtitleLabel: String? = null,
+    onLaunched: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -657,6 +722,10 @@ private fun CastPickerExternalPlayersSection(
                                 streamSource = streamSource,
                                 title = mediaTitle,
                                 playerOption = player,
+                                positionMs = positionMs,
+                                subtitleUrl = subtitleUrl,
+                                subtitleLabel = subtitleLabel,
+                                onLaunched = onLaunched,
                                 onError = { msg -> snackbarController.show(msg) }
                             )
                             if (launched) onDismiss()
@@ -717,6 +786,9 @@ private fun CastPickerDlnaSection(
     onSendingChange: (Boolean) -> Unit,
     streamSource: StreamSource?,
     mediaTitle: String,
+    positionMs: Long = 0L,
+    subtitleUrl: String? = null,
+    subtitleLabel: String? = null,
     onPlaybackHandedOffToTv: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
@@ -772,7 +844,10 @@ private fun CastPickerDlnaSection(
                                 val res = CastController.castToDlnaDevice(
                                     device = device,
                                     streamUrl = streamSource.url,
-                                    title = mediaTitle
+                                    title = mediaTitle,
+                                    startPositionMs = positionMs,
+                                    subtitleUrl = subtitleUrl,
+                                    subtitleLabel = subtitleLabel
                                 )
                                 onSendingChange(false)
                                 res.fold(
@@ -832,6 +907,36 @@ private fun CastPickerDlnaSection(
                     modifier = Modifier.size(Dimens.iconS)
                 )
             }
+        }
+    }
+}
+
+
+@Composable
+private fun CastRemoteButton(label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minHeight = Dimens.minTouchTarget)
+            .playerPressable(
+                role = Role.Button,
+                onClickLabel = label,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .videoOverlayGlass(shape = PlayerTokens.RadiusPill)
+                .padding(horizontal = Dimens.spacing12, vertical = Dimens.spacing8),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                color = NetvioColors.TextWhite88,
+                style = PlayerTokens.PillText,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }
