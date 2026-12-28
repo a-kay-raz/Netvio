@@ -94,9 +94,12 @@ class Cs3AddonsViewModel(application: Application) : AndroidViewModel(applicatio
     fun addRepo(url: String, onResult: (Boolean, String?) -> Unit) {
         viewModelScope.launch {
             val trimmed = url.trim()
-            if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+            if (!trimmed.startsWith("http://", ignoreCase = true) &&
+                !trimmed.startsWith("https://", ignoreCase = true) &&
+                !trimmed.startsWith("cloudstreamrepo://", ignoreCase = true)
+            ) {
                 withContext(Dispatchers.Main) {
-                    onResult(false, "Invalid URL: Must start with http:// or https://")
+                    onResult(false, "Invalid URL: Must start with https:// or cloudstreamrepo://")
                 }
                 return@launch
             }

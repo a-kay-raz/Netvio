@@ -280,6 +280,10 @@ object Cs3Manager {
     // case collapse to one entry.
     private fun canonicalRepoUrl(rawUrl: String): String {
         var url = rawUrl.trim()
+            .replace(
+                Regex("^cloudstreamrepo://(?=https?://)", RegexOption.IGNORE_CASE),
+                "",
+            )
             .replace(Regex("^cloudstreamrepo://", RegexOption.IGNORE_CASE), "https://")
             .replace(Regex("#.*$"), "")
         if (url.isNotEmpty() && !Regex("^https?://", RegexOption.IGNORE_CASE)
