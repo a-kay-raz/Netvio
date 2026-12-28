@@ -711,7 +711,7 @@ fun HomeScreen(
                                     // TMDB/provider rails only: a CS3/addon row titled e.g. "Action"
                                     // must keep its own catalog View-all, never a TMDB discover page.
                                     onOpenCatalogRail != null &&
-                                        (row.catalogKey == null || row.catalogKey.startsWith("tmdb:")) &&
+                                        (row.catalogKey?.startsWith("tmdb:") != false) &&
                                         viewModel.canOpenRailSubPage(row.title)
                                 }
                                 if (row.items.isEmpty()) {
