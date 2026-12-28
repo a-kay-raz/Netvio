@@ -927,6 +927,9 @@ class PlayerViewModel(
     fun getEngine(): PlayerEngine? = engine
 
     fun onTrimMemory(level: Int) {
+        com.netvio.core.logs.NetvioLog.playerEvent(
+            "Trim memory level=$level"
+        )
         engine?.onTrimMemory(level)
     }
 
@@ -1470,6 +1473,10 @@ class PlayerViewModel(
     }
 
     private fun onEngineEnded() {
+        com.netvio.core.logs.NetvioLog.playerEvent(
+            "Engine ended pos=${engine?.positionMs?.value} " +
+                "dur=${engine?.durationMs?.value}"
+        )
         stopBackgroundAudioService()
         _uiState.update { it.copy(isBuffering = false, isPlaying = false) }
         val isOfflineEnded = activePlaybackIsOffline ||
@@ -6762,6 +6769,10 @@ class PlayerViewModel(
         tickerJob?.cancel()
         tickerJob = viewModelScope.launch {
             while (isActive) {
+              // A ticker exception must never kill the
+              // process mid-playback (both engines share
+              // this loop): log it and keep ticking.
+              try {
                 val live = engine
                 if (live != null) {
                     val pos = live.positionMs.value.coerceAtLeast(0L)
@@ -7256,11 +7267,22 @@ class PlayerViewModel(
                     else -> 500L
                 }
                 delay(delayMs)
+              } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+              } catch (e: Throwable) {
+                com.netvio.core.logs.NetvioLog.playerError(
+                    "Ticker error: ${e.javaClass.simpleName} ${e.message}"
+                )
+                delay(500L)
+              }
             }
         }
     }
 
     private fun triggerFailover(reason: String = "Buffering stalled") {
+        com.netvio.core.logs.NetvioLog.playerEvent(
+            "Failover trigger: $reason"
+        )
         if (userExplicitServerSelection) {
             _uiState.update {
                 it.copy(
@@ -8187,6 +8209,7 @@ class PlayerViewModel(
 
     fun onExitPlayer() {
         if (!hasExitedPlayer.compareAndSet(false, true)) return
+        com.netvio.core.logs.NetvioLog.playerEvent("Player exit")
         backgroundPlaybackActive = false
         stopBackgroundAudioService()
         BackgroundPlaybackController.clearCallbacks()
