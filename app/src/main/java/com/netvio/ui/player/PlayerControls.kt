@@ -1932,8 +1932,12 @@ fun PlayerBottomControls(
                                 if (isDecoderExpanded) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = Dimens.spacing4),
-                                        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing4)
+                                        // Equal 3dp inset on every side:
+                                        // 36dp chip + 3dp top/bottom =
+                                        // 42dp pill, chip radius 18dp is
+                                        // concentric with pill radius 21dp.
+                                        modifier = Modifier.padding(3.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
                                         // MPV: HW+ / HW / SW / Auto.
                                         // Exo: SW / HW only.
@@ -1959,6 +1963,10 @@ fun PlayerBottomControls(
                                             Box(
                                                 modifier = Modifier
                                                     .height(36.dp)
+                                                    // Min width + wider padding
+                                                    // keep short labels (HW/SW)
+                                                    // a pill, not a circle.
+                                                    .widthIn(min = 52.dp)
                                                     .playerPressable(
                                                         isWhiteElement = isSelected,
                                                         role = Role.Button,
@@ -1969,7 +1977,7 @@ fun PlayerBottomControls(
                                                     }
                                                     .clip(PlayerTokens.RadiusPill)
                                                     .background(if (isSelected) Color.White else Color.Transparent)
-                                                    .padding(horizontal = Dimens.spacing8),
+                                                    .padding(horizontal = Dimens.spacing12),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
