@@ -720,7 +720,7 @@ class PlayerViewModel(
         }
     } catch (_: Throwable) {
         if (kind == EngineKind.MPV) {
-            VideoDecoderMode.HARDWARE_PLUS
+            VideoDecoderMode.AUTO
         } else {
             VideoDecoderMode.HARDWARE
         }

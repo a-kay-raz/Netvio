@@ -1640,9 +1640,8 @@ class PreferencesRepository private constructor(private val context: Context) {
             when (preferences[PreferencesKeys.DECODER_MODE_MPV]) {
                 DECODER_AUTO, DECODER_HW, DECODER_HW_PLUS, DECODER_SW ->
                     preferences[PreferencesKeys.DECODER_MODE_MPV]!!
-                // No stored pick: HW+ (zero-copy), matching StremBox's
-                // derivation where the legacy HW switch defaulted on.
-                else -> DECODER_HW_PLUS
+                // No stored pick: AUTO (plain MPV default path).
+                else -> DECODER_AUTO
             }
         }
         .distinctUntilChanged()
@@ -2387,7 +2386,7 @@ class PreferencesRepository private constructor(private val context: Context) {
             settings["decoderModeMpv"]?.let {
                 prefs[PreferencesKeys.DECODER_MODE_MPV] = when (it) {
                     DECODER_AUTO, DECODER_HW, DECODER_HW_PLUS, DECODER_SW -> it
-                    else -> DECODER_HW_PLUS
+                    else -> DECODER_AUTO
                 }
             }
             settings["preferred_audio_language"]?.takeIf { it.isNotBlank() }?.let {
