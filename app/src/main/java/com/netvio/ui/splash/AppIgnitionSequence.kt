@@ -304,10 +304,10 @@ private fun buildNFacetPaths(size: Size, densityPx: Float): NFacetPaths {
     val isCompact = !isLandscape && !isTablet && wDp <= 368f
 
     val svgWDp = when {
-        isTablet -> 112f
-        isLandscape -> 84f
-        isCompact -> 88f
-        else -> 96f
+        isTablet -> 99f
+        isLandscape -> 74f
+        isCompact -> 77f
+        else -> 84f
     }
     val svgHDp = svgWDp * (AppIgnitionTokens.VB_H / AppIgnitionTokens.VB_W)
     val wmGapDp = when {
