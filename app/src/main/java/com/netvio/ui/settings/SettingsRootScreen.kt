@@ -49,6 +49,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.History
@@ -849,6 +850,12 @@ fun SettingsRootScreen(
                                 title = SettingsPage.Logs.title,
                                 icon = SettingsPage.Logs.icon,
                                 onClick = { onNavigateToPage(SettingsPage.Logs.route) }
+                            )
+                            SettingsSlabDivider(color = ambientDivider)
+                            SettingsChevronRow(
+                                title = "Open-source licenses",
+                                icon = Icons.Outlined.Description,
+                                onClick = { onNavigateToPage("settings/about/licenses") }
                             )
                         }
                     }

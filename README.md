@@ -55,7 +55,7 @@
 > **Netvio** is a modern, open-source Android app for discovering, organizing, tracking, and **playing movies, TV series, and anime**.
 > Built with Kotlin & Jetpack Compose with **Liquid & Frosted Obsidian Glass**, smooth spring motion, and zero clutter — **Indian-first Home rows** (Top 10 Today, Popular Indian Web Series, Top Rated Indian Cinema, plus anime rows) out of the box, and every row under your control in the **Catalog Manager**.
 >
-> One playback engine (**Exo**), **CS3 providers + Stremio addons** you install yourself, stream results ordered by **your own Stream selection rules**, and a built-in **Diagnostics** page with separate Player and App logs. English only, no donation prompts, no in-app updater — just the app.
+> One playback engine (**mpvEx / libmpv**), **CS3 providers + Stremio addons** you install yourself, stream results ordered by **your own Stream selection rules**, and a built-in **Diagnostics** page with separate Player and App logs. English only, no donation prompts, no in-app updater — just the app.
 >
 > Netvio is an **unofficial fork** of the open-source [Euthopiar](https://github.com/TheARCreactorGUY/Euthopiar) project by **TheARCreactorGUY** — see [Disclaimer](#-disclaimer) and [Credits](#-credits).
 
@@ -90,8 +90,8 @@
 <tr>
 <td width="50%" valign="top">
 
-### ▶️ Player Engine — Exo
-ExoPlayer (Media3) with NextLib FFmpeg decoders. Decoder choice (hardware acceleration or software), dialogue boost, Night mode, default volume lift, audio & subtitle track selection, speed control, Picture-in-Picture, and offline download playback. Source switches keep your exact position.
+### ▶️ Player Engine — mpvEx
+libmpv playback with hardware decoding, dialogue boost, Night mode, audio & subtitle track selection, speed control, Picture-in-Picture, and offline download playback. Source switches keep your exact position.
 
 ### 🎯 Choose Stream, Your Rules
 Long-press Play to open the **Choose Stream** sheet — every source grouped by provider with a **CS3 / Addon chip** on each group and a filter bar (provider / audio / quality). Results are ordered by your **Stream selection** configuration (max size, source type, order, quality), and the Play button auto-picks by the same rules. Wrong-title, wrong-episode, trailer/sample, and duplicate links are filtered out before they reach you.
@@ -121,7 +121,7 @@ A full subtitle studio — search and attach external subtitles, adjust timing o
 Sync your **watch history, episode progress, watchlists, custom lists, and preferences** across devices with account sync plus two-way **Simkl** tracking. *(Trakt sync is currently under maintenance.)*
 
 ### 📚 Custom Lists & Profiles
-Organize your library into personal collections with multi-profile support, PIN lock, and Kid-Safe mode for the whole household.
+Organize your library into personal collections with a single profile with PIN lock.
 
 ### 📺 Phone ↔ Android TV Companion
 Pair with your Android TV over local Wi-Fi for remote navigation, phone keyboard input, and synced tracking lists.
@@ -156,7 +156,7 @@ flowchart LR
     A([📱 Netvio]) -->|installs providers| B[🔌 CS3 & Addons]
     B --> C[(🌐 Your Providers)]
     C -->|catalogs, metadata & streams| A
-    A --> D[▶️ Exo Player]
+    A --> D[▶️ mpvEx Player]
     style A fill:#E50914,stroke:#fff,color:#fff
     style B fill:#141414,stroke:#E50914,color:#fff
     style C fill:#141414,stroke:#E50914,color:#fff
@@ -219,7 +219,7 @@ cd Netvio
 ## 🗺️ Roadmap
 
 - [x] 🏠 Editorial home with vertical Hero rail, Top 10 & Indian TMDB catalogs
-- [x] ▶️ Exo player engine with hardware/software decoder choice
+- [x] ▶️ mpvEx player engine with hardware decoding
 - [x] 🔌 CS3 provider support + Stremio addon support
 - [x] 🎯 Choose Stream sheet ordered by your Stream selection rules, wrong links filtered
 - [x] 💬 Caption studio with external subtitle search
@@ -305,8 +305,7 @@ The Android TV version is **Coming Soon** — stay tuned! The phone app already 
 Netvio stands on the shoulders of the official project and its author — full credit where it is due:
 
 - **[TheARCreactorGUY](https://github.com/TheARCreactorGUY)** — creator and maintainer of **[Euthopiar](https://github.com/TheARCreactorGUY/Euthopiar)**, the original open-source project Netvio is forked from. The core app, design, and most features originate from their work. Thank you! 🙏
-- **[AndroidX Media3 ExoPlayer](https://github.com/androidx/media)** — the second playback engine.
-- **[NextLib](https://github.com/anilbeesetti/nextlib)** — FFmpeg extension for Media3 (wide codec support in the Exo engine).
+- **[mpvEx](https://github.com/marlboro-advance/mpvEx)** — libmpv playback engine.
 - **[CloudStream](https://github.com/recloudstream/cloudstream)** — the CS3 provider format and runtime Netvio is compatible with.
 - **[TMDB](https://www.themoviedb.org/)** — movie, series, and anime metadata and artwork.
 - **[Simkl](https://simkl.com/)** — tracking sync service.

@@ -8475,7 +8475,16 @@ class PlayerViewModel(
         // Play auto-plays and failover tries next. Cloud download
         // streams stay strictly at the bottom (manual pick only).
         val (cloud, playable) = tier1Deduped.partition { it.isCloudStream }
-        return (rankServerOptions(playable) + rankServerOptions(cloud))
+        fun ranked(options: List<ServerSourceOption>): List<ServerSourceOption> {
+            val rankedOptions = rankServerOptions(options)
+            return if (hasDebrid && debridStreamsFirst) {
+                val (cached, rest) = rankedOptions.partition { it.isCached }
+                cached + rest
+            } else {
+                rankedOptions
+            }
+        }
+        return (ranked(playable) + ranked(cloud))
             .distinctBy { it.id }
     }
 

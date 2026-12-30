@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -407,6 +408,7 @@ class HomeViewModel(
         heroLogoBackfillJob?.cancel()
 
         if (provider == com.netvio.core.model.StreamingProvider.ALL) {
+            viewModelScope.launch { preferencesRepository.setSelectedStreamingProviderId(provider.id) }
             _selectedStreamingProvider.value = com.netvio.core.model.StreamingProvider.ALL
             _isProviderLoading.value = false
             providerCatalogRows = emptyList()
@@ -490,6 +492,7 @@ class HomeViewModel(
                     })
                 }
                 providerHeroItems = finalHeroes
+                preferencesRepository.setSelectedStreamingProviderId(provider.id)
                 _selectedStreamingProvider.value = provider
                 computedTabs = computeHomeTabs(providerCatalogRows)
                 if (_selectedTab.value !in computedTabs) _selectedTab.value = HomeFilterTab.ALL
@@ -586,6 +589,16 @@ class HomeViewModel(
 
     init {
         com.netvio.core.util.TmdbHomeDiscoveryClient.initDiskCache(getApplication<Application>().cacheDir)
+        viewModelScope.launch {
+            val savedId = preferencesRepository.selectedStreamingProviderId.firstOrNull() ?: "all"
+            val saved = com.netvio.core.model.StreamingProvider.entries
+                .firstOrNull { it.id == savedId }
+            if (saved != null && saved != com.netvio.core.model.StreamingProvider.ALL &&
+                saved in _availableStreamingProviders.value
+            ) {
+                selectStreamingProvider(saved)
+            }
+        }
         var lastCs3Key: String? = null
         viewModelScope.launch {
             // Home reloads when the installed CS3 plugin/section set
