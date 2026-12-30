@@ -1,10 +1,7 @@
 package com.netvio.ui.settings.components
 
-import android.content.Context
 import android.os.Build
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -19,8 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,19 +27,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
@@ -54,21 +46,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.netvio.ui.components.NetvioStickyHeaderBar
 import com.netvio.ui.components.HeaderGlassActionButton
-import com.netvio.ui.components.IsolateSeparateWindowOverlayLocals
-import com.netvio.ui.components.RegisterInWindowGlassOverlay
-import com.netvio.ui.components.rememberWindowSafeGlassOverlayHost
 import com.netvio.ui.components.tvFocusable
 import com.netvio.ui.theme.AppFontFamily
 import com.netvio.ui.theme.AppGlassTypography
 import com.netvio.ui.theme.AppTypography
-import com.netvio.ui.theme.ApplyWindowBlurEffect
 import com.netvio.ui.theme.Dimens
 import com.netvio.data.preferences.GlassStyle
 import com.netvio.ui.theme.NetvioColors
@@ -76,7 +61,6 @@ import com.netvio.ui.theme.NetvioGlassTokens
 import com.netvio.ui.theme.NetvioLiquidGlassTokens
 import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.NetvioRadii
-import com.netvio.ui.theme.GlassSurfaceRole
 import com.netvio.ui.theme.LiquidGlassVariant
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalGlassStyle
@@ -84,28 +68,19 @@ import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.LocalUiBlurEnabled
 import com.netvio.ui.theme.liquidGlassButtonEdgeOverlay
 import com.netvio.ui.theme.Motion
-import com.netvio.ui.theme.ShapeL
 import com.netvio.ui.theme.ShapeM
-import com.netvio.ui.theme.adaptiveGlassPressable
 import com.netvio.ui.theme.adaptiveHorizontalSafePadding
-import com.netvio.ui.theme.euthopiarGlassCard
-import com.netvio.ui.theme.glassElevationShadow
 import com.netvio.ui.theme.isLowEndHardware
 import com.netvio.ui.theme.liquidBackdropSource
 import com.netvio.ui.theme.liquidButtonIconMotion
-import com.netvio.ui.theme.originPopoverReveal
 import com.netvio.ui.theme.pressable
 import com.netvio.ui.theme.rememberActiveScreenLiquidBackdropController
-import com.netvio.ui.theme.rememberGpuToggleProgress
-import com.netvio.ui.theme.rememberWindowDimensions
 import com.netvio.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /**
  * Global Design Tokens for the Netvio Settings Overhaul.
@@ -775,330 +750,6 @@ data class PopoverOption<T>(
     val description: String? = null,
     val colorSwatch: Color? = null
 )
-
-/**
- * Frosted Glass Dropdown Trigger Pill with origin-aware Floating Popover Menu (`TransformOrigin(1f, 0f)`).
- */
-@Composable
-fun <T> FrostedGlassDropdown(
-    options: List<PopoverOption<T>>,
-    selected: T,
-    onSelected: (T) -> Unit,
-    modifier: Modifier = Modifier,
-    hazeState: HazeState? = null,
-    popoverWidth: Dp = 240.dp
-) {
-    var expanded by remember { mutableStateOf(false) }
-    var dialogVisible by remember { mutableStateOf(false) }
-    val haptic = LocalHapticFeedback.current
-    val reduceMotion = LocalReduceMotion.current
-    val isAmoled = LocalAmoledMode.current
-    val uiBlurEnabled = LocalUiBlurEnabled.current
-    val scope = rememberCoroutineScope()
-
-    val currentOption = remember(options, selected) {
-        options.firstOrNull { it.value == selected }
-    }
-
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = if (reduceMotion) snap() else NetvioMotionTokens.SpringSnappy,
-        label = "chevronRot"
-    )
-
-    val triggerBorderColor by animateColorAsState(
-        targetValue = if (expanded) SettingsTokens.HairlineBorderBright else SettingsTokens.HairlineBorder,
-        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationPopoverEnter, easing = Motion.EaseOutQuint),
-        label = "triggerBorder"
-    )
-
-    val dismissPopover: () -> Unit = {
-        if (reduceMotion) {
-            dialogVisible = false
-            expanded = false
-        } else {
-            scope.launch {
-                dialogVisible = false
-                delay(Motion.DurationPopoverExit.toLong())
-                expanded = false
-            }
-        }
-    }
-
-    // Trigger Pill (48dp touch target around 36dp visual pill)
-    Box(
-        modifier = modifier
-            .defaultMinSize(minHeight = Dimens.minTouchTarget)
-            .adaptiveGlassPressable(
-                liquidSwellScale = 1.04f,
-                frostedScaleDown = NetvioMotionTokens.PressScaleLarge,
-                onClickLabel = "Change selection",
-                onClick = {
-                    try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
-                    if (expanded) {
-                        dismissPopover()
-                    } else {
-                        dialogVisible = reduceMotion
-                        expanded = true
-                    }
-                }
-            ),
-        contentAlignment = Alignment.CenterEnd
-    ) {
-        Box(
-            modifier = Modifier
-                .height(Dimens.chipHeight)
-                .clip(ShapeM)
-                .background(if (isAmoled) SettingsTokens.GlassFillAmoled else SettingsTokens.GlassFillLcd, ShapeM)
-                .border(SettingsTokens.HairlineWidth, triggerBorderColor, ShapeM)
-                .padding(start = Dimens.spacing12, end = Dimens.spacing12),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                if (currentOption?.colorSwatch != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(Dimens.spacing12 - Dimens.spacing2)
-                            .clip(RoundedCornerShape(NetvioRadii.xs))
-                            .background(currentOption.colorSwatch)
-                            .border(SettingsTokens.HairlineWidth, Color.White.copy(alpha = 0.35f), RoundedCornerShape(NetvioRadii.xs))
-                    )
-                    Spacer(modifier = Modifier.width(Dimens.spacing8))
-                }
-
-                Text(
-                    text = currentOption?.title ?: selected.toString(),
-                    style = AppTypography.labelMedium.copy(color = SettingsTokens.TextWhite96),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-
-                Spacer(modifier = Modifier.width(Dimens.spacing8))
-
-                Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.75f),
-                    modifier = Modifier
-                        .size(Dimens.iconS)
-                        .graphicsLayer { rotationZ = chevronRotation }
-                )
-            }
-        }
-    }
-
-    // Origin-Aware Floating Popover Menu (renders in-window over real Haze when overlay host is present)
-    val overlayHost = rememberWindowSafeGlassOverlayHost()
-    val popoverKey = remember { Any() }
-
-    LaunchedEffect(expanded) {
-        if (expanded) {
-            dialogVisible = true
-        }
-    }
-
-    val scrimAlpha by animateFloatAsState(
-        targetValue = if (expanded && dialogVisible) 0.34f else 0f,
-        animationSpec = if (reduceMotion) snap() else tween(
-            if (dialogVisible) Motion.DurationPopoverEnter else Motion.DurationPopoverExit,
-            easing = Motion.EaseOutQuint
-        ),
-        label = "dropdownScrimAlpha"
-    )
-
-    val renderPopoverContent: @Composable (HazeState?) -> Unit = { hostHazeState ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = scrimAlpha))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = dismissPopover
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            val popoverWindowDims = rememberWindowDimensions()
-            Box(
-                modifier = Modifier
-                    .adaptiveHorizontalSafePadding(baseStart = Dimens.spacing20, baseEnd = Dimens.spacing20, includeRailClearance = false)
-                    .widthIn(min = 200.dp, max = popoverWidth.coerceAtLeast(240.dp))
-                    .heightIn(max = popoverWindowDims.dialogMaxHeight(verticalMargin = Dimens.spacing32).coerceAtMost(390.dp))
-                    .originPopoverReveal(
-                        visible = dialogVisible,
-                        pivotFractionX = 1f,
-                        pivotFractionY = 0f
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {}
-                    )
-                    .glassElevationShadow(
-                        cornerRadius = NetvioRadii.l,
-                        elevationAlpha = if (LocalGlassStyle.current == GlassStyle.LIQUID) 0.34f else 0.22f,
-                        ambientBlur = 18.dp,
-                        ambientDrop = 8.dp
-                    )
-                    .euthopiarGlassCard(
-                        shape = ShapeL,
-                        hazeState = hostHazeState ?: hazeState,
-                        isAmoled = isAmoled,
-                        blurRadius = NetvioGlassTokens.AppleFrostBlurRadius,
-                        useSpecularBrush = true,
-                        cornerRadius = NetvioRadii.l,
-                        useLiveRefraction = hostHazeState != null,
-                        surfaceRole = GlassSurfaceRole.COMPACT_PILL
-                    )
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(vertical = Dimens.spacing8)
-                ) {
-                    options.forEachIndexed { index, option ->
-                        FrostedGlassDropdownOptionRow(
-                            option = option,
-                            isSelected = option.value == selected,
-                            onSelect = {
-                                try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
-                                onSelected(option.value)
-                                dismissPopover()
-                            },
-                        )
-
-                        if (index < options.lastIndex) {
-                            HorizontalDivider(
-                                thickness = SettingsTokens.HairlineWidth,
-                                color = SettingsTokens.HairlineDividerSubtle
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (overlayHost != null) {
-        if (expanded) {
-            BackHandler { dismissPopover() }
-        }
-        RegisterInWindowGlassOverlay(
-            host = overlayHost,
-            key = popoverKey,
-            visible = expanded
-        ) { hostHaze ->
-            renderPopoverContent(hostHaze)
-        }
-    } else if (expanded) {
-        Dialog(
-            onDismissRequest = dismissPopover,
-            properties = DialogProperties(
-                dismissOnBackPress = true,
-                dismissOnClickOutside = true,
-                usePlatformDefaultWidth = false
-            )
-        ) {
-            IsolateSeparateWindowOverlayLocals {
-                ApplyWindowBlurEffect(
-                    enabled = uiBlurEnabled,
-                    blurRadiusPx = 76,
-                    dismissing = !dialogVisible
-                )
-                renderPopoverContent(null)
-            }
-        }
-    }
-}
-
-@Composable
-private fun <T> FrostedGlassDropdownOptionRow(
-    option: PopoverOption<T>,
-    isSelected: Boolean,
-    onSelect: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = Dimens.minTouchTarget)
-            .settingsPressable(onClick = onSelect)
-            .padding(vertical = Dimens.spacing12, horizontal = Dimens.spacing16)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = Dimens.spacing12)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8)
-                ) {
-                    if (option.colorSwatch != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(Dimens.spacing12 - Dimens.spacing2)
-                                .clip(RoundedCornerShape(NetvioRadii.xs))
-                                .background(option.colorSwatch)
-                                .border(SettingsTokens.HairlineWidth, Color.White.copy(alpha = 0.35f), RoundedCornerShape(NetvioRadii.xs))
-                        )
-                    }
-
-                    Text(
-                        text = option.title,
-                        style = AppTypography.bodyMedium.copy(
-                            fontWeight = FontWeight.Medium,
-                            color = SettingsTokens.TextWhite96
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                }
-
-                if (!option.description.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(Dimens.spacing4))
-                    Text(
-                        text = option.description,
-                        style = AppGlassTypography.caption,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Box(
-                modifier = Modifier.size(Dimens.spacing20),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isSelected) {
-                    Box(
-                        modifier = Modifier
-                            .size(Dimens.spacing20)
-                            .clip(CircleShape)
-                            .background(Color.White),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Check,
-                            contentDescription = "Selected",
-                            tint = SettingsTokens.TextDark,
-                            modifier = Modifier.size(Dimens.iconXS)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
 
 /**
  * Custom Frosted Glass Stepper (`− 10s +` and `− 18sp +`) with 48dp touch targets and tabular numerals.

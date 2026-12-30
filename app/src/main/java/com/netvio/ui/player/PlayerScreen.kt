@@ -124,8 +124,9 @@ fun PlayerScreen(
     var showCastPickerSheet by remember { mutableStateOf(false) }
     var showTvCompanionSheet by remember { mutableStateOf(false) }
     var preselectedTvForSheet by remember { mutableStateOf<com.netvio.data.tv.TvDevice?>(null) }
-    var showRemainingTime by remember { mutableStateOf(false) }
+    var showRemainingTime by remember { mutableStateOf(true) }
     var hudInteractionTick by remember { mutableIntStateOf(0) }
+    val playerHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val playerFocusRequester = remember { FocusRequester() }
 
     // Decoded video size from the live engine.
@@ -183,6 +184,8 @@ fun PlayerScreen(
         }
     }
 
+    val playerViewportConfig = androidx.compose.ui.platform.LocalConfiguration.current
+    val isPortraitViewport = playerViewportConfig.screenHeightDp > playerViewportConfig.screenWidthDp
     // Fill scale must match the actual player box, not the
     // raw display: cutout/inset/pip-sized windows differ
     // from displayMetrics, and using the display aspect
@@ -684,8 +687,7 @@ fun PlayerScreen(
             AndroidView(
                 factory = { surfaceView },
                 update = { view ->
-                    // Re-attach after an engine recreate
-                    // (DRM force-Exo, Exo SW switch).
+                    // Re-attach after an engine recreate.
                     viewModel.attachSurface(view)
                 },
                 modifier = Modifier.layout { measurable, constraints ->
@@ -1154,6 +1156,26 @@ fun PlayerScreen(
                 onCycleAspectRatio = { viewModel.cycleAspectRatio() },
                 onSelectAspectRatio = { mode -> viewModel.setAspectRatio(mode) },
                 onSelectVideoDecoderMode = { mode -> viewModel.setVideoDecoderMode(mode) },
+                onSelectSpeed = { speed -> viewModel.setPlaybackSpeed(speed) },
+                onLockScreen = { viewModel.setScreenLocked(true) },
+                isPortraitMode = isPortraitViewport,
+                onToggleOrientation = if (windowDimensions.isTV) null else {
+                    {
+                        if (!isInPip) {
+                            val nextPortrait = !isPortraitViewport
+                            try {
+                                playerHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            } catch (_: Exception) {}
+                            activity?.requestedOrientation = if (nextPortrait) {
+                                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            } else {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            }
+                            viewModel.showOrientationIndicator(nextPortrait)
+                            viewModel.resetAutoHideTimer()
+                        }
+                    }
+                },
                 onOpenSettings = { viewModel.openSidePanel(PlayerSidePanelType.SETTINGS) },
                 subtitlesActive = uiState.selectedSubtitle.id != "off" && !uiState.selectedSubtitle.label.equals("Off", ignoreCase = true),
                 hideRightQuickPills = rightOverlayActive,
@@ -1865,6 +1887,10 @@ private fun PlayerBottomControlsWithProgress(
     onCycleAspectRatio: () -> Unit,
     onSelectAspectRatio: (AspectRatioMode) -> Unit,
     onSelectVideoDecoderMode: (VideoDecoderMode) -> Unit,
+    onSelectSpeed: (Float) -> Unit,
+    onLockScreen: () -> Unit,
+    isPortraitMode: Boolean = false,
+    onToggleOrientation: (() -> Unit)? = null,
     onOpenSettings: () -> Unit,
     subtitlesActive: Boolean,
     hideRightQuickPills: Boolean,
@@ -1913,6 +1939,10 @@ private fun PlayerBottomControlsWithProgress(
         onCycleAspectRatio = onCycleAspectRatio,
         onSelectAspectRatio = onSelectAspectRatio,
         onSelectVideoDecoderMode = onSelectVideoDecoderMode,
+        onSelectSpeed = onSelectSpeed,
+        onLockScreen = onLockScreen,
+        isPortraitMode = isPortraitMode,
+        onToggleOrientation = onToggleOrientation,
         onOpenSettings = onOpenSettings,
         subtitlesActive = subtitlesActive,
         hideRightQuickPills = hideRightQuickPills,

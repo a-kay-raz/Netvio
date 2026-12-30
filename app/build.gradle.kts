@@ -14,8 +14,8 @@ android {
         applicationId = "com.netvio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 28
-        versionName = "1.9.10"
+        versionCode = 29
+        versionName = "1.9.11"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -46,6 +46,11 @@ android {
     // local/unsigned builds keep working.
     val releaseKeystoreFile = System.getenv("KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
     signingConfigs {
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
         if (releaseKeystoreFile != null) {
             create("release") {
                 storeFile = file(releaseKeystoreFile)

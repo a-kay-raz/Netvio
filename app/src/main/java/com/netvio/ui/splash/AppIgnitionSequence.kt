@@ -1335,7 +1335,10 @@ fun AppIgnitionSequence(
                                     if (retryFocused) Color(0xFFE50914) else Color.White.copy(alpha = 0.18f),
                                     CircleShape
                                 )
-                                .pressable(role = Role.Button, onClick = { retryGeneration++ })
+                                .pressable(role = Role.Button, onClick = {
+                                    AppLaunchCoordinator.requestCatalogRetry()
+                                    retryGeneration++
+                                })
                                 .padding(horizontal = 18.dp)
                         ) {
                             Text(

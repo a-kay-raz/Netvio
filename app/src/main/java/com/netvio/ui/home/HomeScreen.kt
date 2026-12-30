@@ -158,6 +158,13 @@ fun HomeScreen(
         }
     }
 
+    // Re-trigger catalog fetch when the user taps Retry on the Ignition recovery overlay
+    val ignitionRetryCount by com.netvio.ui.splash.AppLaunchCoordinator.retryRequestCount.collectAsState()
+    LaunchedEffect(ignitionRetryCount) {
+        if (ignitionRetryCount > 0) {
+            viewModel.retryFromIgnition()
+        }
+    }
 
     val lazyListState = rememberLazyListState()
     val navbarVisible = com.netvio.ui.navigation.LocalNavbarVisible.current

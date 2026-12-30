@@ -70,29 +70,38 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.netvio.ui.components.AnchoredInWindowGlassPopup
 import com.netvio.ui.components.HeaderGlassActionButton
+import androidx.compose.ui.res.stringResource
+import com.netvio.R
+import com.netvio.data.repository.Playlist
 import com.netvio.ui.library.LibraryColors
 import com.netvio.ui.library.LibraryDimens
+import com.netvio.ui.library.LibraryTypography
+import com.netvio.ui.library.sanitizeTitle
 import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.AppGlassTypography
 import com.netvio.ui.theme.Dimens
 import com.netvio.ui.theme.NetvioColors
-import com.netvio.ui.theme.NetvioGlassTokens
-import com.netvio.ui.theme.NetvioMotionTokens
-import com.netvio.ui.theme.NetvioRadii
+import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.EuthopiarMotionTokens
+import com.netvio.ui.theme.EuthopiarRadii
 import com.netvio.ui.theme.LiquidBackdropController
 import com.netvio.ui.theme.LocalAmoledMode
 import com.netvio.ui.theme.LocalReduceMotion
 import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.ShapeM
-import com.netvio.ui.theme.netvioGlassCard
+import com.netvio.ui.theme.ShapeS
+import com.netvio.ui.theme.euthopiarGlassCard
 import com.netvio.ui.theme.liquidBackdropSource
 import com.netvio.ui.theme.liquidButtonIconMotion
 import com.netvio.ui.theme.pressable
 import com.netvio.ui.theme.rememberGpuToggleProgress
+import com.netvio.ui.theme.tabularNumbers
+import java.util.Locale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 
 /**
- * Standard glass surface modifier for Library delegating to centralized [netvioGlassCard].
+ * Standard glass surface modifier for Library delegating to centralized [euthopiarGlassCard].
  * Automatically respects [LocalUiBlurEnabled], [LocalAmoledMode], API >= 31 gate, and low-end RAM fallback.
  */
 fun Modifier.libraryGlassSurface(
@@ -100,11 +109,11 @@ fun Modifier.libraryGlassSurface(
     hazeState: HazeState? = null,
     isActive: Boolean = false,
     alphaFill: Float = 0.07f
-): Modifier = netvioGlassCard(
+): Modifier = euthopiarGlassCard(
     shape = shape,
     hazeState = hazeState,
-    borderWidth = NetvioGlassTokens.HairlineWidth,
-    borderColor = if (isActive) NetvioColors.HairlineBorderActive else NetvioGlassTokens.HairlineBorder,
+    borderWidth = EuthopiarGlassTokens.HairlineWidth,
+    borderColor = if (isActive) NetvioColors.HairlineBorderActive else EuthopiarGlassTokens.HairlineBorder,
     useLocalActiveHaze = false
 )
 
@@ -116,7 +125,7 @@ fun LibraryHairlineDivider(
     modifier: Modifier = Modifier
 ) {
     HorizontalDivider(
-        thickness = NetvioGlassTokens.HairlineWidth,
+        thickness = EuthopiarGlassTokens.HairlineWidth,
         color = NetvioColors.HairlineDivider,
         modifier = modifier
     )
@@ -290,7 +299,7 @@ fun LibraryGlassDropdown(
             modifier = Modifier
                 .height(LibraryDimens.dropdownHeight)
                 .pressable(
-                    scaleDown = NetvioMotionTokens.PressScaleLarge,
+                    scaleDown = EuthopiarMotionTokens.PressScaleLarge,
                     role = Role.DropdownList,
                     onClickLabel = "Sort by, currently $selectedLabel",
                     onClick = onToggleExpand
@@ -330,121 +339,165 @@ fun LibraryGlassDropdown(
             }
         }
 
-        var isPopupRendered by remember { mutableStateOf(false) }
-        val popupAnim = remember { Animatable(0f) }
+        val density = LocalDensity.current
+        AnchoredInWindowGlassPopup(
+            overlayKey = "library_sort_dropdown",
+            visible = isExpanded,
+            triggerBoundsInRoot = triggerBounds,
+            alignment = Alignment.TopStart,
+            gapPx = with(density) { 6.dp.roundToPx() },
+            onDismissRequest = onDismiss
+        ) { inWindowHaze ->
+            val isAmoled = LocalAmoledMode.current
+            val popoverShape = ShapeM
 
-        LaunchedEffect(isExpanded, reduceMotion) {
-            if (isExpanded) {
-                isPopupRendered = true
-                if (reduceMotion) {
-                    popupAnim.snapTo(1f)
-                } else {
-                    popupAnim.animateTo(1f, NetvioMotionTokens.SpringDialogScale)
-                }
-            } else if (isPopupRendered) {
-                if (reduceMotion) {
-                    popupAnim.snapTo(0f)
-                    isPopupRendered = false
-                } else {
-                    popupAnim.animateTo(0f, tween(Motion.DurationPopoverExit, easing = Motion.EaseOutQuint))
-                    isPopupRendered = false
-                }
-            }
-        }
-
-        if (isPopupRendered) {
-            val density = LocalDensity.current
-            val t = popupAnim.value.coerceIn(0f, 1.15f)
-            val popoverScale = if (reduceMotion) 1f else NetvioMotionTokens.PopoverInitialScale + (1f - NetvioMotionTokens.PopoverInitialScale) * t
-            val popoverAlpha = popupAnim.value.coerceIn(0f, 1f)
-            val popoverOffsetY = if (reduceMotion) 0f else (1f - popupAnim.value) * with(density) { (-6).dp.toPx() }
-
-            AnchoredInWindowGlassPopup(
-                overlayKey = "library_sort_dropdown",
-                visible = true,
-                triggerBoundsInRoot = triggerBounds,
-                alignment = Alignment.TopStart,
-                verticalOffsetPx = with(density) { Dimens.spacing48.roundToPx() },
-                onDismissRequest = onDismiss
-            ) { inWindowHaze ->
-                val isAmoled = LocalAmoledMode.current
-                val popoverShape = ShapeM
-
-                Box(
+            Box(
+                modifier = Modifier
+                    .widthIn(min = 168.dp, max = 240.dp)
+                    .euthopiarGlassCard(
+                        shape = popoverShape,
+                        hazeState = inWindowHaze ?: hazeState,
+                        isAmoled = isAmoled,
+                        useSpecularBrush = true
+                    )
+                    .padding(vertical = Dimens.spacing4)
+            ) {
+                Column(
                     modifier = Modifier
-                        .widthIn(min = 168.dp, max = 240.dp)
-                        .graphicsLayer {
-                            scaleX = popoverScale
-                            scaleY = popoverScale
-                            alpha = popoverAlpha
-                            translationY = popoverOffsetY
-                            transformOrigin = TransformOrigin(0f, 0f)
-                        }
-                        .netvioGlassCard(
-                            shape = popoverShape,
-                            hazeState = inWindowHaze ?: hazeState,
-                            isAmoled = isAmoled,
-                            useSpecularBrush = true
-                        )
-                        .padding(vertical = Dimens.spacing4)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        options.forEachIndexed { index, option ->
-                            val isChosen = option.equals(selectedLabel, ignoreCase = true)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = Dimens.minTouchTarget)
-                                    .pressable(
-                                        scaleDown = 0.98f,
-                                        role = Role.Button,
-                                        onClick = {
-                                            onSelect(option)
-                                            onDismiss()
-                                        }
-                                    )
-                                    .padding(horizontal = Dimens.spacing16),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = option,
-                                    style = TextStyle(
-                                        fontFamily = AppFontFamily,
-                                        fontWeight = if (isChosen) FontWeight.Medium else FontWeight.Normal,
-                                        fontSize = 13.sp,
-                                        color = if (isChosen) Color.White else NetvioColors.TextWhite54
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
+                    options.forEachIndexed { index, option ->
+                        val isChosen = option.equals(selectedLabel, ignoreCase = true)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = Dimens.minTouchTarget)
+                                .pressable(
+                                    scaleDown = 0.98f,
+                                    role = Role.Button,
+                                    onClick = {
+                                        onSelect(option)
+                                        onDismiss()
+                                    }
                                 )
+                                .padding(horizontal = Dimens.spacing16),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = option,
+                                style = TextStyle(
+                                    fontFamily = AppFontFamily,
+                                    fontWeight = if (isChosen) FontWeight.Medium else FontWeight.Normal,
+                                    fontSize = 13.sp,
+                                    color = if (isChosen) Color.White else NetvioColors.TextWhite54
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
 
-                                if (isChosen) {
-                                    Spacer(modifier = Modifier.width(Dimens.spacing8))
-                                    Icon(
-                                        imageVector = Icons.Outlined.Check,
-                                        contentDescription = "Selected",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(Dimens.iconS)
-                                    )
-                                }
-                            }
-
-                            if (index < options.lastIndex) {
-                                LibraryHairlineDivider(
-                                    modifier = Modifier.padding(horizontal = Dimens.spacing12)
+                            if (isChosen) {
+                                Spacer(modifier = Modifier.width(Dimens.spacing8))
+                                Icon(
+                                    imageVector = Icons.Outlined.Check,
+                                    contentDescription = "Selected",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(Dimens.iconS)
                                 )
                             }
+                        }
+
+                        if (index < options.lastIndex) {
+                            LibraryHairlineDivider(
+                                modifier = Modifier.padding(horizontal = Dimens.spacing12)
+                            )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * Hairline-bounded playlist preview row matching NetvioDialogSingleItemRow geometry.
+ * Displays the playlist's real mosaic artwork, sanitized title, and tabular item count.
+ */
+@Composable
+fun LibraryDialogPlaylistPreviewRow(
+    playlist: Playlist,
+    modifier: Modifier = Modifier
+) {
+    val posters = remember(playlist.items) {
+        playlist.items.mapNotNull { it.posterUrl ?: it.backdropUrl }.take(4)
+    }
+    val itemCount = playlist.items.size
+    val countLabel = if (itemCount == 1) {
+        stringResource(R.string.library_titles_one)
+    } else {
+        stringResource(R.string.library_titles_many, itemCount)
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        LibraryHairlineDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = Dimens.spacing12),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(ShapeS)
+                    .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeS)
+                    .background(LibraryColors.Surface)
+            ) {
+                PlaylistMosaic(
+                    posters = posters,
+                    cornerRadius = 0.dp,
+                    overlayAlpha = 0.22f,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            Spacer(modifier = Modifier.width(Dimens.spacing12))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = sanitizeTitle(playlist.title),
+                    style = LibraryTypography.title14,
+                    color = NetvioColors.TextWhite96,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = countLabel,
+                    style = AppGlassTypography.caption.tabularNumbers(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        LibraryHairlineDivider()
+    }
+}
+
+/**
+ * Formats byte counts cleanly with tabular-ready US decimals (e.g. "1.2 GB", "420 MB").
+ */
+fun formatLibraryBytes(bytes: Long): String {
+    if (bytes <= 0L) return ""
+    val kb = 1024.0
+    val mb = kb * 1024.0
+    val gb = mb * 1024.0
+    return when {
+        bytes >= gb -> String.format(Locale.US, "%.1f GB", bytes / gb)
+        bytes >= mb -> String.format(Locale.US, "%.0f MB", bytes / mb)
+        else -> String.format(Locale.US, "%.0f KB", (bytes / kb).coerceAtLeast(1.0))
     }
 }
 
@@ -464,7 +517,7 @@ fun LibraryGlassPill(
         modifier = modifier
             .defaultMinSize(minWidth = Dimens.minTouchTarget, minHeight = Dimens.minTouchTarget)
             .pressable(
-                scaleDown = NetvioMotionTokens.PressScaleLarge,
+                scaleDown = EuthopiarMotionTokens.PressScaleLarge,
                 role = Role.Button,
                 onClick = onClick
             ),
@@ -524,7 +577,7 @@ fun LibraryGlassIconTile(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     size: Dp = 36.dp,
-    radius: Dp = NetvioRadii.m,
+    radius: Dp = EuthopiarRadii.m,
     iconSize: Dp = Dimens.iconM,
     hazeState: HazeState? = null
 ) {

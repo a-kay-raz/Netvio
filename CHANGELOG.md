@@ -1,3 +1,48 @@
+## Netvio v1.9.11
+
+A polish and reliability update focused on making Netvio feel calmer, faster, and more personal across Settings, Profiles, Library, and Cloud Sync.
+
+### Redesigned Settings & Appearance
+- Cleaner, darker AMOLED Settings layout with grouped rounded slabs, white icons, and faster search.
+- Reorganized Playback, Appearance, System, Plugins, and Integrations pages so options sit where you expect them.
+- Subtitle preview moved right next to subtitle controls in a dedicated Subtitle Studio page.
+- Automatic refresh-rate matching replaces the manual picker.
+- New Settings Ambience toggle in Appearance: pull subtle top-left glow from your profile banner or your avatar.
+
+### Full-Screen Profile Studio & Scenic Banners
+- Editing your profile now opens a full-screen studio with swipeable **Avatars**, **Scenes**, and **Access** tabs and a locked live preview at the top.
+- Added **Summer Meadow**, a free widescreen starter banner bundled in the app, alongside a new swipeable Scenes carousel.
+- Added edit pencil badges on the active profile avatar so tapping to edit is obvious.
+
+### Unified Glass Dialogs & Library Polish
+- Consistent blurred AMOLED spotlight backdrop (`Liquid` and `Frosted` glass modes) across Settings, Home, Library, and Profile dialogs.
+- **New playlist** is now a compact centered glass modal with a live title preview, `Done` key submit, and clear duplicate validation.
+- Delete and remove confirmations in Library and Playlists now show poster or mosaic previews and how much storage will be freed when deleting downloads.
+- Fixed a sluggish double animation in the Library sort dropdown and improved playlist overflow touch targets.
+
+### Home, Trailers & Streams
+- Crisp version pill in the Home header and refined long-press trailer previews with a live **Mute / Unmute** toggle.
+- Home paints from the Indian catalog rows first; Stremio addon and CS3 rails merge in asynchronously without blocking first paint.
+- Installed addons can be reordered, and a new **Debrid streams first** preference ranks cached Debrid streams ahead of the rest.
+- Catalogs v2 static shards serve provider rows and rail pages with fewer live metadata calls.
+
+### Cloud Sync, Downloads & Fixes
+- Fixed a bug where editing profile details or app settings could revert back to older values during cloud sync. Changes now track per profile and sync only the specific setting keys you changed (also reducing unnecessary background traffic).
+- Added cloud sync support for your ambience source, Debrid-first stream preference, and remembered Home streaming provider.
+- Large direct downloads can now use parallel segmented Range downloads when the server advertises `Accept-Ranges: bytes`, with single-stream fallback.
+- Fixed downloaded media playback audio bugs reported in earlier versions.
+- Fixed Catalogs v2 loading reliability and cold-start ignition retry behavior.
+- Resolved side-panel touch responsiveness issues inside the video player.
+
+### What to test
+1. **Profiles & Sync:** Sign in with Google, edit your profile name/avatar/banner, toggle a few Appearance or Playback settings, wait ~10 seconds, then force-close and reopen the app (or trigger manual sync) to verify your changes stick and never revert.
+2. **Profile Studio:** Swipe between `Avatars`, `Scenes`, and `Access` and try the free **Summer Meadow** banner.
+3. **Library:** Create a new playlist via the centered modal (test empty name, duplicate name, and keyboard `Done`), open the sort dropdown to verify smooth motion, and check delete/remove dialogs show poster/mosaic previews and freed MB/GB.
+4. **Settings & Subtitles:** Toggle **Ambience source** (banner vs avatar), adjust subtitle styling in **Subtitle Studio**, and check **Liquid** vs **Frosted** glass across dialogs.
+5. **Home & Downloads:** Long-press a title to test the trailer preview mute toggle, verify your selected streaming provider is remembered on restart, and check a large direct download completes and plays with audio.
+
+---
+
 ## Netvio v1.9.10
 
 ### Home & Navigation

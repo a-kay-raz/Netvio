@@ -128,6 +128,7 @@ data class UserProfile(
     val avatarPresetId: String = DEFAULT_AVATAR_ID,
     val avatarColorIndex: Int = 0,
     val isKids: Boolean = false,
+    val equippedCosmetics: Map<String, String> = emptyMap(),
 ) {
     val isKidsProfile: Boolean get() = isKids || type == ProfileType.KIDS
     val isPinLocked: Boolean get() = isLocked && (!pin.isNullOrBlank() || !pinHash.isNullOrBlank())
@@ -166,6 +167,24 @@ class ProfileManager private constructor(context: Context) {
 
     fun getPendingDeletedProfileIds(): Set<String> {
         return prefs.getStringSet(KEY_DELETED_PROFILE_IDS, emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun getPendingDirtyProfileIds(): Set<String> {
+        return prefs.getStringSet(KEY_DIRTY_PROFILE_IDS, emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun markProfilesDirty(ids: Set<String>) {
+        val clean = ids.filter { it.isNotBlank() }.toSet()
+        if (clean.isEmpty()) return
+        val updated = getPendingDirtyProfileIds() + clean
+        prefs.edit().putStringSet(KEY_DIRTY_PROFILE_IDS, updated).apply()
+    }
+
+    fun clearPendingDirtyProfileIds(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        val current = getPendingDirtyProfileIds()
+        if (current.none { it in ids }) return
+        prefs.edit().putStringSet(KEY_DIRTY_PROFILE_IDS, current - ids).apply()
     }
 
     fun clearPendingDeletedProfileIds(ids: Set<String>) {
@@ -313,6 +332,9 @@ class ProfileManager private constructor(context: Context) {
         val newList = currentList.toMutableList()
         newList[index] = finalProfile
         saveProfiles(newList)
+        if (currentList[index] != finalProfile) {
+            markProfilesDirty(setOf(finalProfile.id))
+        }
         removePendingDeletedProfileId(finalProfile.id)
         if (_activeProfile.value.id == finalProfile.id) {
             _activeProfile.value = finalProfile
@@ -347,7 +369,9 @@ class ProfileManager private constructor(context: Context) {
             isKids = isKids || type == ProfileType.KIDS
         )
         val updated = _profiles.value + newProfile
+        val dirtyIds = setOf(newProfile.id)
         saveProfiles(updated)
+        markProfilesDirty(dirtyIds)
         updated.firstOrNull { it.id == _activeProfileId.value }?.let { activeUpdated ->
             _activeProfile.value = activeUpdated
         }
@@ -371,7 +395,9 @@ class ProfileManager private constructor(context: Context) {
             _unlockedProfileIds.value = _unlockedProfileIds.value - previousId
         }
         val updated = _profiles.value + finalProfile
+        val dirtyIds = setOf(finalProfile.id)
         saveProfiles(updated)
+        markProfilesDirty(dirtyIds)
         removePendingDeletedProfileId(finalProfile.id)
         _activeProfileId.value = finalProfile.id
         _activeProfile.value = finalProfile
@@ -417,7 +443,14 @@ class ProfileManager private constructor(context: Context) {
         // Preserve any cloud-restored non-default sub-profiles (excluding the default placeholder "cinema_user" if unedited)
         val additionalProfiles = _profiles.value
             .filter { it.id != "default_user" && it.id != "cinema_user" }
-        saveProfiles(listOf(mainProfile) + additionalProfiles)
+        val prevById = _profiles.value.associateBy { it.id }
+        val newList = listOf(mainProfile) + additionalProfiles
+        val dirtyIds = newList
+            .filter { prevById[it.id] != it }
+            .map { it.id }
+            .toSet() + mainProfile.id
+        saveProfiles(newList)
+        markProfilesDirty(dirtyIds)
         _activeProfileId.value = mainProfile.id
         _activeProfile.value = mainProfile
         prefs.edit().putString(KEY_ACTIVE_ID, mainProfile.id).apply()
@@ -429,11 +462,13 @@ class ProfileManager private constructor(context: Context) {
      */
     fun mergeRemoteProfiles(
         remoteProfiles: List<com.netvio.core.sync.supabase.CloudUserProfile>,
-        allowRemotePinClear: Boolean = false
+        allowRemotePinClear: Boolean = false,
+        skipRemoteOverwriteIds: Set<String> = emptySet()
     ) {
         if (remoteProfiles.isEmpty()) return
         val currentMap = _profiles.value.associateBy { it.id }.toMutableMap()
         val pendingDeleted = getPendingDeletedProfileIds()
+        val protectedIds = pendingDeleted + skipRemoteOverwriteIds
         val previouslySynced = getSyncedProfileIds()
         val remoteIds = mutableSetOf<String>()
         val remoteActiveIds = mutableSetOf<String>()
@@ -441,6 +476,10 @@ class ProfileManager private constructor(context: Context) {
         for (remote in remoteProfiles) {
             val normId = if (remote.profileId == "primary_profile") "default_user" else remote.profileId
             remoteIds.add(normId)
+            // Preserve unsynced local profile edits & deletions instead of clobbering with stale server rows.
+            if (normId in skipRemoteOverwriteIds) {
+                continue
+            }
             if (remote.isDeleted) {
                 if (normId != "default_user") {
                     currentMap.remove(normId)
@@ -478,11 +517,11 @@ class ProfileManager private constructor(context: Context) {
         }
         // Fallback reconciliation if server filtered out deleted profiles instead of returning tombstones
         for (syncedId in previouslySynced) {
-            if (syncedId != "default_user" && syncedId !in remoteIds) {
+            if (syncedId != "default_user" && syncedId !in remoteIds && syncedId !in protectedIds) {
                 currentMap.remove(syncedId)
             }
         }
-        markProfilesSynced(remoteActiveIds)
+        markProfilesSynced(remoteActiveIds - skipRemoteOverwriteIds)
 
         val finalList = currentMap.values.toList().ifEmpty { defaultProfiles() }
         saveProfiles(finalList)
@@ -505,6 +544,7 @@ class ProfileManager private constructor(context: Context) {
             prof.copy(avatarId = normAvatar, avatarPresetId = normAvatar)
         }
         saveProfiles(normalized)
+        markProfilesDirty(normalized.map { it.id }.toSet())
         val targetActive = if (activeId != null && normalized.any { it.id == activeId }) {
             activeId
         } else {
@@ -544,6 +584,7 @@ class ProfileManager private constructor(context: Context) {
         private const val KEY_PROFILES = "profiles_list"
         private const val KEY_ACTIVE_ID = "active_profile_id"
         private const val KEY_DELETED_PROFILE_IDS = "deleted_profile_ids"
+        private const val KEY_DIRTY_PROFILE_IDS = "dirty_profile_ids"
         private const val KEY_SYNCED_PROFILE_IDS = "synced_profile_ids"
 
         @Volatile

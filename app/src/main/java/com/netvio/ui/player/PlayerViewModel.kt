@@ -546,6 +546,8 @@ class PlayerViewModel(
     private var currentOriginalLanguage: String? = null
     @Volatile
     private var isUserDebridActiveCached: Boolean = false
+    @Volatile
+    private var debridStreamsFirstCached: Boolean = true
 
     private fun isUserDebridActive(): Boolean {
         if (isUserDebridActiveCached) return true
@@ -793,6 +795,27 @@ class PlayerViewModel(
                 BackgroundPlaybackController.setEnabled(enabled)
                 if (!enabled) {
                     backgroundPlaybackActive = false
+                }
+            }
+        }
+        viewModelScope.launch {
+            preferencesRepository.debridStreamsFirst.collect { enabled ->
+                val changed = debridStreamsFirstCached != enabled
+                debridStreamsFirstCached = enabled
+                if (changed) {
+                    val hasDebrid = isUserDebridActive()
+                    _uiState.update { state ->
+                        if (state.availableServers.size > 1) {
+                            state.copy(
+                                availableServers = deduplicateAndSortServers(
+                                    options = state.availableServers,
+                                    hasDebrid = hasDebrid,
+                                    debridStreamsFirst = enabled
+                                )
+                            )
+                        } else state
+                    }
+
                 }
             }
         }
@@ -6590,6 +6613,18 @@ class PlayerViewModel(
         _uiState.update { it.copy(pinchAspectToast = cleanLabel) }
     }
 
+    fun showOrientationIndicator(isPortrait: Boolean) {
+        val label = if (isPortrait) "Portrait" else "Landscape"
+        _uiState.update { it.copy(pinchAspectToast = label) }
+        aspectToastDismissJob?.cancel()
+        aspectToastDismissJob = viewModelScope.launch {
+            delay(1400L)
+            _uiState.update {
+                if (it.pinchAspectToast == label) it.copy(pinchAspectToast = null) else it
+            }
+        }
+    }
+
     fun triggerPinchAspect(mode: AspectRatioMode, label: String) {
         _uiState.update { it.copy(aspectRatioMode = mode) }
         controller?.setAspectMode(aspectModeString(mode))
@@ -8308,7 +8343,11 @@ class PlayerViewModel(
 
     internal fun deduplicateAndSortServers(
         options: List<ServerSourceOption>,
-        hasDebrid: Boolean = isUserDebridActive()
+        hasDebrid: Boolean = isUserDebridActive(),
+        debridStreamsFirst: Boolean = debridStreamsFirstCached,
+        addonOrderIndex: Map<String, Int> = com.netvio.core.streams.StreamPriorityPolicy.buildAddonOrderIndex(
+            com.netvio.core.addons.AddonRepository.getInstanceOrNull()?.uiState?.value?.addons.orEmpty()
+        )
     ): List<ServerSourceOption> {
         if (options.isEmpty()) return emptyList()
 

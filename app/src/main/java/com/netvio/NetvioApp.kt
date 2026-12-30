@@ -43,6 +43,7 @@ class NetvioApp : Application(), SingletonImageLoader.Factory {
         com.netvio.core.util.TmdbBridge.initDiskCache(cacheDir)
         com.netvio.core.util.TmdbMediaExtrasClient.initDiskCache(cacheDir)
         com.netvio.core.util.TmdbBridge.configureStaticCatalog(com.netvio.core.BuildConfig.STATIC_CATALOG_BASE_URL)
+        com.netvio.core.util.CatalogV2Client.configure(com.netvio.core.BuildConfig.STATIC_CATALOG_BASE_URL, cacheDir)
         com.netvio.core.cs3.Cs3Manager.initialize(this)
         com.netvio.core.addons.AddonRepository.getInstance(this)
         com.netvio.core.p2p.P2pStreamingEngine.initialize(this)

@@ -37,6 +37,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Share
@@ -71,15 +73,15 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
 import com.netvio.ui.components.AppAsyncImage
-import com.netvio.ui.theme.Dimens
-import com.netvio.ui.theme.NetvioColors
-import com.netvio.ui.theme.NetvioGlassTokens
-import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.components.EuthopiarSlideUpSheet
 import com.netvio.ui.components.PrimaryButton
 import com.netvio.ui.components.rememberPosterTint
 import com.netvio.ui.theme.AppFontFamily
+import com.netvio.ui.theme.Dimens
+import com.netvio.ui.theme.NetvioColors
 import com.netvio.ui.theme.EuthopiarGlassTokens
+import com.netvio.ui.theme.NetvioGlassTokens
+import com.netvio.ui.theme.NetvioMotionTokens
 import com.netvio.ui.theme.EuthopiarMotionTokens
 import com.netvio.ui.theme.EuthopiarSlideUpTokens
 import com.netvio.ui.theme.GoldAccent
@@ -90,13 +92,12 @@ import com.netvio.ui.theme.LocalWindowDimensions
 import com.netvio.ui.theme.Motion
 import com.netvio.ui.theme.ShapeCard
 import com.netvio.ui.theme.ShapeFull
-import com.netvio.ui.theme.adaptiveHorizontalSafePadding
-import com.netvio.ui.components.EuthopiarSheetDragHandle
 import com.netvio.ui.theme.ShapeL
 import com.netvio.ui.theme.adaptiveGlassPressable
 import com.netvio.ui.theme.adaptiveGlassSurface
 import com.netvio.ui.theme.animateLiquidPressProgress
 import com.netvio.ui.theme.glassElevationShadow
+import com.netvio.ui.theme.pressable
 import com.netvio.ui.theme.rememberLiquidPressState
 import com.netvio.ui.theme.tabularNumbers
 import dev.chrisbanes.haze.HazeState
@@ -156,7 +157,7 @@ fun TrailerCardSheet(
 
     val hasTrailer = !resolvedTrailerUrl.isNullOrBlank()
     val canAutoplay = hasTrailer && !isPowerSaver && !isDataSaver
-    val isMuted = true
+    var isMuted by remember(item.id) { mutableStateOf(true) }
     var isVideoStopped by remember { mutableStateOf(!canAutoplay) }
 
     LaunchedEffect(resolvedTrailerUrl) {
@@ -206,6 +207,10 @@ fun TrailerCardSheet(
                 isAmoled = isAmoled,
                 onStopVideo = { isVideoStopped = true },
                 onStartVideo = { isVideoStopped = false },
+                onToggleMute = {
+                    try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Throwable) {}
+                    isMuted = !isMuted
+                },
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -242,6 +247,7 @@ private fun TrailerCinemaStage(
     isAmoled: Boolean,
     onStopVideo: () -> Unit,
     onStartVideo: () -> Unit,
+    onToggleMute: () -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -284,23 +290,33 @@ private fun TrailerCinemaStage(
         )
 
         if (hasTrailer && !isVideoStopped && resolvedTrailerUrl != null) {
-            TrailerPlayerSurface(
-                trailerUrl = resolvedTrailerUrl,
-                modifier = Modifier.fillMaxSize(),
-                startMuted = isMuted,
-                autoPlay = true,
-                onCloseVideo = onStopVideo
-            )
+            androidx.compose.runtime.key(resolvedTrailerUrl, isMuted) {
+                TrailerPlayerSurface(
+                    trailerUrl = resolvedTrailerUrl,
+                    modifier = Modifier.fillMaxSize(),
+                    startMuted = isMuted,
+                    autoPlay = true,
+                    onCloseVideo = onStopVideo
+                )
+            }
 
-            Box(
+            Row(
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
+                    .align(Alignment.TopStart)
                     .padding(10.dp)
                     .clip(ShapeFull)
-                    .background(Color.Black.copy(alpha = 0.56f))
-                    .border(EuthopiarGlassTokens.HairlineWidth, Color.White.copy(alpha = 0.22f), ShapeFull)
-                    .padding(horizontal = 9.dp, vertical = 3.dp)
+                    .background(Color.Black.copy(alpha = 0.58f))
+                    .border(EuthopiarGlassTokens.HairlineWidth, Color.White.copy(alpha = 0.20f), ShapeFull)
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFFF758F))
+                )
                 Text(
                     text = "Trailer",
                     style = TextStyle(
@@ -309,6 +325,25 @@ private fun TrailerCinemaStage(
                         fontWeight = FontWeight.Medium,
                         color = Color.White
                     )
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .border(EuthopiarGlassTokens.HairlineWidth, Color.White.copy(alpha = 0.22f), CircleShape)
+                    .pressable(scaleDown = 0.90f, onClick = onToggleMute),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isMuted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,
+                    contentDescription = if (isMuted) "Unmute trailer" else "Mute trailer",
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp)
                 )
             }
         } else if (hasTrailer && isVideoStopped) {

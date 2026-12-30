@@ -426,6 +426,11 @@ class HomeViewModel(
                 )
                 if (rows.isEmpty()) {
                     _isProviderLoading.value = false
+                    if (rawCatalogRows.isNotEmpty() && _uiState.value !is HomeUiState.Success) {
+                        _selectedStreamingProvider.value = com.netvio.core.model.StreamingProvider.ALL
+                        computedTabs = computeHomeTabs(rawCatalogRows)
+                        updateSuccessState()
+                    }
                     onError?.invoke("Couldn't load ${provider.displayName} right now")
                     return@launch
                 }
@@ -440,9 +445,10 @@ class HomeViewModel(
                     .filter { isHeroEligible(it) }
                     .take(12)
 
-                val skipRemoteLogos = com.netvio.core.util.TmdbBridge.isQuotaLimited()
+                val skipRemoteLogos = com.netvio.core.util.TmdbBridge.isQuotaLimited() ||
+                    _uiState.value !is HomeUiState.Success
                 val resolvedCandidates = if (skipRemoteLogos) {
-                    heroCandidates.take(6)
+                    heroCandidates.sortedByDescending { !it.logoUrl.isNullOrBlank() }.take(6)
                 } else {
                     val alreadyHasLogo = heroCandidates.filter { !it.logoUrl.isNullOrBlank() }
                     val needsLogo = heroCandidates.filter { it.logoUrl.isNullOrBlank() }.take((6 - alreadyHasLogo.size).coerceAtLeast(0))
@@ -450,7 +456,7 @@ class HomeViewModel(
                         needsLogo.map { item ->
                             async(Dispatchers.IO) {
                                 try {
-                                    withTimeoutOrNull(4500L) {
+                                    withTimeoutOrNull(1800L) {
                                         repository.resolveHeroItem(item)
                                     } ?: item
                                 } catch (_: Throwable) {
@@ -566,7 +572,8 @@ class HomeViewModel(
                     if (matching.isNotEmpty()) row.copy(items = matching) else null
                 }
                 if (_selectedStreamingProvider.value != com.netvio.core.model.StreamingProvider.ALL) {
-                    deduplicateCatalogRows(existingAnimeRows)
+                    val merged = deduplicateCatalogRows(existingAnimeRows)
+                    if (merged.isNotEmpty()) merged else animeCatalogRows
                 } else {
                     deduplicateCatalogRows(animeCatalogRows + existingAnimeRows)
                 }
@@ -928,6 +935,7 @@ class HomeViewModel(
                 animeCatalogRows = emptyList()
                 com.netvio.core.util.TmdbBridge.clearHomeCatalogCache()
                 com.netvio.core.util.TmdbHomeDiscoveryClient.clearAllCaches()
+                com.netvio.core.util.CatalogV2Client.clearAllCaches()
                 AppSessionManager.increment()
                 val activeProv = _selectedStreamingProvider.value
                 fetchCatalog(
@@ -970,6 +978,18 @@ class HomeViewModel(
     private var loadCatalogJob: kotlinx.coroutines.Job? = null
     private var warmupJob: kotlinx.coroutines.Job? = null
     private var heroLogoBackfillJob: kotlinx.coroutines.Job? = null
+
+    fun retryFromIgnition() {
+        com.netvio.core.util.CatalogV2Client.clearBackoff()
+        com.netvio.core.util.TmdbBridge.clearStaticCatalogBackoff()
+        val activeProv = _selectedStreamingProvider.value
+        if (rawCatalogRows.isEmpty() || _uiState.value is HomeUiState.Error) {
+            loadCatalog()
+        }
+        if (activeProv != com.netvio.core.model.StreamingProvider.ALL && providerCatalogRows.isEmpty()) {
+            selectStreamingProvider(activeProv)
+        }
+    }
 
     fun loadCatalog() {
         heroLogoBackfillJob?.cancel()

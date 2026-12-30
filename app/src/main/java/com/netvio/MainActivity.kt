@@ -182,19 +182,15 @@ class MainActivity : AppCompatActivity() {
         }
         setContent {
             val preferencesRepository = remember { PreferencesRepository.getInstance(applicationContext) }
-            val preferredRefreshRateHz by preferencesRepository.preferredRefreshRateHz.collectAsState(initial = -1)
             val baseConfigForDisplay = androidx.compose.ui.platform.LocalConfiguration.current
             androidx.compose.runtime.LaunchedEffect(
-                preferredRefreshRateHz,
                 baseConfigForDisplay.screenWidthDp,
                 baseConfigForDisplay.screenHeightDp
             ) {
-                if (preferredRefreshRateHz >= 0) {
-                    com.netvio.ui.util.DisplayRefreshRates.applyRefreshRate(
-                        activity = this@MainActivity,
-                        targetHz = preferredRefreshRateHz
-                    )
-                }
+                com.netvio.ui.util.DisplayRefreshRates.applyRefreshRate(
+                    activity = this@MainActivity,
+                    targetHz = 0
+                )
             }
             NetvioTheme {
                 var showSplash by rememberSaveable { mutableStateOf(!isWarmStart) }

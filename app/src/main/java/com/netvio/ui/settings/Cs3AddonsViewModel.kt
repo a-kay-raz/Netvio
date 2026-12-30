@@ -61,6 +61,9 @@ class Cs3AddonsViewModel(application: Application) : AndroidViewModel(applicatio
             com.netvio.core.p2p.P2pSettingsRepository.isP2pEnabled()
         )
 
+    val debridStreamsFirst: StateFlow<Boolean> = preferencesRepository.debridStreamsFirst
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
     val hasActiveDebrid: StateFlow<Boolean> = combine(
         preferencesRepository.debridEnabled,
         preferencesRepository.activeDebridProvider,
@@ -265,6 +268,25 @@ class Cs3AddonsViewModel(application: Application) : AndroidViewModel(applicatio
             }
             preferencesRepository.addPendingDeletedAddonUrl(manifestUrl, "stremio")
             SupabaseSyncManager.getInstance(getApplication()).scheduleSync()
+        }
+    }
+
+    fun setDebridStreamsFirst(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setDebridStreamsFirst(enabled)
+            com.netvio.core.streams.StreamsRepository.clear()
+        }
+    }
+
+    fun moveAddonUp(manifestUrl: String) {
+        viewModelScope.launch {
+            addonRepository.moveAddon(manifestUrl, -1)
+        }
+    }
+
+    fun moveAddonDown(manifestUrl: String) {
+        viewModelScope.launch {
+            addonRepository.moveAddon(manifestUrl, 1)
         }
     }
 

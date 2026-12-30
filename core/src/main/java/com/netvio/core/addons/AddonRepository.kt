@@ -49,7 +49,7 @@ class AddonRepository private constructor(private val context: Context) {
             }.getOrNull()
         } else null
 
-        val seeded = if (saved == null) {
+        val seeded = (if (saved == null) {
             listOf(
                 ManagedAddon(
                     manifestUrl = DEFAULT_OPENSUBTITLES_MANIFEST_URL,
@@ -57,7 +57,7 @@ class AddonRepository private constructor(private val context: Context) {
                     enabled = true
                 )
             )
-        } else saved
+        } else saved).distinctBy { normalizeAddonUrl(it.manifestUrl) }
 
         // One-time legacy cleanup: the formerly bundled default
         // catalog addon is dropped from existing installs. The
@@ -74,7 +74,7 @@ class AddonRepository private constructor(private val context: Context) {
         }
 
         _uiState.value = AddonsUiState(addons = initial)
-        if (!fileExists || initial.size != seeded.size) {
+        if (!fileExists || initial.size != seeded.size || (saved != null && seeded.size != saved.size)) {
             persist()
         }
 
@@ -159,6 +159,38 @@ class AddonRepository private constructor(private val context: Context) {
                 )
             }
             persist()
+        }
+    }
+
+    suspend fun moveAddon(manifestUrl: String, delta: Int): Boolean = withContext(Dispatchers.IO) {
+        var changed = false
+        mutex.withLock {
+            val reordered = com.netvio.core.streams.StreamPriorityPolicy.moveAddonInList(
+                addons = _uiState.value.addons,
+                targetUrl = manifestUrl,
+                delta = delta,
+                normalizeUrl = Companion::normalizeAddonUrl
+            )
+            if (reordered != null) {
+                _uiState.update { state -> state.copy(addons = reordered) }
+                persist()
+                changed = true
+            }
+        }
+        changed
+    }
+
+    suspend fun reorderAddons(orderedUrls: List<String>) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val reordered = com.netvio.core.streams.StreamPriorityPolicy.reorderAddonsSafely(
+                addons = _uiState.value.addons,
+                orderedUrls = orderedUrls,
+                normalizeUrl = Companion::normalizeAddonUrl
+            )
+            if (reordered != _uiState.value.addons) {
+                _uiState.update { state -> state.copy(addons = reordered) }
+                persist()
+            }
         }
     }
 

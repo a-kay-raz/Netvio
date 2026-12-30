@@ -41,11 +41,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.netvio.R
 import com.netvio.data.repository.Playlist
-import com.netvio.ui.components.NetvioGlassDialog
 import com.netvio.ui.components.CardDimensions
 import com.netvio.ui.components.LocalCardScaleMode
+import com.netvio.ui.components.NetvioGlassDialog
 import com.netvio.ui.library.LibraryColors
 import com.netvio.ui.library.LibraryTypography
+import com.netvio.ui.library.components.LibraryDialogPlaylistPreviewRow
 import com.netvio.ui.library.components.LibraryGlassIconTile
 import com.netvio.ui.library.components.LibraryGlassPill
 import com.netvio.ui.library.components.PlaylistMosaic
@@ -87,6 +88,9 @@ fun PlaylistsTab(
             icon = Icons.Outlined.DeleteOutline,
             isDestructive = true,
             hazeState = hazeState,
+            itemPreview = {
+                LibraryDialogPlaylistPreviewRow(playlist = target)
+            },
             onConfirm = {
                 val id = target.id
                 playlistToDelete = null

@@ -30,7 +30,8 @@ fun TvCompanionSettingsPage(
         Spacer(modifier = Modifier.height(Dimens.spacing12))
 
         TvCompanionPanel(
-            onShowMessage = { msg -> snackbarController.show(msg) }
+            onShowMessage = { msg -> snackbarController.show(msg) },
+            showHeaderTitle = false
         )
 
         Spacer(modifier = Modifier.height(Dimens.spacing24))

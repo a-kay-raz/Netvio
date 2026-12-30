@@ -155,6 +155,65 @@ open class ProviderRepository {
     }
 
     /**
+     * Fetches the home catalog rows. The Pan-India TMDB rows load first so
+     * Home paints without blocking on slow or unreachable Stremio addons;
+     * Stremio rails are only awaited as a fallback when the TMDB rows come
+     * back empty. Callers merge enabled Stremio addon and CS3 rails
+     * asynchronously via [getStremioHomeAddonRails]. Saved Catalog Manager
+     * preferences (visibility, order, custom titles) are applied, so hidden
+     * rows never reach Home.
+     */
+    suspend fun getHomeCatalog(): List<CatalogRow> = withContext(Dispatchers.IO) {
+        val tmdbRows = try {
+            TmdbBridge.fetchHomeCatalog(metadataClientFactory())
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val combined = if (tmdbRows.isNotEmpty()) {
+            tmdbRows
+        } else {
+            withTimeoutOrNull(4_500L) {
+                fetchStremioCatalogRails(offset = 0, limit = 6, perCatalogTimeoutMs = 4_000L)
+            } ?: emptyList()
+        }
+        CatalogMetadataMediator.registerCatalogItems(combined)
+        // No fallback to the unfiltered rows: if the user hid every row the
+        // Home is empty (falling back here used to silently un-hide them).
+        applyCatalogPreferences(combined, readCatalogPreferences())
+    }
+
+    /**
+     * Fetches optional Stremio addon catalog rails (plus the CS3 rails the
+     * user turned on, on the first batch) in the background after the
+     * initial Home paint, with the same Catalog Manager preferences applied.
+     */
+    suspend fun getStremioHomeAddonRails(
+        offset: Int = 0,
+        limit: Int = 6,
+        perCatalogTimeoutMs: Long = 4_000L
+    ): List<CatalogRow> = withContext(Dispatchers.IO) {
+        val rails = coroutineScope {
+            val stremioDeferred = async {
+                withTimeoutOrNull(perCatalogTimeoutMs + 500L) {
+                    fetchStremioCatalogRails(offset = offset, limit = limit, perCatalogTimeoutMs = perCatalogTimeoutMs)
+                } ?: emptyList()
+            }
+            val cs3Deferred = async {
+                if (offset == 0) {
+                    withTimeoutOrNull(12_000L) { fetchCs3CatalogRails() } ?: emptyList()
+                } else {
+                    emptyList()
+                }
+            }
+            stremioDeferred.await() + cs3Deferred.await()
+        }
+        if (rails.isNotEmpty()) {
+            CatalogMetadataMediator.registerCatalogItems(rails)
+        }
+        applyCatalogPreferences(rails, readCatalogPreferences())
+    }
+
+    /**
      * Fetches dedicated Anime catalog rows from TMDB Discover plus any enabled Stremio anime catalogs.
      */
     open suspend fun getAnimeCatalog(): List<CatalogRow> = withContext(Dispatchers.IO) {
@@ -312,45 +371,6 @@ open class ProviderRepository {
                 addon
             }
         }.filter { it.manifest != null }
-    }
-
-    /**
-     * Fetches the home catalog rows. Fetches canonical TMDB core rows first
-     * (Pan-India feeds), then dynamically fetches and appends enabled Stremio
-     * addon catalog rails. Saved Catalog Manager preferences (visibility,
-     * order, custom titles) are applied to the combined list, so hidden rows
-     * never reach Home and reordered rows arrive in the user's saved order.
-     */
-    suspend fun getHomeCatalog(): List<CatalogRow> = withContext(Dispatchers.IO) {
-        // TMDB feeds and Stremio rails are independent — fetch them in
-        // parallel instead of one after the other, so first paint waits for
-        // the slower of the two, not the sum. Order is preserved (TMDB rows
-        // first, then Stremio rails).
-        val tmdbDeferred = async {
-            try {
-                TmdbBridge.fetchHomeCatalog(metadataClientFactory())
-            } catch (_: Exception) {
-                emptyList<CatalogRow>()
-            }
-        }
-        val stremioDeferred = async {
-            // 5s startup ceiling: a slow addon must never hold first paint
-            // hostage. Per-catalog fetches already cap at 4.5s each.
-            withTimeoutOrNull(5_000L) {
-                fetchStremioCatalogRails(offset = 0, limit = 6, perCatalogTimeoutMs = 4_500L)
-            } ?: emptyList()
-        }
-        val cs3Deferred = async {
-            withTimeoutOrNull(12_000L) { fetchCs3CatalogRails() } ?: emptyList()
-        }
-        val tmdbRows = tmdbDeferred.await()
-        val stremioRows = stremioDeferred.await()
-        val cs3Rows = cs3Deferred.await()
-        CatalogMetadataMediator.registerCatalogItems(tmdbRows + stremioRows + cs3Rows)
-        val preferences = readCatalogPreferences()
-        // No fallback to the unfiltered rows: if the user hid every row the
-        // Home is empty (falling back here used to silently un-hide them).
-        applyCatalogPreferences(tmdbRows + stremioRows + cs3Rows, preferences)
     }
 
     /**

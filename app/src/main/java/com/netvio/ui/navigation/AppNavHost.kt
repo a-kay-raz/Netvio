@@ -462,6 +462,7 @@ fun AppNavHost(
         }
 
 
+
         val showNavRail = windowDimensions.useSideNavigationRail && !isFullscreen
         val showBottomNav = !windowDimensions.useSideNavigationRail && !isFullscreen
 
@@ -1432,6 +1433,19 @@ fun AppNavHost(
                 popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) {
                 com.netvio.ui.settings.pages.PlaybackSettingsPage(
+                    onBack = { navController.popBackStack() },
+                    onOpenSubtitleStudio = { navController.navigateSafely("settings/playback/subtitles") }
+                )
+            }
+
+            composable(
+                route = "settings/playback/subtitles",
+                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
+                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
+                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
+                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
+            ) {
+                com.netvio.ui.settings.pages.SubtitleStudioPage(
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -1448,6 +1462,7 @@ fun AppNavHost(
                     onOpenTypography = { navController.navigateSafely("settings/appearance/typography") }
                 )
             }
+
 
             composable(
                 route = "settings/appearance/typography",
@@ -1529,6 +1544,18 @@ fun AppNavHost(
                 popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
             ) {
                 com.netvio.ui.settings.pages.LogsSettingsPage(
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable(
+                route = "settings/about/licenses",
+                enterTransition = { EuthopiarNavTransitions.lateralPushEnter(reduceMotion) },
+                exitTransition = { EuthopiarNavTransitions.lateralPushExit(reduceMotion) },
+                popEnterTransition = { EuthopiarNavTransitions.lateralPopEnter(reduceMotion) },
+                popExitTransition = { EuthopiarNavTransitions.lateralPopExit(reduceMotion) }
+            ) {
+                com.netvio.ui.settings.pages.OpenSourceLicensesPage(
                     onBack = { navController.popBackStack() }
                 )
             }

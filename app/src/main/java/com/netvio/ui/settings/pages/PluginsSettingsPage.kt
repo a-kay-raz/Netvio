@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -54,6 +55,11 @@ import com.netvio.core.cs3.Cs3PluginState
 import com.netvio.core.cs3.Cs3Repo
 import com.netvio.ui.components.AppAsyncImage
 import com.netvio.ui.settings.Cs3AddonsViewModel
+import com.netvio.ui.settings.components.SettingsV3Divider
+import com.netvio.ui.settings.components.SettingsV3SectionLabel
+import com.netvio.ui.settings.components.SettingsV3Slab
+import com.netvio.ui.settings.components.SettingsV3ToggleRow
+import com.netvio.ui.settings.components.SettingsV3Tokens
 import com.netvio.ui.settings.plugins.*
 import com.netvio.ui.theme.AppGlassTypography
 import com.netvio.ui.theme.AppTypography
@@ -101,6 +107,7 @@ fun PluginsSettingsPage(
     val installingPluginIds by viewModel.installingPluginIds.collectAsState()
     val p2pStreamsEnabled by viewModel.p2pStreamsEnabled.collectAsState()
     val hasActiveDebrid by viewModel.hasActiveDebrid.collectAsState()
+    val debridStreamsFirst by viewModel.debridStreamsFirst.collectAsState()
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { Cs3AddonsTab.entries.size })
 
@@ -276,6 +283,7 @@ fun PluginsSettingsPage(
                         isRefreshing = isRefreshing,
                         p2pStreamsEnabled = p2pStreamsEnabled,
                         hasActiveDebrid = hasActiveDebrid,
+                        debridStreamsFirst = debridStreamsFirst,
                         viewModel = viewModel,
                         onShowToast = { toastMessage = it },
                         onRequestDeleteAddon = { addonToDelete = it },
@@ -1430,6 +1438,7 @@ private fun AddonsTab(
     isRefreshing: Boolean,
     p2pStreamsEnabled: Boolean,
     hasActiveDebrid: Boolean,
+    debridStreamsFirst: Boolean,
     viewModel: Cs3AddonsViewModel,
     onShowToast: (String) -> Unit,
     onRequestDeleteAddon: (ManagedAddon) -> Unit,
@@ -1437,6 +1446,7 @@ private fun AddonsTab(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val clipboardManager = LocalClipboardManager.current
+    val isAmoled = LocalAmoledMode.current
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1538,14 +1548,51 @@ private fun AddonsTab(
         }
 
         item {
-            P2pStreamPreferenceCard(
-                p2pEnabled = p2pStreamsEnabled,
-                hasActiveDebrid = hasActiveDebrid,
-                onToggle = { enabled ->
-                    try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
-                    viewModel.setP2pStreamsEnabled(enabled)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SettingsV3SectionLabel(
+                    title = "Stream routing",
+                    topSpacing = 4.dp
+                )
+                SettingsV3Slab(isAmoled = isAmoled) {
+                    SettingsV3ToggleRow(
+                        title = "Allow P2P torrent streams",
+                        subtitle = when {
+                            p2pStreamsEnabled -> "Streams torrents directly from peers (or Debrid when linked)."
+                            hasActiveDebrid -> "Peer swarm off · Direct HTTPS & Debrid-cached only"
+                            else -> "P2P off · Direct HTTPS / HLS servers only"
+                        },
+                        checked = p2pStreamsEnabled,
+                        onCheckedChange = { enabled ->
+                            viewModel.setP2pStreamsEnabled(enabled)
+                        }
+                    )
+                    SettingsV3Divider(startIndent = SettingsV3Tokens.DividerInset)
+                    SettingsV3ToggleRow(
+                        title = "Debrid streams first",
+                        subtitle = when {
+                            !hasActiveDebrid -> "Connect Debrid in Settings to prioritize cached streams."
+                            debridStreamsFirst -> "Cached Debrid streams appear at the top, then addon order."
+                            else -> "Sources follow your installed addon order and quality."
+                        },
+                        checked = debridStreamsFirst,
+                        onCheckedChange = { enabled ->
+                            viewModel.setDebridStreamsFirst(enabled)
+                        }
+                    )
                 }
-            )
+            }
+        }
+
+        item {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SettingsV3SectionLabel(
+                    title = "Badge packs",
+                    topSpacing = 4.dp
+                )
+                SettingsV3Slab(isAmoled = isAmoled) {
+                    StreamBadgesSettingsSection(isAmoled = isAmoled)
+                }
+            }
         }
 
         item {
@@ -1556,7 +1603,7 @@ private fun AddonsTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Installed Stremio addons (${addons.size})",
+                    text = "Installed Stremio addons (${addons.distinctBy { it.manifestUrl }.size})",
                     style = AppGlassTypography.sectionLabel.copy(
                         color = NetvioColors.TextWhite45
                     ).tabularNumbers()
@@ -1653,7 +1700,8 @@ private fun AddonsTab(
                 }
             }
         } else {
-            items(addons.distinctBy { it.manifestUrl }, key = { it.manifestUrl }) { addon ->
+            val distinctAddons = addons.distinctBy { it.manifestUrl }
+            itemsIndexed(distinctAddons, key = { _, addon -> addon.manifestUrl }) { addonIndex, addon ->
                 val isEnabled = addon.enabled
                 val rowAlpha = if (isEnabled) 1f else 0.55f
 
@@ -1733,6 +1781,42 @@ private fun AddonsTab(
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(Dimens.minTouchTarget)
+                                .clip(CircleShape)
+                                .pluginsPressable(enabled = addonIndex > 0, scaleDown = 0.98f) {
+                                    try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
+                                    viewModel.moveAddonUp(addon.manifestUrl)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.KeyboardArrowUp,
+                                contentDescription = "Move addon up",
+                                tint = if (addonIndex > 0) NetvioColors.TextWhite72 else NetvioColors.TextWhite45.copy(alpha = 0.45f),
+                                modifier = Modifier.size(Dimens.iconM)
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(Dimens.minTouchTarget)
+                                .clip(CircleShape)
+                                .pluginsPressable(enabled = addonIndex < distinctAddons.lastIndex, scaleDown = 0.98f) {
+                                    try { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) } catch (_: Exception) {}
+                                    viewModel.moveAddonDown(addon.manifestUrl)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = "Move addon down",
+                                tint = if (addonIndex < distinctAddons.lastIndex) NetvioColors.TextWhite72 else NetvioColors.TextWhite45.copy(alpha = 0.45f),
+                                modifier = Modifier.size(Dimens.iconM)
+                            )
+                        }
+
                         if (addon.manifest?.behaviorHints?.configurable == true) {
                             Box(
                                 modifier = Modifier
@@ -1800,7 +1884,7 @@ private fun AddonsTab(
                     }
                 }
 
-                if (addon != addons.lastOrNull()) {
+                if (addonIndex < distinctAddons.lastIndex) {
                     PluginsHairlineDivider()
                 }
             }
@@ -1933,55 +2017,5 @@ private fun HubTabRow(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun P2pStreamPreferenceCard(
-    p2pEnabled: Boolean,
-    hasActiveDebrid: Boolean,
-    onToggle: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val subtitle = when {
-        p2pEnabled -> "Streams torrents directly from peers (needs active seeds/Wi-Fi, or Debrid for instant speeds). Turn off for Direct servers only."
-        hasActiveDebrid -> "Peer swarm off — Direct HTTPS & Debrid-cached torrents only"
-        else -> "P2P off — Showing fast Direct HTTPS / HLS servers only"
-    }
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(ShapeL)
-            .background(NetvioColors.SurfaceLow)
-            .border(Dimens.HairlineWidth, NetvioColors.HairlineBorder, ShapeL)
-            .pluginsPressable(role = Role.Switch) { onToggle(!p2pEnabled) }
-            .padding(horizontal = Dimens.spacing16, vertical = Dimens.spacing12),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Dimens.spacing12)
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(Dimens.spacing2)
-        ) {
-            Text(
-                text = "Allow P2P torrent streams",
-                style = AppTypography.bodyMedium.copy(
-                    color = NetvioColors.TextWhite96,
-                    fontWeight = FontWeight.Medium
-                )
-            )
-            Text(
-                text = subtitle,
-                style = AppTypography.bodySmall.copy(
-                    color = NetvioColors.TextWhite54
-                )
-            )
-        }
-
-        PluginsGlassToggle(
-            checked = p2pEnabled,
-            onCheckedChange = onToggle
-        )
     }
 }
