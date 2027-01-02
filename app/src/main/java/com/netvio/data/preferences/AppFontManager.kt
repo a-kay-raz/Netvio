@@ -275,7 +275,15 @@ object AppFontManager {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
                     val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
-                    val fileName = obj.optString("fileName").takeIf { it.isNotBlank() } ?: continue
+                    // Records can arrive from a restored backup: the
+                    // file name must be a plain name inside the fonts
+                    // dir, never a path (../ would let load/delete
+                    // reach arbitrary app files).
+                    val rawFileName = obj.optString("fileName").takeIf { it.isNotBlank() } ?: continue
+                    val fileName = rawFileName.substringAfterLast('/').substringAfterLast('\\')
+                    if (fileName.isBlank() || fileName == "." || fileName == ".." ||
+                        FontFileValidator.extractExtension(fileName) !in setOf("ttf", "otf")
+                    ) continue
                     add(
                         CustomFontRecord(
                             id = id,
@@ -324,11 +332,19 @@ object AppFontManager {
         return state
     }
 
+    private fun containedFontFile(context: Context, record: CustomFontRecord): File? {
+        val dir = fontsDir(context)
+        val file = File(dir, record.fileName.substringAfterLast('/').substringAfterLast('\\'))
+        val dirPath = runCatching { dir.canonicalPath }.getOrNull() ?: return null
+        val filePath = runCatching { file.canonicalPath }.getOrNull() ?: return null
+        return if (filePath.startsWith(dirPath + File.separator)) file else null
+    }
+
     fun loadCustomFontFamily(context: Context, record: CustomFontRecord): FontFamily? {
         val key = cacheKey(record)
         customFamilyCache[key]?.let { return it }
         return runCatching {
-            val file = File(fontsDir(context), record.fileName)
+            val file = containedFontFile(context, record) ?: return null
             if (!file.exists() || file.length() <= 12L) return null
             val typeface = Typeface.createFromFile(file) ?: return null
             FontFamily(typeface).also { customFamilyCache[key] = it }
@@ -487,7 +503,7 @@ object AppFontManager {
 
     fun deleteCustomFontFile(context: Context, record: CustomFontRecord): Boolean {
         return runCatching {
-            val file = File(fontsDir(context), record.fileName)
+            val file = containedFontFile(context, record) ?: return@runCatching false
             val removed = !file.exists() || file.delete()
             if (removed) {
                 customFamilyCache.remove(cacheKey(record))

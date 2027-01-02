@@ -53,9 +53,6 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
     private val _progressiveTopBlur = kotlinx.coroutines.flow.MutableStateFlow(false)
     val progressiveTopBlur: StateFlow<Boolean> = _progressiveTopBlur
 
-    private val _preferredRefreshRateHz = kotlinx.coroutines.flow.MutableStateFlow(0)
-    val preferredRefreshRateHz: StateFlow<Int> = _preferredRefreshRateHz
-
     private val _mediaDetailsLayoutStyle = kotlinx.coroutines.flow.MutableStateFlow(prefs.cachedMediaDetailsLayoutStyle)
     val mediaDetailsLayoutStyle: StateFlow<MediaDetailsLayoutStyle> = _mediaDetailsLayoutStyle
 
@@ -113,9 +110,6 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
         }
         viewModelScope.launch {
             prefs.progressiveTopBlur.collect { _progressiveTopBlur.value = it }
-        }
-        viewModelScope.launch {
-            prefs.preferredRefreshRateHz.collect { _preferredRefreshRateHz.value = it }
         }
         viewModelScope.launch {
             prefs.mediaDetailsLayoutStyle.collect { _mediaDetailsLayoutStyle.value = it }
@@ -192,12 +186,6 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
         viewModelScope.launch { prefs.setProgressiveTopBlur(enabled) }
     }
 
-    fun setPreferredRefreshRateHz(hz: Int) {
-        val clean = hz.coerceAtLeast(0)
-        _preferredRefreshRateHz.value = clean
-        viewModelScope.launch { prefs.setPreferredRefreshRateHz(clean) }
-    }
-
     fun setMediaDetailsLayoutStyle(style: MediaDetailsLayoutStyle) {
         _mediaDetailsLayoutStyle.value = style
         viewModelScope.launch { prefs.setMediaDetailsLayoutStyle(style) }
@@ -228,7 +216,6 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
         setSettingsAmbienceSource(SettingsAmbienceSource.BANNER)
         setGlassPerformanceMode(false)
         setProgressiveTopBlur(false)
-        setPreferredRefreshRateHz(0)
         setMediaDetailsLayoutStyle(MediaDetailsLayoutStyle.MONOGRAPH)
         setEpisodeLayoutStyle(EpisodeLayoutStyle.HORIZONTAL)
         setReduceMotion(false)

@@ -130,11 +130,19 @@ fun cleanReleaseTitle(title: String): String {
 
 fun parseSizeToBytes(sizeStr: String?): Long {
     if (sizeStr.isNullOrBlank()) return 0L
-    val cleaned = sizeStr.replace(",", "").replace("~", "").trim().uppercase(Locale.US)
+    val cleaned = sizeStr.replace("~", "").trim().uppercase(Locale.US)
         .replace("GIB", "GB").replace("MIB", "MB").replace("TIB", "TB").replace("KIB", "KB")
-    val regex = Regex("""([\d.]+)\s*(TB|GB|MB|KB|BYTES|B)?""")
+    val regex = Regex("""([\d.,]+)\s*(TB|GB|MB|KB|BYTES|B)?""")
     val match = regex.find(cleaned) ?: return 0L
-    val value = match.groupValues[1].toDoubleOrNull() ?: return 0L
+    // "1,024" = thousands grouping; "1,5" = decimal comma (dropping
+    // the comma read 1,5 GB as 15 GB).
+    val token = match.groupValues[1].trim('.', ',')
+    val normalized = when {
+        Regex("""^\d{1,3}(,\d{3})+(\.\d+)?$""").matches(token) -> token.replace(",", "")
+        token.contains(',') && !token.contains('.') -> token.replace(',', '.')
+        else -> token.replace(",", "")
+    }
+    val value = normalized.toDoubleOrNull() ?: return 0L
     val unit = match.groupValues[2]
     return when (unit) {
         "TB" -> (value * 1024.0 * 1024.0 * 1024.0 * 1024.0).toLong()

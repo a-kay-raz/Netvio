@@ -76,7 +76,12 @@ class ConfigurationBackupManager(private val context: Context) {
             "content_region_presets",
             "first_run_completed",
             "app_language_tag",
-            "last_donation_prompt_timestamp"
+            "last_donation_prompt_timestamp",
+            // Dead settings with no UI/consumer: never restore them.
+            "doh_provider",
+            "extra_content_enabled",
+            "audio_decoder_mode",
+            "preferred_refresh_rate_hz"
         )
 
         private enum class KeyType { STRING, BOOLEAN, INT, LONG, FLOAT, STRING_SET }
@@ -98,7 +103,6 @@ class ConfigurationBackupManager(private val context: Context) {
             "card_scale_mode" to KeyType.STRING,
             "navbar_style" to KeyType.STRING,
             "recent_searches_csv" to KeyType.STRING,
-            "doh_provider" to KeyType.STRING,
             "favorite_media_ids" to KeyType.STRING,
             "top_10_style" to KeyType.STRING,
             "section_label_style" to KeyType.STRING,
@@ -114,7 +118,6 @@ class ConfigurationBackupManager(private val context: Context) {
             "glass_style" to KeyType.STRING,
             "media_details_layout_style" to KeyType.STRING,
             "episode_layout_style" to KeyType.STRING,
-            "audio_decoder_mode" to KeyType.STRING,
             "preferred_audio_language" to KeyType.STRING,
             "preferred_subtitle_language" to KeyType.STRING,
             "best_match_max_size" to KeyType.STRING,
@@ -128,7 +131,6 @@ class ConfigurationBackupManager(private val context: Context) {
             "subtitle_bold" to KeyType.BOOLEAN,
             "wifi_only_downloads" to KeyType.BOOLEAN,
             "first_download_alert_dismissed" to KeyType.BOOLEAN,
-            "extra_content_enabled" to KeyType.BOOLEAN,
             "reduce_motion" to KeyType.BOOLEAN,
             "haptic_feedback_enabled" to KeyType.BOOLEAN,
             "library_offline_only" to KeyType.BOOLEAN,
@@ -230,7 +232,9 @@ class ConfigurationBackupManager(private val context: Context) {
                         // Trakt tokens are excluded, do not export orphan username
                         continue
                     }
-                    "trakt_scrobble_enabled" -> {
+                    "trakt_scrobble_enabled", "simkl_scrobble_enabled" -> {
+                        // Tokens are excluded from backups, so scrobbling
+                        // must not come back on without an account.
                         jsonPrefs.put(keyName, false)
                         continue
                     }
@@ -454,6 +458,7 @@ class ConfigurationBackupManager(private val context: Context) {
      * - Restores Stremio Addons to AddonRepository.
          */
     suspend fun applyBackup(root: JSONObject): Result<Unit> = withContext(Dispatchers.IO) {
+        val failedSections = mutableListOf<String>()
         try {
             val jsonPrefs = root.optJSONObject("preferences")
             val profilesArr = root.optJSONArray("profiles")
@@ -558,6 +563,7 @@ class ConfigurationBackupManager(private val context: Context) {
                     // Enforce safe credentials consistency for external scrobbler
                     prefsMap.remove(stringPreferencesKey("trakt_username"))
                     prefsMap[booleanPreferencesKey("trakt_scrobble_enabled")] = false
+                    prefsMap[booleanPreferencesKey("simkl_scrobble_enabled")] = false
 
                     // Promote pre-1.7.0 backups to Liquid Glass + blur ON defaults once
                     if (!jsonPrefs.optBoolean("liquid_glass_default_v170_migrated", false)) {
@@ -575,6 +581,7 @@ class ConfigurationBackupManager(private val context: Context) {
                     val profilesList = json.decodeFromString<List<UserProfile>>(profilesArr.toString())
                     ProfileManager.getInstance(context).restoreProfiles(profilesList, activeProfileId)
                 } catch (e: Exception) {
+                    failedSections.add("profiles")
                     android.util.Log.e("ConfigBackupManager", "Failed to restore profiles: ${e.message}", e)
                 }
             }
@@ -601,6 +608,7 @@ class ConfigurationBackupManager(private val context: Context) {
                         }
                     }
                 } catch (e: Exception) {
+                    failedSections.add("search histories")
                     android.util.Log.w("ConfigBackupManager", "Failed to restore search histories: ${e.message}")
                 }
             }
@@ -611,6 +619,7 @@ class ConfigurationBackupManager(private val context: Context) {
                     val playlistsList = json.decodeFromString<List<Playlist>>(playlistsArr.toString())
                     PlaylistRepository.getInstance(context).restorePlaylists(playlistsList)
                 } catch (e: Exception) {
+                    failedSections.add("playlists")
                     android.util.Log.e("ConfigBackupManager", "Failed to restore playlists: ${e.message}", e)
                 }
             }
@@ -623,6 +632,7 @@ class ConfigurationBackupManager(private val context: Context) {
                     val items = rawItems.map { it.copy(isDirty = true, clientUpdatedAtMs = if (it.clientUpdatedAtMs > 0L) it.clientUpdatedAtMs else now) }
                     AppDatabase.getInstance(context).watchlistDao().insertBatch(items)
                 } catch (e: Exception) {
+                    failedSections.add("saved content")
                     android.util.Log.e("ConfigBackupManager", "Failed to restore watchlist: ${e.message}", e)
                 }
             }
@@ -635,6 +645,7 @@ class ConfigurationBackupManager(private val context: Context) {
                     val historyItems = rawHistory.map { it.copy(isDirty = true, clientUpdatedAtMs = if (it.clientUpdatedAtMs > 0L) it.clientUpdatedAtMs else now) }
                     AppDatabase.getInstance(context).playbackHistoryDao().upsertBatch(historyItems)
                 } catch (e: Exception) {
+                    failedSections.add("playback history")
                     android.util.Log.e("ConfigBackupManager", "Failed to restore playback history: ${e.message}", e)
                 }
             }
@@ -660,6 +671,7 @@ class ConfigurationBackupManager(private val context: Context) {
                         prefsRepo.removeCatalogPreferencesForManifestId(manifestId)
                     }
                 } catch (e: Exception) {
+                    failedSections.add("addons")
                     android.util.Log.e("ConfigBackupManager", "Failed to restore addons: ${e.message}", e)
                 }
             }
@@ -669,7 +681,18 @@ class ConfigurationBackupManager(private val context: Context) {
                 com.netvio.data.sync.supabase.SupabaseSyncManager.getInstance(context).syncAll(forceFull = true)
             } catch (_: Exception) {}
 
-            Result.success(Unit)
+            // A section that failed to decode/apply must not be
+            // reported as a clean restore: the rest was applied,
+            // but the user has to know what is missing.
+            if (failedSections.isNotEmpty()) {
+                Result.failure(
+                    IllegalStateException(
+                        "Backup partially restored; failed: ${failedSections.joinToString(", ")}"
+                    )
+                )
+            } else {
+                Result.success(Unit)
+            }
         } catch (e: Exception) {
             Result.failure(e)
         }

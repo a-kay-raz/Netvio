@@ -20,6 +20,8 @@ import com.netvio.ui.details.downloads.BatchPreferredQuality
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -154,6 +156,10 @@ class MediaDetailsViewModel(
     private var currentFallbackPosterUrl: String? = null
     private var currentFallbackLogoUrl: String? = null
     private var hasUserManuallySelectedSeason = false
+    // Generation + job for the main detail load: a slow load for a
+    // previous title/provider must never overwrite the current one.
+    private var detailLoadGeneration = 0
+    private var detailLoadJob: Job? = null
     private val loadingSeasons = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     fun loadDetails(
@@ -162,7 +168,8 @@ class MediaDetailsViewModel(
         type: MediaType? = null,
         fallbackTitle: String? = initialTitle,
         fallbackPosterUrl: String? = initialPosterUrl,
-        fallbackLogoUrl: String? = initialLogoUrl
+        fallbackLogoUrl: String? = initialLogoUrl,
+        forceReload: Boolean = false
     ) {
         hasUserManuallySelectedSeason = false
         enrichedSeasonExtrasKeys.clear()
@@ -213,8 +220,19 @@ class MediaDetailsViewModel(
             }
         }
 
-        if (currentMediaId == mediaId && currentType == type && _uiState.value is MediaDetailsUiState.Success) return
+        // Same id+type from a different provider is a different
+        // detail (different origin/episodes/data); serving the
+        // cached Success ignored the provider switch. Retry passes
+        // forceReload, otherwise it no-oped on a Success state.
+        if (!forceReload && currentMediaId == mediaId &&
+            currentType == type && currentProvider == provider &&
+            _uiState.value is MediaDetailsUiState.Success
+        ) {
+            return
+        }
 
+        val generation = ++detailLoadGeneration
+        detailLoadJob?.cancel()
         currentMediaId = mediaId
         currentProvider = provider
         currentType = type
@@ -222,7 +240,9 @@ class MediaDetailsViewModel(
         currentFallbackPosterUrl = fallbackPosterUrl
         currentFallbackLogoUrl = fallbackLogoUrl
         _trailers.value = emptyList()
+        _cast.value = emptyList()
         _providerBranding.value = null
+        trailerEnrichJob?.cancel()
         brandingEnrichJob?.cancel()
         recsEnrichJob?.cancel()
         seasonExtrasEnrichJob?.cancel()
@@ -240,7 +260,7 @@ class MediaDetailsViewModel(
             logoUrl = preloadedLogo
         )
 
-        viewModelScope.launch(Dispatchers.IO) {
+        detailLoadJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 if (preloadedLogo.isNullOrBlank()) {
                     val diskCached = com.netvio.core.util.TmdbBridge.loadCachedEnrichedDetails(mediaId, isTv)
@@ -269,6 +289,7 @@ class MediaDetailsViewModel(
                     fallbackPosterUrl = fallbackPosterUrl,
                     preferredSeason = initialPreferredSeason
                 )
+                if (generation != detailLoadGeneration) return@launch
 
                 if ((detail.type == MediaType.TV_SERIES || detail.type == MediaType.ANIME) && detail.episodes.isNotEmpty()) {
                     val availableSeasons = detail.episodes.map { it.seasonNumber }.distinct().sorted()
@@ -340,14 +361,23 @@ class MediaDetailsViewModel(
                             type = detail.type,
                             providerName = provider
                         )
-                        if (castList.isNotEmpty()) {
+                        if (castList.isNotEmpty() &&
+                            generation == detailLoadGeneration
+                        ) {
                             _cast.value = castList
                         }
                     } catch (t: Throwable) {
+                        if (t is kotlinx.coroutines.CancellationException) throw t
                         android.util.Log.d("MediaDetailsViewModel", "Non-critical async cast load failed: ${t.message}")
                     }
                 }
             } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException &&
+                    !currentCoroutineContext().isActive
+                ) {
+                    throw t
+                }
+                if (generation != detailLoadGeneration) return@launch
                 android.util.Log.w("MediaDetailsViewModel", "Failed to load media details for $mediaId", t)
                 _uiState.value = MediaDetailsUiState.Error(
                     error = t.toUserError()
@@ -603,7 +633,8 @@ class MediaDetailsViewModel(
                         enrichSeasonExtras(latest.detail.copy(episodes = merged), season)
                     }
                 }
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
             } finally {
                 loadingSeasons.remove(key)
             }
@@ -718,7 +749,8 @@ class MediaDetailsViewModel(
         castProfileJob = viewModelScope.launch(Dispatchers.IO) {
             val profile = try {
                 TmdbMediaExtrasClient.fetchPersonProfile(member)
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
                 null
             }
             if (requestId != castRequestSeq) return@launch
@@ -784,6 +816,12 @@ class MediaDetailsViewModel(
     }
 
     fun retry() {
-        currentMediaId?.let { loadDetails(it, currentProvider, currentType, currentFallbackTitle, currentFallbackPosterUrl, currentFallbackLogoUrl) }
+        currentMediaId?.let {
+            loadDetails(
+                it, currentProvider, currentType, currentFallbackTitle,
+                currentFallbackPosterUrl, currentFallbackLogoUrl,
+                forceReload = true
+            )
+        }
     }
 }

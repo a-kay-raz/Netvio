@@ -1933,7 +1933,7 @@ open class ProviderRepository {
                 }
             }
         } catch (_: Exception) {}
-        StreamResult(streams.distinctBy { it.url }, subtitles.distinctBy { it.url })
+        StreamResult(streams.distinctBy { it.url to it.fileIdx }, subtitles.distinctBy { it.url })
     }
 
     /**
@@ -1976,7 +1976,19 @@ open class ProviderRepository {
         val isTv = season != null && episode != null
         val resolvedType = mediaType ?: if (isTv) "tv" else "movie"
 
-        // Delegate to unified StreamsRepository for concurrency limiting, type filtering & caching
+        // Delegate to unified StreamsRepository for concurrency limiting, type filtering & caching.
+        // Capture the request token first: the repository state is shared,
+        // so a concurrent load for another title must not leak its streams
+        // (or its finished state) into this flow.
+        val expectedToken = com.netvio.core.streams.StreamsRepository.requestToken(
+            type = resolvedType,
+            videoId = mediaId,
+            season = season,
+            episode = episode,
+            title = title,
+            year = year,
+            imdbId = imdbId
+        )
         com.netvio.core.streams.StreamsRepository.load(
             type = resolvedType,
             videoId = mediaId,
@@ -1995,6 +2007,12 @@ open class ProviderRepository {
         var sawLoading = false
         com.netvio.core.streams.StreamsRepository.uiState
             .transformWhile { state ->
+                if (state.requestToken != expectedToken) {
+                    // Superseded by another title's load (ours set the
+                    // state synchronously above): end this flow instead
+                    // of emitting the other title's streams or hanging.
+                    return@transformWhile false
+                }
                 emit(state)
                 if (state.isAnyLoading || state.groups.any { it.isLoading }) {
                     sawLoading = true
@@ -2016,7 +2034,9 @@ open class ProviderRepository {
                         }
                         val rawUrl = stream.playableDirectUrl ?: if (stream.isTorrentStream) stream.effectiveMagnetOrHash else null
                         val url = rawUrl ?: continue
-                        if (seenUrls.add(url)) {
+                        // Same magnet, different fileIdx = different episode
+                        // file; dedupe on url alone dropped it.
+                        if (seenUrls.add("$url|${stream.fileIdx ?: -1}")) {
                             val rLabel = stream.quality ?: "Auto"
                             val hierarchyLabel = listOfNotNull(
                                 stream.server?.trim()?.takeIf { it.isNotBlank() },

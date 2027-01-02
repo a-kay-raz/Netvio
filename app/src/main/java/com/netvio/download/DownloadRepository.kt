@@ -50,6 +50,7 @@ class DownloadRepository private constructor(private val context: Context) {
     @Volatile
     private var wifiOnlyPrefLoaded = false
     private val deferredForegroundIds = ConcurrentHashMap.newKeySet<String>()
+    private val persistMutex = kotlinx.coroutines.sync.Mutex()
 
     private val _downloads = MutableStateFlow<List<DownloadItem>>(emptyList())
     val downloads: StateFlow<List<DownloadItem>> = _downloads.asStateFlow()
@@ -159,7 +160,9 @@ class DownloadRepository private constructor(private val context: Context) {
     }
 
     internal fun hasActiveDownloads(): Boolean {
-        return _downloads.value.any { it.state == DownloadState.DOWNLOADING }
+        return _downloads.value.any {
+            it.state == DownloadState.DOWNLOADING || it.state == DownloadState.QUEUED
+        }
     }
 
     internal fun isNetworkMeteredOrCellular(): Boolean {
@@ -356,6 +359,10 @@ class DownloadRepository private constructor(private val context: Context) {
 
     private fun persistMetadata() {
         scope.launch {
+            // Serialize writes and snapshot inside the lock: concurrent
+            // pause/resume persists must never let an older snapshot
+            // overwrite a newer one (AtomicFile is not thread-safe).
+            persistMutex.lock()
             try {
                 val data = json.encodeToString(_downloads.value)
                 val fos = atomicMetadataFile.startWrite()
@@ -368,6 +375,8 @@ class DownloadRepository private constructor(private val context: Context) {
                 }
             } catch (e: Exception) {
                 // Ignore persist error
+            } finally {
+                persistMutex.unlock()
             }
         }
     }
@@ -571,7 +580,9 @@ class DownloadRepository private constructor(private val context: Context) {
                 val resolvedTotal = if (totalBytes > 0L) totalBytes else fallbackTotalBytes
                 _downloads.update { list ->
                     list.map {
-                        if (it.id == id) {
+                        if (it.id == id &&
+                            (it.state == DownloadState.DOWNLOADING || it.state == DownloadState.QUEUED)
+                        ) {
                             it.copy(
                                 state = DownloadState.DOWNLOADING,
                                 bytesDownloaded = bytesDownloaded,
@@ -631,11 +642,19 @@ class DownloadRepository private constructor(private val context: Context) {
         }
         persistMetadata()
         NetvioDownloadJobService.cancelUidtJob(context, id)
-        NetvioDownloadService.notifyComplete(context, title)
+        NetvioDownloadService.notifyComplete(context, title, id)
         checkStopService()
     }
 
     private fun handleDownloadError(id: String, errorMessage: String) {
+        val current = _downloads.value.firstOrNull { it.id == id } ?: return
+        // Manual pause wins over a late engine error from the
+        // cancelled job; completed downloads stay completed.
+        if (current.state == DownloadState.COMPLETED) return
+        if (current.state == DownloadState.PAUSED && current.failureReason == null) {
+            checkStopService()
+            return
+        }
         val isNetworkWait = errorMessage.contains("Waiting for network", ignoreCase = true) ||
                 errorMessage.contains("Waiting for Wi-Fi", ignoreCase = true)
         val isRecoverable = isNetworkWait ||
@@ -781,7 +800,7 @@ class DownloadRepository private constructor(private val context: Context) {
         allowBlockingPrefRead: Boolean = true
     ) {
         val item = _downloads.value.firstOrNull { it.id == id } ?: return
-        if (engine.isDownloading(id)) {
+        if (item.state == DownloadState.DOWNLOADING && engine.isDownloading(id)) {
             return
         }
         if (item.state == DownloadState.COMPLETED && item.localFilePath != null && File(item.localFilePath).exists()) {
@@ -890,51 +909,49 @@ class DownloadRepository private constructor(private val context: Context) {
     }
 
     fun matchesItem(item: DownloadItem, mediaId: String, episodeId: String? = null): Boolean {
+        // Exact identity only: prefix/substring matching made
+        // e.g. tt123 match tt1234 and episode 1 match episode 10.
         val matchesMedia = item.mediaId.equals(mediaId, ignoreCase = true) ||
-                item.id.startsWith(mediaId, ignoreCase = true)
+                item.id.equals(mediaId, ignoreCase = true) ||
+                item.id.startsWith("${mediaId}_s", ignoreCase = true)
         if (!matchesMedia) return false
 
         if (episodeId == null) {
             return !item.isTvSeries
         }
 
-        if (item.episodeId.equals(episodeId, ignoreCase = true) || item.id.equals(episodeId, ignoreCase = true)) {
+        if (item.episodeId.equals(episodeId, ignoreCase = true) ||
+            item.id.equals(episodeId, ignoreCase = true)
+        ) {
             return true
         }
 
-        if (item.id.contains(episodeId, ignoreCase = true) || episodeId.contains(item.id, ignoreCase = true)) {
-            return true
-        }
-
-        // Parse season/episode tokens from episodeId (e.g. "mediaId:1:2" or "1:2")
+        // Season/episode tokens: "mediaId:1:2", "1:2", "s1e2",
+        // "mediaId_s1e2" — parsed and compared exactly.
         val colonTokens = episodeId.split(':')
         if (colonTokens.size >= 2) {
             val epNum = colonTokens.last().toIntOrNull()
             val seasonNum = colonTokens[colonTokens.size - 2].toIntOrNull()
-            if (seasonNum != null && epNum != null) {
-                if (item.seasonNumber == seasonNum && item.episodeNumber == epNum) {
-                    return true
-                }
-                val tag = "_s${seasonNum}e${epNum}"
-                if (item.id.contains(tag, ignoreCase = true)) {
-                    return true
-                }
+            if (seasonNum != null && epNum != null &&
+                ((item.seasonNumber == seasonNum && item.episodeNumber == epNum) ||
+                    item.id.equals("${mediaId}_s${seasonNum}e${epNum}", ignoreCase = true))
+            ) {
+                return true
             }
         }
 
-        val seRegex = Regex("""(?:s|season)?\s*(\d+)\s*(?:e|ep|x|\.)\s*(\d+)""", RegexOption.IGNORE_CASE)
-        val match = seRegex.find(episodeId)
-        if (match != null) {
-            val seasonNum = match.groupValues[1].toIntOrNull()
-            val epNum = match.groupValues[2].toIntOrNull()
-            if (seasonNum != null && epNum != null) {
-                if (item.seasonNumber == seasonNum && item.episodeNumber == epNum) {
-                    return true
-                }
-                val tag = "_s${seasonNum}e${epNum}"
-                if (item.id.contains(tag, ignoreCase = true)) {
-                    return true
-                }
+        val seMatch = Regex(
+            """(?:^|[_:\s-])s(\d+)e(\d+)$""", RegexOption.IGNORE_CASE
+        ).find(episodeId.trim())
+            ?: Regex("""^s(\d+)e(\d+)$""", RegexOption.IGNORE_CASE).find(episodeId.trim())
+        if (seMatch != null) {
+            val seasonNum = seMatch.groupValues[1].toIntOrNull()
+            val epNum = seMatch.groupValues[2].toIntOrNull()
+            if (seasonNum != null && epNum != null &&
+                ((item.seasonNumber == seasonNum && item.episodeNumber == epNum) ||
+                    item.id.equals("${mediaId}_s${seasonNum}e${epNum}", ignoreCase = true))
+            ) {
+                return true
             }
         }
 
@@ -1005,20 +1022,22 @@ class DownloadRepository private constructor(private val context: Context) {
 
     private fun parseEstimatedBytes(sizeStr: String?): Long {
         if (sizeStr.isNullOrBlank()) return 0L
-        return try {
-            val clean = sizeStr.replace("~", "").trim()
-            val parts = clean.split(Regex("\\s+"))
-            val num = parts.getOrNull(0)?.toDoubleOrNull() ?: return 0L
-            val unit = parts.getOrNull(1)?.uppercase() ?: return 0L
-            when {
-                unit.startsWith("G") -> (num * 1024.0 * 1024.0 * 1024.0).toLong()
-                unit.startsWith("M") -> (num * 1024.0 * 1024.0).toLong()
-                unit.startsWith("K") -> (num * 1024.0).toLong()
-                else -> 0L
-            }
-        } catch (_: Exception) {
-            0L
+        // Handles "1.5 GB", "1.5GB", "1,5 GiB", "700 MB", "2 TB",
+        // "~1.2 GB" and sizes embedded in a longer label.
+        val match = Regex(
+            """(\d+(?:[.,]\d+)?)\s*(TB|GB|MB|KB|TIB|GIB|MIB|KIB|B)\b""",
+            RegexOption.IGNORE_CASE
+        ).find(sizeStr) ?: return 0L
+        val num = match.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return 0L
+        if (num <= 0.0) return 0L
+        val multiplier = when (match.groupValues[2].uppercase()) {
+            "TB", "TIB" -> 1024.0 * 1024.0 * 1024.0 * 1024.0
+            "GB", "GIB" -> 1024.0 * 1024.0 * 1024.0
+            "MB", "MIB" -> 1024.0 * 1024.0
+            "KB", "KIB" -> 1024.0
+            else -> 1.0
         }
+        return (num * multiplier).toLong()
     }
 
     companion object {

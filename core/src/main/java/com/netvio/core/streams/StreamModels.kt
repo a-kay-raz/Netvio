@@ -106,9 +106,15 @@ data class StreamItem(
 
             if (base == null && rawTorrentUrl != null) {
                 if (rawTorrentUrl.startsWith("torrent://", ignoreCase = true) || rawTorrentUrl.startsWith("torrent:", ignoreCase = true)) {
-                    val raw = rawTorrentUrl.removePrefix("torrent://").removePrefix("TORRENT://")
-                        .removePrefix("torrent:").removePrefix("TORRENT:")
-                        .substringBefore('/').substringBefore('?').trim()
+                    // Mixed-case scheme ("Torrent://"): strip by
+                    // length, not exact-case prefix.
+                    val raw = rawTorrentUrl.substring(
+                        if (rawTorrentUrl.startsWith("torrent://", ignoreCase = true)) {
+                            "torrent://".length
+                        } else {
+                            "torrent:".length
+                        }
+                    ).substringBefore('/').substringBefore('?').trim()
                     if (raw.isNotEmpty()) {
                         val idxSuffix = if (fileIdx != null && fileIdx >= 0) "&index=$fileIdx" else ""
                         base = "magnet:?xt=urn:btih:$raw$idxSuffix"
@@ -124,6 +130,13 @@ data class StreamItem(
             }
 
             if (base != null) {
+                // Normalize a mixed-case magnet scheme for downstream
+                // case-sensitive consumers.
+                if (base.startsWith("magnet:", ignoreCase = true) &&
+                    !base.startsWith("magnet:")
+                ) {
+                    base = "magnet:" + base.substring("magnet:".length)
+                }
                 val effectiveIdx = (if (fileIdx != null && fileIdx >= 0) fileIdx else null) ?: if (rawTorrentUrl?.startsWith("torrent://", ignoreCase = true) == true || rawTorrentUrl?.startsWith("torrent:", ignoreCase = true) == true) {
                     val path = if (rawTorrentUrl.startsWith("torrent://", ignoreCase = true)) {
                         rawTorrentUrl.substring("torrent://".length).substringBefore('?')

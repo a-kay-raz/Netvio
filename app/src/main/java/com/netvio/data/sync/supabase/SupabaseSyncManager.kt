@@ -1371,9 +1371,11 @@ class SupabaseSyncManager private constructor(
     }
 
     private suspend fun buildLocalCloudPlaylists(userId: String): List<CloudPlaylist> {
+        // No cap: playlists past an arbitrary limit silently never
+        // synced (and their deletions never pushed). Push chunking
+        // below bounds each request instead.
         val localPlaylists = playlistRepository.getAllPlaylistsIncludingDeleted()
             .sortedByDescending { it.clientUpdatedAtMs }
-            .take(50)
         return localPlaylists.map { pl ->
             CloudPlaylist(
                 userId = userId,
@@ -1420,11 +1422,12 @@ class SupabaseSyncManager private constructor(
         if (storedHash == localHash) {
             return Result.success(Unit)
         }
-        val res = restClient.upsertPlaylistsBatch(cloudPlaylists)
-        if (res.isSuccess) {
-            preferencesRepository.setSupabaseHashPlaylists(localHash)
+        for (chunk in cloudPlaylists.chunked(50)) {
+            val res = restClient.upsertPlaylistsBatch(chunk)
+            if (res.isFailure) return res
         }
-        return res
+        preferencesRepository.setSupabaseHashPlaylists(localHash)
+        return Result.success(Unit)
     }
 
     private suspend fun pushSettingsIfDirty(now: Long): Result<Unit> {
@@ -1620,6 +1623,7 @@ class SupabaseSyncManager private constructor(
             SyncEfficiencyPolicy.hashAddons(buildActiveCloudAddons(userId, now)) != storedHash
 
         var maxWatermark = initialWatermark
+        var installFailed = false
         val addonRepository = com.netvio.core.addons.AddonRepository.getInstance(context)
         val currentInstalledAddons = addonRepository.uiState.value.addons.map { it.manifestUrl }.toSet()
 
@@ -1655,7 +1659,14 @@ class SupabaseSyncManager private constructor(
             } else if (url !in pendingDeletedRawUrls && norm !in pendingDeletedNormUrls) {
                 if (item.addonType == "stremio") {
                     if (!currentInstalledAddons.contains(url) && !currentInstalledAddons.contains(norm)) {
-                        runCatching { addonRepository.installAddon(url) }
+                        val installRes = runCatching { addonRepository.installAddon(url) }
+                        if (installRes.isFailure || installRes.getOrNull()?.isFailure == true) {
+                            // Do not advance the watermark past an
+                            // addon that failed to install, or the
+                            // delta pull will never offer it again.
+                            installFailed = true
+                            Log.w(TAG, "Remote addon install failed, watermark held: $url")
+                        }
                     }
                 }
             }
@@ -1666,10 +1677,10 @@ class SupabaseSyncManager private constructor(
             }
         }
 
-        if (maxWatermark != null) {
+        if (maxWatermark != null && !installFailed) {
             preferencesRepository.setSupabaseAddonsWatermark(maxWatermark)
         }
-        if (!isInitialSignInRestore && !wasLocallyDirty) {
+        if (!isInitialSignInRestore && !wasLocallyDirty && !installFailed) {
             val postApplyHash = SyncEfficiencyPolicy.hashAddons(buildActiveCloudAddons(userId, now))
             preferencesRepository.setSupabaseHashAddons(postApplyHash)
         }

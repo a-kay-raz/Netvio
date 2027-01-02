@@ -17,6 +17,7 @@ import com.netvio.data.cache.CacheBreakdown
 import com.netvio.data.cache.CacheCategory
 import com.netvio.data.preferences.PreferencesRepository
 import com.netvio.data.preferences.preferencesDataStore
+import com.netvio.data.profile.ProfileManager
 import com.netvio.download.DownloadEngine
 import com.netvio.download.DownloadStorageVolume
 import kotlinx.coroutines.Dispatchers
@@ -296,7 +297,16 @@ class StorageSettingsViewModel(application: Application) : AndroidViewModel(appl
         _backupUiState.value = BackupUiState.Idle
     }
 
+    // Backup export/restore replaces profiles (incl. PINs), so it is
+    // never available from a Kids profile, even if this page is reached.
+    private fun isBackupBlockedForKids(): Boolean =
+        ProfileManager.getInstance(getApplication()).activeProfile.value.isKidsProfile
+
     fun exportConfiguration(uri: Uri) {
+        if (isBackupBlockedForKids()) {
+            _backupUiState.value = BackupUiState.ExportError("Backup is not available on a Kids profile")
+            return
+        }
         viewModelScope.launch {
             _backupUiState.value = BackupUiState.Exporting
             val result = backupManager.exportConfiguration(uri)
@@ -311,6 +321,10 @@ class StorageSettingsViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun inspectBackup(uri: Uri) {
+        if (isBackupBlockedForKids()) {
+            _backupUiState.value = BackupUiState.RestoreError("Backup is not available on a Kids profile")
+            return
+        }
         viewModelScope.launch {
             _backupUiState.value = BackupUiState.Inspecting
             val inspection = backupManager.inspectBackup(uri)
@@ -323,6 +337,10 @@ class StorageSettingsViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun confirmRestore(inspection: BackupInspectionResult) {
+        if (isBackupBlockedForKids()) {
+            _backupUiState.value = BackupUiState.RestoreError("Backup is not available on a Kids profile")
+            return
+        }
         val root = inspection.rootJson ?: return
         viewModelScope.launch {
             _backupUiState.value = BackupUiState.Restoring

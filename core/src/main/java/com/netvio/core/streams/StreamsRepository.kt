@@ -63,6 +63,7 @@ object StreamsRepository {
 
         if (!forceRefresh &&
             lastLoadedKey == requestToken &&
+            currentState.requestToken == requestToken &&
             currentState.allStreams.isNotEmpty() &&
             (imdbId == null || lastLoadedHadImdb) &&
             (title == null || lastLoadedHadTitle)
@@ -120,6 +121,10 @@ object StreamsRepository {
                     }
                 }
                 _uiState.update { current ->
+                    // Stale completion from a superseded/cleared request:
+                    // its groups share addon ids with the new request, so
+                    // merging would inject the old title's streams.
+                    if (current.requestToken != requestToken) return@update current
                     val updatedGroups = current.groups.map { group ->
                         if (group.addonId != completion.addonId) {
                             group
@@ -478,7 +483,7 @@ object StreamsRepository {
             } else null
 
             val effectiveAddonId = effectiveImdbId ?: canonicalTmdbId
-            val addonStreamId = if (!isLiveTv && season != null && episode != null && season > 0) "$effectiveAddonId:$season:$episode" else effectiveAddonId
+            val addonStreamId = if (!isLiveTv && season != null && episode != null && season >= 0) "$effectiveAddonId:$season:$episode" else effectiveAddonId
 
             val streamHints = cachedEnriched?.toMatchHints(
                 isTv = isTv,
@@ -586,26 +591,26 @@ object StreamsRepository {
                     cleanTmdbId.startsWith(prefix, ignoreCase = true) ||
                     (prefix.endsWith(":") && cleanTmdbId.startsWith(prefix.removeSuffix(":"), ignoreCase = true))
                 }
-                val isSeries = !isLiveTv && (normType == "tv" || normType == "series" || (season != null && episode != null && season > 0))
+                val isSeries = !isLiveTv && (normType == "tv" || normType == "series" || (season != null && episode != null && season >= 0))
 
                 val perAddonStreamId = when {
                     isLiveTv -> cleanTmdbId
                     matchesPrefixes || (isCustomId && !addonSupportsTt) -> {
-                        if (isSeries && season != null && episode != null && season > 0 && !cleanTmdbId.endsWith(":$season:$episode")) {
+                        if (isSeries && season != null && episode != null && season >= 0 && !cleanTmdbId.endsWith(":$season:$episode")) {
                             "$cleanTmdbId:$season:$episode"
                         } else {
                             cleanTmdbId
                         }
                     }
                     !effectiveImdbId.isNullOrBlank() && effectiveImdbId.startsWith("tt") && addonSupportsTt -> {
-                        if (isSeries && season != null && episode != null && season > 0 && !effectiveImdbId.endsWith(":$season:$episode")) {
+                        if (isSeries && season != null && episode != null && season >= 0 && !effectiveImdbId.endsWith(":$season:$episode")) {
                             "$effectiveImdbId:$season:$episode"
                         } else {
                             effectiveImdbId
                         }
                     }
                     isCustomId -> {
-                        if (isSeries && season != null && episode != null && season > 0 && !cleanTmdbId.endsWith(":$season:$episode")) {
+                        if (isSeries && season != null && episode != null && season >= 0 && !cleanTmdbId.endsWith(":$season:$episode")) {
                             "$cleanTmdbId:$season:$episode"
                         } else {
                             cleanTmdbId
@@ -860,6 +865,12 @@ object StreamsRepository {
         activeJob?.cancel()
         activeJob = null
         activeRequestKey = null
+        // Without this, reopening the same title hit the cache-hit
+        // early return against the cleared (empty) state and stayed
+        // empty forever.
+        lastLoadedKey = null
+        lastLoadedHadImdb = false
+        lastLoadedHadTitle = false
         _uiState.value = StreamsUiState()
     }
 }

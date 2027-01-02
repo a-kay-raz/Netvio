@@ -102,7 +102,7 @@ enum class SettingsPage(
 }
 
 fun SettingsPage.isVisibleFor(profile: UserProfile): Boolean {
-    if (profile.isKids) {
+    if (profile.isKidsProfile) {
         return this != SettingsPage.Integrations &&
                this != SettingsPage.Plugins &&
                this != SettingsPage.TvCompanion

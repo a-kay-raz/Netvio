@@ -73,7 +73,7 @@ object StreamLinkValidator {
             null
         } ?: return "unparseable url"
         if (host.isBlank() || !host.contains('.')) return "invalid host"
-        if (PLACEHOLDER_HOSTS.any { host.contains(it) }) return "placeholder host"
+        if (PLACEHOLDER_HOSTS.any { hostMatches(host, it) }) return "placeholder host"
         if (lower.contains("about:blank") || lower.endsWith("/null") || lower.endsWith("/undefined")) {
             return "placeholder url"
         }
@@ -81,7 +81,7 @@ object StreamLinkValidator {
         val path = lower.substringBefore('?').substringBefore('#')
         val hasMediaExt = MEDIA_EXTENSIONS.any { path.endsWith(it) } ||
             lower.contains(".m3u8") || lower.contains(".mpd")
-        if (!hasMediaExt && EMBED_HOSTS.any { host.contains(it) }) {
+        if (!hasMediaExt && EMBED_HOSTS.any { hostMatches(host, it) }) {
             return "embed host page, not direct media"
         }
         return null
@@ -131,16 +131,50 @@ object StreamLinkValidator {
         return "url:$normalized"
     }
 
+    /**
+     * Host match without substring false positives ("test.com" must
+     * not reject latest.com/contest.com, "dood." must not reject
+     * adood.example): a dotted entry matches the domain or a
+     * subdomain of it; a bare/trailing-dot entry matches one whole
+     * DNS label.
+     */
+    private fun hostMatches(host: String, entry: String): Boolean {
+        val labels = host.split('.')
+        return when {
+            entry.endsWith(".") -> entry.dropLast(1) in labels
+            entry.contains('.') -> host == entry || host.endsWith(".$entry")
+            else -> entry in labels ||
+                labels.any { it.contains(entry) && entry in PLACEHOLDER_WORDS }
+        }
+    }
+
+    private val PLACEHOLDER_WORDS = setOf("placeholder", "your-server", "yourdomain")
+
     private fun parseSizeBytes(size: String?): Long? {
         if (size.isNullOrBlank()) return null
-        val match = Regex("""(\d+(?:\.\d+)?)\s*(GB|MB|GiB|MiB|KB)""", RegexOption.IGNORE_CASE)
+        val match = Regex("""([\d.,]+)\s*(TB|GB|MB|TiB|GiB|MiB|KB)""", RegexOption.IGNORE_CASE)
             .find(size) ?: return null
-        val value = match.groupValues[1].toDoubleOrNull() ?: return null
+        val value = parseSizeNumber(match.groupValues[1]) ?: return null
         val multiplier = when (match.groupValues[2].lowercase()) {
+            "tb", "tib" -> 1024.0 * 1024 * 1024 * 1024
             "gb", "gib" -> 1024.0 * 1024 * 1024
             "mb", "mib" -> 1024.0 * 1024
             else -> 1024.0
         }
         return (value * multiplier).toLong()
+    }
+
+    /** "1,024" = thousands grouping; "1,5" = decimal comma. */
+    private fun parseSizeNumber(raw: String): Double? {
+        val token = raw.trim().trim('.', ',')
+        if (token.isEmpty()) return null
+        val normalized = when {
+            Regex("""^\d{1,3}(,\d{3})+(\.\d+)?$""").matches(token) ->
+                token.replace(",", "")
+            token.contains(',') && !token.contains('.') ->
+                token.replace(',', '.')
+            else -> token.replace(",", "")
+        }
+        return normalized.toDoubleOrNull()
     }
 }

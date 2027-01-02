@@ -1743,6 +1743,8 @@ class PlayerViewModel(
                     (src.url.startsWith("http://", ignoreCase = true) ||
                         src.url.startsWith("https://", ignoreCase = true))
                 ) {
+                    val probeToken = loadToken
+                    val probeServerId = currentServer.id
                     viewModelScope.launch(Dispatchers.IO) {
                         var probedContainer =
                             com.netvio.core.model.StreamContainer.AUTO
@@ -1780,6 +1782,14 @@ class PlayerViewModel(
                                 }
                         } catch (_: Throwable) {}
                         withContext(Dispatchers.Main) {
+                            // User switched server/episode while probing:
+                            // acting on the stale source would hijack the
+                            // new playback (or failover away from it).
+                            if (loadToken != probeToken ||
+                                _uiState.value.selectedServer?.id != probeServerId
+                            ) {
+                                return@withContext
+                            }
                             if (probedContainer ==
                                 com.netvio.core.model.StreamContainer.AUTO
                             ) {
@@ -5164,10 +5174,28 @@ class PlayerViewModel(
         }
     }
 
+    /**
+     * Size number with comma handling: "1,024" is thousands grouping,
+     * "1,5" is a decimal comma. Blindly dropping commas read 1,5 GB
+     * as 15 GB; ignoring them read it as 5 GB.
+     */
+    private fun parseSizeNumber(raw: String): Double? {
+        val token = raw.trim().trim('.', ',')
+        if (token.isEmpty()) return null
+        val normalized = when {
+            Regex("""^\d{1,3}(,\d{3})+(\.\d+)?$""").matches(token) ->
+                token.replace(",", "")
+            token.contains(',') && !token.contains('.') ->
+                token.replace(',', '.')
+            else -> token.replace(",", "")
+        }
+        return normalized.toDoubleOrNull()
+    }
+
     fun parseSizeToGb(sizeStr: String): Double? {
         if (sizeStr.isBlank()) return null
-        val match = Regex("""([\d.]+)\s*(gb|mb|tb|g|m|t)""", RegexOption.IGNORE_CASE).find(sizeStr) ?: return null
-        val num = match.groupValues[1].toDoubleOrNull() ?: return null
+        val match = Regex("""([\d.,]+)\s*(gb|mb|tb|g|m|t)""", RegexOption.IGNORE_CASE).find(sizeStr) ?: return null
+        val num = parseSizeNumber(match.groupValues[1]) ?: return null
         val unit = match.groupValues[2].lowercase()
         return when {
             unit.startsWith("t") -> num * 1024.0
@@ -5526,6 +5554,21 @@ class PlayerViewModel(
                 return
             }
         }
+        // Quality-conflict gate BEFORE any mutation: it used to run
+        // after cancelling prep jobs and setting hasStartedPlayback /
+        // userExplicitServerSelection, so dismissing the dialog on a
+        // first pick left a dead player (nothing loaded, auto-pick
+        // permanently blocked).
+        if (isUserExplicit && serverOption.resolutionLabel.isNotBlank() && !serverOption.resolutionLabel.contains("Auto", ignoreCase = true)) {
+            val estimated = com.netvio.core.network.BandwidthEstimator.Default.getEstimatedBandwidthBps(getApplication())
+            val conflict = com.netvio.core.network.BandwidthEstimator.Default.checkQualityConflict(serverOption.resolutionLabel, estimated)
+            if (conflict != null) {
+                pendingServerOption = serverOption
+                _uiState.update { it.copy(qualityConflictNotice = conflict) }
+                return
+            }
+        }
+
         sourcePrepJob?.cancel()
         sourcePrepJob = null
         fastStartJob?.cancel()
@@ -5539,16 +5582,6 @@ class PlayerViewModel(
         }
         failedServerIds.remove(serverOption.id)
         failedAudioTrackIds.clear()
-
-        if (isUserExplicit && serverOption.resolutionLabel.isNotBlank() && !serverOption.resolutionLabel.contains("Auto", ignoreCase = true)) {
-            val estimated = com.netvio.core.network.BandwidthEstimator.Default.getEstimatedBandwidthBps(getApplication())
-            val conflict = com.netvio.core.network.BandwidthEstimator.Default.checkQualityConflict(serverOption.resolutionLabel, estimated)
-            if (conflict != null) {
-                pendingServerOption = serverOption
-                _uiState.update { it.copy(qualityConflictNotice = conflict) }
-                return
-            }
-        }
 
         // Preserve paused state across the switch: capture
         // intent before the pause below. Failover switches
@@ -8497,13 +8530,15 @@ class PlayerViewModel(
      * fallback covers magnet re-encoding differences between the two sides.
      */
     /**
-     * Normalizes an http(s) URL for pre-selected matching: query and fragment
-     * stripped, scheme and host lowercased, trailing slash removed. Two fetches
+     * Normalizes an http(s) URL for pre-selected matching: fragment and
+     * transient signed-token query params stripped (file-identifying
+     * params kept), scheme and host lowercased, trailing slash removed. Two fetches
      * of the same file differ only in the signed query token, so the normalized
      * forms are equal while different files stay different.
      */
     private fun normalizeStreamUrlForMatch(raw: String): String {
-        val withoutQuery = raw.substringBefore('?').substringBefore('#').trim()
+        val withoutFragment = raw.substringBefore('#').trim()
+        val withoutQuery = withoutFragment.substringBefore('?')
         val schemeEnd = withoutQuery.indexOf("://")
         if (schemeEnd <= 0) return withoutQuery.removeSuffix("/")
         val scheme = withoutQuery.substring(0, schemeEnd).lowercase()
@@ -8511,7 +8546,21 @@ class PlayerViewModel(
         val hostEnd = rest.indexOf('/')
         val host = (if (hostEnd >= 0) rest.substring(0, hostEnd) else rest).lowercase()
         val path = if (hostEnd >= 0) rest.substring(hostEnd) else ""
-        return "$scheme://$host$path".removeSuffix("/")
+        // Strip only transient signed-token params. Stripping the whole
+        // query made different files that differ only in ?file=/?id=
+        // compare equal and play the wrong pre-selected stream.
+        val transientParams = setOf(
+            "token", "_t", "expires", "auth", "sign", "signature",
+            "key", "timestamp", "session", "sig", "h", "ip"
+        )
+        val keptQuery = withoutFragment.substringAfter('?', "")
+            .split('&')
+            .filter { it.isNotBlank() }
+            .filterNot { it.substringBefore('=').lowercase().trim() in transientParams }
+            .sorted()
+            .joinToString("&")
+        val base = "$scheme://$host$path".removeSuffix("/")
+        return if (keptQuery.isEmpty()) base else "$base?$keptQuery"
     }
 
     private fun matchesPreselectedStreamKey(source: StreamSource, key: String): Boolean {
@@ -8521,6 +8570,14 @@ class PlayerViewModel(
         val keyUrl = key.substring(separator + 1)
         if (keyUrl.isBlank()) return false
         if (source.addonId != keyAddonId) return false
+        // Same magnet, different fileIdx is a different episode file:
+        // never match across an explicit index mismatch.
+        val keyFileIdx = Regex(
+            """[?&](?:index|fileIdx|indices)=(\d+)""", RegexOption.IGNORE_CASE
+        ).find(keyUrl)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (keyFileIdx != null && source.fileIdx != null && keyFileIdx != source.fileIdx) {
+            return false
+        }
         if (source.url == keyUrl) return true
         // Signed direct links change only their query token between the picker's
         // fetch and the player's re-fetch, so an exact URL match fails even
@@ -8570,7 +8627,10 @@ class PlayerViewModel(
     private fun computeTransportKey(source: StreamSource): String {
         val hash = source.infoHash?.trim()?.lowercase()
         if (!hash.isNullOrBlank()) {
-            val idx = extractFileIndex(source.url)
+            // fileIdx field wins: it is not always encoded in the URL,
+            // and ignoring it merged different episode files of one
+            // torrent into a single server option.
+            val idx = source.fileIdx ?: extractFileIndex(source.url)
             return "torrent:$hash:$idx"
         }
 
@@ -8588,9 +8648,12 @@ class PlayerViewModel(
         }
 
         if (url.startsWith("torrent://", ignoreCase = true) || url.startsWith("torrent:", ignoreCase = true)) {
-            val raw = url.removePrefix("torrent://").removePrefix("TORRENT://")
-                .removePrefix("torrent:").removePrefix("TORRENT:")
-                .substringBefore('/').substringBefore('?').trim().lowercase()
+            // Mixed-case scheme ("Torrent://"): strip by length, not
+            // by exact-case prefix, or the scheme leaks into the hash.
+            val raw = url.substring(
+                if (url.startsWith("torrent://", ignoreCase = true)) "torrent://".length
+                else "torrent:".length
+            ).substringBefore('/').substringBefore('?').trim().lowercase()
             val idx = extractFileIndex(url)
             return "torrent:$raw:$idx"
         }

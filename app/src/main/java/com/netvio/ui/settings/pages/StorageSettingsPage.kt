@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.netvio.data.backup.BackupSummary
 import com.netvio.data.cache.CacheCategory
+import com.netvio.data.profile.ProfileManager
 import com.netvio.ui.components.NetvioGlassDialog
 import com.netvio.ui.components.LocalSnackbarController
 import com.netvio.ui.settings.components.PlaybackV3SegmentedRow
@@ -148,6 +149,7 @@ fun StorageSettingsPage(
     var startingDrainBytes by remember { mutableStateOf(0L) }
     var breakdownExpanded by rememberSaveable { mutableStateOf(false) }
 
+    val activeProfile by ProfileManager.getInstance(context).activeProfile.collectAsState()
     val backupUiState by viewModel.backupUiState.collectAsState()
     val isExporting = backupUiState is BackupUiState.Exporting
     val isImporting = backupUiState is BackupUiState.Inspecting || backupUiState is BackupUiState.Restoring
@@ -646,7 +648,9 @@ fun StorageSettingsPage(
             )
         }
 
-        // 3 · Backup & restore
+        // 3 · Backup & restore (never on a Kids profile: restore
+        // replaces profiles/PINs)
+        if (!activeProfile.isKidsProfile) {
         SettingsV3SectionLabel(title = "Backup & restore")
         SettingsV3Slab(isAmoled = isAmoled) {
             BackupActionRow(
@@ -669,6 +673,7 @@ fun StorageSettingsPage(
                     importLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
                 }
             )
+        }
         }
 
         Spacer(modifier = Modifier.height(Dimens.spacing20))

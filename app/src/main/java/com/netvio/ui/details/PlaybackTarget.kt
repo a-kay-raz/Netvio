@@ -39,7 +39,7 @@ fun PlaybackActionState.localizedLabel(): String = when (this) {
     }
     is PlaybackActionState.Completed -> stringResource(R.string.playback_watch_again)
     is PlaybackActionState.Resume -> {
-        if (seasonNumber != null && episodeNumber != null && seasonNumber > 0 && episodeNumber > 0) {
+        if (seasonNumber != null && episodeNumber != null && seasonNumber >= 0 && episodeNumber > 0) {
             stringResource(R.string.playback_resume_episode, seasonNumber, episodeNumber)
         } else {
             stringResource(R.string.details_resume)
@@ -70,11 +70,11 @@ object PlaybackTargetHelper {
                 mediaType == MediaType.ANIME ||
                 history.mediaType == "TV_SERIES" ||
                 history.mediaType == "ANIME" ||
-                (history.seasonNumber != null && history.seasonNumber > 0)
+                (history.seasonNumber != null && history.seasonNumber >= 0 && history.episodeNumber != null)
 
             val sNum = history.seasonNumber
             val eNum = history.episodeNumber
-            val hasEpisodeNumbers = isTv && sNum != null && eNum != null && sNum > 0 && eNum > 0
+            val hasEpisodeNumbers = isTv && sNum != null && eNum != null && sNum >= 0 && eNum > 0
             val label = if (hasEpisodeNumbers) {
                 "Resume S$sNum E$eNum"
             } else {

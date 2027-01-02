@@ -43,10 +43,14 @@ object NetvioLog {
         val message: String
     ) {
         fun formatted(): String =
-            "${timeFormat.format(Date(timeMs))} $level/$tag: $message"
+            "${timeFormat.get()!!.format(Date(timeMs))} $level/$tag: $message"
     }
 
-    private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+    // SimpleDateFormat is not thread-safe and formatted() runs on
+    // the append thread, UI thread and share/copy callers at once.
+    private val timeFormat = ThreadLocal.withInitial {
+        SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+    }
 
     private val _playerLines = MutableStateFlow<List<LogLine>>(emptyList())
     val playerLines: StateFlow<List<LogLine>> = _playerLines.asStateFlow()
@@ -67,6 +71,14 @@ object NetvioLog {
     private var appFile: File? = null
 
     private val fileLock = Any()
+
+    // Bumped on clear: appends/restores queued before a clear must
+    // not resurrect cleared lines into memory or the file.
+    @Volatile
+    private var playerGeneration = 0L
+
+    @Volatile
+    private var appGeneration = 0L
 
     // File appends run here, never on the caller's thread: direct
     // player/app log calls happen on the main thread (player events,
@@ -95,12 +107,18 @@ object NetvioLog {
         add(_appLines, level, tag, message)
 
     fun clearPlayer() {
-        _playerLines.value = emptyList()
+        synchronized(_playerLines) {
+            playerGeneration++
+            _playerLines.value = emptyList()
+        }
         clearFile(playerFile)
     }
 
     fun clearApp() {
-        _appLines.value = emptyList()
+        synchronized(_appLines) {
+            appGeneration++
+            _appLines.value = emptyList()
+        }
         clearFile(appFile)
     }
 
@@ -141,10 +159,13 @@ object NetvioLog {
         // power loss without fsync. Per-line fsync would stall
         // the logcat reader thread for no crash benefit.
         val target = if (flow === _playerLines) playerFile else appFile
+        val generation = if (flow === _playerLines) playerGeneration else appGeneration
         if (syncFile) {
             appendToFile(target, line)
         } else {
-            appendExecutor.execute { appendToFile(target, line) }
+            appendExecutor.execute {
+                appendToFile(target, line, flow, generation)
+            }
         }
     }
 
@@ -152,9 +173,21 @@ object NetvioLog {
     private fun appSync(level: String, tag: String, message: String) =
         add(_appLines, level, tag, message, syncFile = true)
 
-    private fun appendToFile(file: File?, line: LogLine) {
+    private fun appendToFile(
+        file: File?,
+        line: LogLine,
+        flow: MutableStateFlow<List<LogLine>>? = null,
+        generation: Long? = null
+    ) {
         file ?: return
         synchronized(fileLock) {
+            // Checked under fileLock, the same lock clearFile holds
+            // while truncating, so a pre-clear append can never land
+            // after the truncation.
+            if (flow != null && generation != null) {
+                val current = if (flow === _playerLines) playerGeneration else appGeneration
+                if (current != generation) return
+            }
             runCatching {
                 if (file.length() > MAX_FILE_BYTES) {
                     val rotated = File(file.path + ".1")
@@ -200,15 +233,26 @@ object NetvioLog {
         var out = raw
         // URL query strings can carry keys/tokens: keep scheme+host+path only.
         out = URL_QUERY.replace(out) { it.groupValues[1] + "?…" }
+        out = MAGNET_QUERY.replace(out, "magnet:?…")
         out = SECRET_KV.replace(out) { it.groupValues[1] + "=…" }
         out = BEARER.replace(out, "Bearer …")
+        out = BASIC_AUTH.replace(out, "Basic …")
+        out = JWT.replace(out, "eyJ…")
         return out
     }
 
     private val URL_QUERY = Regex("""(https?://[^\s?]+)\?[^\s]*""")
+    private val MAGNET_QUERY = Regex("""(?i)magnet:\?[^\s]*""")
+    // Key names may be prefixed (access_token, refresh_token,
+    // client_secret, pinHash) or JSON-quoted ("token": "..."):
+    // a plain \b before the keyword misses both shapes.
     private val SECRET_KV =
-        Regex("""(?i)\b(token|api[_-]?key|apikey|password|secret|authorization|cookie)\s*[:=]\s*[^\s,;]+""")
+        Regex(
+            """(?i)["']?([A-Za-z0-9_\-]*(?:token|api[_-]?key|apikey|password|passwd|secret|authorization|cookie|pin(?:hash)?|otp|code[_-]?verifier|credential))["']?\s*[:=]\s*["']?[^\s,;"']+"""
+        )
     private val BEARER = Regex("""(?i)Bearer\s+[A-Za-z0-9._\-]+""")
+    private val BASIC_AUTH = Regex("""(?i)Basic\s+[A-Za-z0-9+/=]{8,}""")
+    private val JWT = Regex("""eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+""")
 
     /**
      * Classification rule: player logs tab = ALL player logs, app logs tab =
@@ -346,14 +390,19 @@ object NetvioLog {
         val restoreApp = aFile
         if (restorePlayer != null && restoreApp != null) {
             Thread({
+                val playerGenAtStart = playerGeneration
+                val appGenAtStart = appGeneration
                 val prevPlayer = loadPrevious(restorePlayer)
                 val prevApp = loadPrevious(restoreApp)
                 fun merge(
                     flow: MutableStateFlow<List<LogLine>>,
-                    prev: List<LogLine>
+                    prev: List<LogLine>,
+                    generationAtStart: Long
                 ) {
                     if (prev.isEmpty()) return
                     synchronized(flow) {
+                        val current = if (flow === _playerLines) playerGeneration else appGeneration
+                        if (current != generationAtStart) return
                         val marker = LogLine(
                             System.currentTimeMillis(), "I", "Netvio",
                             SESSION_MARKER
@@ -362,8 +411,8 @@ object NetvioLog {
                             (prev + marker + flow.value).takeLast(MAX_LINES)
                     }
                 }
-                merge(_playerLines, prevPlayer)
-                merge(_appLines, prevApp)
+                merge(_playerLines, prevPlayer, playerGenAtStart)
+                merge(_appLines, prevApp, appGenAtStart)
             }, "netvio-log-restore").apply { isDaemon = true; start() }
         }
 
@@ -475,24 +524,42 @@ object NetvioLog {
     )
 
     private fun readLogcat() {
-        try {
-            val process = Runtime.getRuntime().exec(
-                arrayOf("logcat", "-v", "threadtime", "--pid=${Process.myPid()}", "-T", "1")
-            )
-            process.inputStream.bufferedReader().forEachLine { raw ->
-                val match = logcatLine.find(raw) ?: return@forEachLine
-                val (level, tag, message) = match.destructured
-                val cleanTag = tag.trim()
-                // Nothing dropped: unclassified (incl. chatty/Process
-                // framework lines) lands in app logs via isPlayerLine.
-                if (isPlayerLine(cleanTag, message)) {
-                    player(level, cleanTag, message)
-                } else {
-                    app(level, cleanTag, message)
+        // The logcat process can die (buffer rotation, system
+        // reclaim) while the app lives on: restart it with backoff
+        // instead of silently losing capture for the whole session.
+        var failures = 0
+        while (true) {
+            try {
+                val process = Runtime.getRuntime().exec(
+                    arrayOf("logcat", "-v", "threadtime", "--pid=${Process.myPid()}", "-T", "1")
+                )
+                var sawLine = false
+                process.inputStream.bufferedReader().forEachLine { raw ->
+                    sawLine = true
+                    failures = 0
+                    val match = logcatLine.find(raw) ?: return@forEachLine
+                    val (level, tag, message) = match.destructured
+                    val cleanTag = tag.trim()
+                    // Nothing dropped: unclassified (incl. chatty/Process
+                    // framework lines) lands in app logs via isPlayerLine.
+                    if (isPlayerLine(cleanTag, message)) {
+                        player(level, cleanTag, message)
+                    } else {
+                        app(level, cleanTag, message)
+                    }
+                }
+                if (!sawLine) failures++
+            } catch (_: Throwable) {
+                failures++
+                if (failures == 1) {
+                    app("W", "Netvio", "Logcat capture unavailable, direct logs only")
                 }
             }
-        } catch (_: Throwable) {
-            app("W", "Netvio", "Logcat capture unavailable, direct logs only")
+            try {
+                Thread.sleep((1000L * failures.coerceIn(1, 10)).coerceAtMost(10_000L))
+            } catch (_: InterruptedException) {
+                return
+            }
         }
     }
 }

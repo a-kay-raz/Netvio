@@ -4,15 +4,20 @@ import android.app.Activity
 import android.content.Context
 import com.netvio.core.logs.NetvioLog
 import com.netvio.core.network.DohDns
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -40,7 +45,7 @@ object Cs3Manager {
     )
 
     private data class PluginRecord(
-        val id: String,
+        var id: String,
         var name: String,
         var version: Int,
         var installedVersion: Int?,
@@ -70,6 +75,31 @@ object Cs3Manager {
     private val mainPageCache =
         java.util.concurrent.ConcurrentHashMap<String, MainPageCacheEntry>()
     private val discovering = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    // In-flight main-page fetches run on the manager scope, detached
+    // from the caller: home/catalog callers cap CS3 at 10-12s while a
+    // slow provider legitimately needs the host's 45s section budget.
+    // Cancelling the fetch at the caller cap meant it never finished,
+    // never cached, and its rows never appeared on any load. Now the
+    // caller still times out, but the fetch completes, fills the
+    // cache + knownSections, and the next load paints from cache.
+    private val mainPageInFlight =
+        java.util.concurrent.ConcurrentHashMap<String, Deferred<List<Cs3Section>>>()
+    // Bumped on every cache clear so a fetch started before a
+    // provider/adult/install change cannot repopulate the cache
+    // (or knownSections) with pre-change sections when it lands.
+    private val mainPageGeneration =
+        java.util.concurrent.atomic.AtomicInteger(0)
+
+    private fun clearMainPageCache(pluginId: String? = null) {
+        mainPageGeneration.incrementAndGet()
+        if (pluginId == null) {
+            mainPageCache.clear()
+            mainPageInFlight.clear()
+        } else {
+            mainPageCache.keys.removeAll { it.startsWith("$pluginId|") }
+            mainPageInFlight.keys.removeAll { it.startsWith("$pluginId|") }
+        }
+    }
 
     @Volatile private var appContext: Context? = null
     @Volatile private var initialized = false
@@ -90,13 +120,27 @@ object Cs3Manager {
     val knownSections: StateFlow<List<Cs3CatalogSection>> =
         _knownSections.asStateFlow()
 
+    // Bumped when a detached main-page fetch lands after outliving
+    // the home/catalog caller caps (10-12s): those callers already
+    // returned empty, so Home/Catalog need a signal to re-read the
+    // now-filled cache instead of waiting for a manual refresh.
+    private val _slowMainPageRevision = MutableStateFlow(0)
+    val slowMainPageRevision: StateFlow<Int> =
+        _slowMainPageRevision.asStateFlow()
+
     private val _adultContentEnabled = MutableStateFlow(false)
     val adultContentEnabled: StateFlow<Boolean> =
         _adultContentEnabled.asStateFlow()
 
     /** Light playback footprint: drop plugin loaders + page cache. */
     fun shedForPlayback() {
-        runCatching { mainPageCache.clear() }
+        runCatching {
+            // Cancel detached fetches too, or one landing after the
+            // unload reloads its plugin classloader for playback.
+            val inFlight = mainPageInFlight.values.toList()
+            clearMainPageCache()
+            inFlight.forEach { it.cancel() }
+        }
         runCatching { Cs3PluginHost.unloadAll() }
     }
 
@@ -150,6 +194,8 @@ object Cs3Manager {
             if (!discovering.add(pluginId)) continue
             try {
                 discoverSections(pluginId)
+            } catch (e: CancellationException) {
+                if (!currentCoroutineContext().isActive) throw e
             } catch (e: Exception) {
                 android.util.Log.w(
                     "Cs3Manager", "section discovery failed for $pluginId", e,
@@ -165,11 +211,20 @@ object Cs3Manager {
     }
 
     fun setAdultContentEnabled(enabled: Boolean) {
-        synchronized(stateLock) {
+        val changed = synchronized(stateLock) {
+            val was = adult
             adult = enabled
             Cs3PluginHost.adultEnabled = enabled
             persistLocked()
             publishLocked()
+            was != enabled
+        }
+        if (changed) {
+            // Sections cached under the old adult gate (adult rows
+            // present while now off, or missing while now on) must
+            // not serve for the next 10 minutes.
+            clearMainPageCache()
+            scope.launch { runCatching { discoverMissingSections() } }
         }
     }
 
@@ -294,7 +349,33 @@ object Cs3Manager {
         }
     }
 
+    /**
+     * Drops known sections whose owner can no longer serve them:
+     * plugin removed/uninstalled/disabled, provider disabled, or the
+     * provider vanished from an updated plugin. Without this the
+     * Catalog Manager keeps listing (and Home keeps trying to fetch)
+     * dead sections forever. Re-enabling re-discovers sections via
+     * discoverMissingSections. Providers not yet discovered (empty
+     * list) keep their sections.
+     */
+    private fun pruneSectionsLocked() {
+        val byId = pluginRecords.associateBy { it.id }
+        sectionRecords = sectionRecords.filter { section ->
+            val record = byId[section.pluginId] ?: return@filter false
+            if (!record.installed || !record.enabled) return@filter false
+            if (record.providers.isEmpty()) return@filter true
+            val provider = record.providers.firstOrNull {
+                it.name.equals(section.providerName, ignoreCase = true)
+            } ?: return@filter false
+            providerEnabled(record, provider.name)
+        }.distinctBy {
+            "${it.pluginId}|${it.providerName.lowercase()}|" +
+                it.sectionName.lowercase()
+        }
+    }
+
     private fun publishLocked() {
+        pruneSectionsLocked()
         _repos.value = repoRecords
         _plugins.value = pluginRecords.map { it.toState() }
         _knownSections.value = sectionRecords
@@ -507,6 +588,11 @@ object Cs3Manager {
         val repo = try {
             fetchRepo(url, force)
         } catch (t: Throwable) {
+            if (t is CancellationException &&
+                !currentCoroutineContext().isActive
+            ) {
+                throw t
+            }
             return Result.failure(t)
         }
         synchronized(stateLock) {
@@ -523,12 +609,46 @@ object Cs3Manager {
                 repoRecords
             }
             val merged = pluginRecords.toMutableList()
-            val seenIds = mutableSetOf<String>()
+            val seenKeys = mutableSetOf<String>()
             for (raw in repo.plugins) {
                 val p = normalizePlugin(raw, url)
-                val key = normId(p.id)
-                if (!seenIds.add(key)) continue
-                val oldIndex = merged.indexOfFirst { normId(it.id) == key }
+                // Exact duplicate listing in one repo: skip. Same
+                // internalName with a different download URL is a
+                // different plugin, not a duplicate.
+                if (!seenKeys.add(normId(p.id) + "|" + p.url)) continue
+                // Match the existing record for this plugin: same id
+                // from this repo (normal refresh, URL may have moved
+                // with a version bump), same download URL from
+                // another repo (same plugin, second source), or a
+                // previously hash-suffixed collision record from
+                // this repo. A same-id record from a different repo
+                // with a different URL is a collision: it must not
+                // be overwritten or share the installed .cs3 file.
+                var oldIndex = merged.indexOfFirst {
+                    normId(it.id) == normId(p.id) &&
+                        (url in it.repoUrls || it.url == p.url)
+                }
+                if (oldIndex < 0) {
+                    oldIndex = merged.indexOfFirst {
+                        it.id.startsWith(p.id + "-") &&
+                            url in it.repoUrls && it.name == p.name
+                    }
+                }
+                if (oldIndex < 0 &&
+                    merged.any { normId(it.id) == normId(p.id) }
+                ) {
+                    val hash = java.security.MessageDigest
+                        .getInstance("SHA-256")
+                        .digest("$url|${p.url}|${p.id}".toByteArray())
+                        .joinToString("") { "%02x".format(it) }
+                        .take(8)
+                    var candidate = p.id + "-" + hash
+                    var suffix = 2
+                    while (merged.any { normId(it.id) == normId(candidate) }) {
+                        candidate = p.id + "-" + hash + "-" + suffix++
+                    }
+                    p.id = candidate
+                }
                 if (oldIndex >= 0) {
                     val old = merged[oldIndex]
                     // Refresh metadata; installed/enabled/providers
@@ -565,6 +685,7 @@ object Cs3Manager {
                     p.repoUrls.none { it in remaining }
             }
         }
+        doomed.forEach { p -> clearMainPageCache(p.id) }
         doomed.filter { it.installed }.forEach { p ->
             runCatching { Cs3PluginHost.remove(p.id) }
         }
@@ -611,8 +732,17 @@ object Cs3Manager {
         val providers = try {
             Cs3PluginHost.install(record.id, record.name, record.url)
         } catch (t: Throwable) {
+            if (t is CancellationException &&
+                !currentCoroutineContext().isActive
+            ) {
+                throw t
+            }
             return Result.failure(t)
         }
+        // Updated plugin: sections cached from the old build (and
+        // knownSections for providers it no longer ships, pruned on
+        // publish) must not outlive the install.
+        clearMainPageCache(pluginId)
         synchronized(stateLock) {
             val wasInstalled = record.installed
             record.installed = true
@@ -629,7 +759,7 @@ object Cs3Manager {
     }
 
     suspend fun removePlugin(pluginId: String) {
-        mainPageCache.keys.removeAll { it.startsWith("$pluginId|") }
+        clearMainPageCache(pluginId)
         runCatching { Cs3PluginHost.remove(pluginId) }
         synchronized(stateLock) {
             pluginRecords.firstOrNull { it.id == pluginId }?.let { p ->
@@ -649,6 +779,7 @@ object Cs3Manager {
             persistLocked()
             publishLocked()
         }
+        clearMainPageCache(pluginId)
         if (enabled) {
             scope.launch { runCatching { discoverMissingSections() } }
         }
@@ -668,6 +799,7 @@ object Cs3Manager {
             persistLocked()
             publishLocked()
         }
+        clearMainPageCache(pluginId)
         if (enabled) {
             scope.launch { runCatching { discoverMissingSections() } }
         }
@@ -724,9 +856,14 @@ object Cs3Manager {
         val record = findRecord(pluginId) ?: return
         if (!record.installed || !record.enabled) return
         if (record.providers.isEmpty()) {
-            val providers = runCatching {
+            val providers = try {
                 Cs3PluginHost.providers(record.id, record.name)
-            }.getOrNull() ?: return
+            } catch (e: CancellationException) {
+                if (!currentCoroutineContext().isActive) throw e
+                return
+            } catch (_: Throwable) {
+                return
+            }
             synchronized(stateLock) {
                 record.providers = dedupeProviders(providers)
                 persistLocked()
@@ -740,7 +877,13 @@ object Cs3Manager {
         }
         for (providerName in targets) {
             // mainPage updates knownSections for that provider.
-            runCatching { mainPage(pluginId, providerName, 1) }
+            try {
+                mainPage(pluginId, providerName, 1)
+            } catch (e: CancellationException) {
+                if (!currentCoroutineContext().isActive) throw e
+            } catch (_: Throwable) {
+                // One provider's discovery failure must not stop the rest.
+            }
         }
     }
 
@@ -756,36 +899,85 @@ object Cs3Manager {
                 return entry.sections
             }
         }
-        val sections = runCatching {
+        // Share one detached fetch per provider page (see
+        // mainPageInFlight): concurrent home/catalog/discovery
+        // callers join it instead of scraping the site in parallel,
+        // and a caller-side timeout no longer kills the fetch.
+        val generation = mainPageGeneration.get()
+        val deferred = synchronized(mainPageInFlight) {
+            mainPageInFlight[cacheKey] ?: scope.async {
+                fetchMainPage(record, pluginId, providerName, page, cacheKey, generation)
+            }.also { created ->
+                mainPageInFlight[cacheKey] = created
+                created.invokeOnCompletion {
+                    mainPageInFlight.remove(cacheKey, created)
+                }
+            }
+        }
+        return deferred.await()
+    }
+
+    private suspend fun fetchMainPage(
+        record: PluginRecord,
+        pluginId: String,
+        providerName: String,
+        page: Int,
+        cacheKey: String,
+        generation: Int,
+    ): List<Cs3Section> {
+        val startedAt = System.currentTimeMillis()
+        val sections = try {
             Cs3PluginHost.mainPage(pluginId, record.name, providerName, page)
-        }.getOrElse {
+        } catch (e: CancellationException) {
+            // Detached scope: only an internal host timeout lands
+            // here; there is no caller left to cancel into.
+            android.util.Log.w(
+                "Cs3Manager",
+                "mainPage timed out for $providerName ($pluginId)",
+                e,
+            )
+            return emptyList()
+        } catch (t: Throwable) {
             android.util.Log.w(
                 "Cs3Manager",
                 "mainPage failed for $providerName ($pluginId)",
-                it,
+                t,
             )
             return emptyList()
         }
-        if (sections.isNotEmpty()) {
+        // A provider/adult/install change landed while fetching:
+        // these sections describe the old state, so they are
+        // returned to the original awaiters but never cached or
+        // recorded as known sections.
+        if (sections.isNotEmpty() &&
+            generation == mainPageGeneration.get()
+        ) {
             mainPageCache[cacheKey] =
                 MainPageCacheEntry(System.currentTimeMillis(), sections)
-        }
-        if (sections.isNotEmpty()) {
+            if (System.currentTimeMillis() - startedAt > 10_000L) {
+                _slowMainPageRevision.update { it + 1 }
+            }
             synchronized(stateLock) {
-                val fresh = sections.map { it.name }.distinct().map { name ->
-                    Cs3CatalogSection(
-                        pluginId = pluginId,
-                        pluginName = record.name,
-                        providerName = providerName,
-                        sectionName = name,
-                    )
+                // Re-check under the lock: the toggle may have
+                // published between the generation check and here.
+                if (generation == mainPageGeneration.get() &&
+                    usableRecord(pluginId, providerName) != null
+                ) {
+                    val fresh = sections.map { it.name }.distinct().map { name ->
+                        Cs3CatalogSection(
+                            pluginId = pluginId,
+                            pluginName = record.name,
+                            providerName = providerName,
+                            sectionName = name,
+                        )
+                    }
+                    sectionRecords = sectionRecords.filter {
+                        !(it.pluginId == pluginId &&
+                            it.providerName.equals(providerName, ignoreCase = true))
+                    } + fresh
+                    persistLocked()
+                    publishLocked()
                 }
-                sectionRecords = sectionRecords.filter {
-                    !(it.pluginId == pluginId &&
-                        it.providerName.equals(providerName, ignoreCase = true))
-                } + fresh
-                persistLocked()
-                publishLocked()
             }
         }
         return sections
@@ -798,9 +990,16 @@ object Cs3Manager {
         page: Int = 1,
     ): List<Cs3Item> {
         val record = usableRecord(pluginId, providerName) ?: return emptyList()
-        return runCatching {
+        return try {
             Cs3PluginHost.search(pluginId, record.name, providerName, query, page)
-        }.getOrElse { emptyList() }
+        } catch (e: CancellationException) {
+            // Internal search-budget timeout reads as no results;
+            // caller cancellation must propagate.
+            if (!currentCoroutineContext().isActive) throw e
+            emptyList()
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
 
     suspend fun searchAll(query: String): List<Cs3Item> {
@@ -828,9 +1027,14 @@ object Cs3Manager {
         url: String,
     ): Cs3Detail? {
         val record = usableRecord(pluginId, providerName) ?: return null
-        return runCatching {
+        return try {
             Cs3PluginHost.load(pluginId, record.name, providerName, url)
-        }.getOrNull()
+        } catch (e: CancellationException) {
+            if (!currentCoroutineContext().isActive) throw e
+            null
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     suspend fun loadLinks(
@@ -840,9 +1044,14 @@ object Cs3Manager {
         onLink: (Cs3Link) -> Unit = {},
     ): List<Cs3Link> {
         val record = usableRecord(pluginId, providerName) ?: return emptyList()
-        return runCatching {
+        return try {
             Cs3PluginHost.loadLinks(pluginId, record.name, providerName, data, onLink)
-        }.getOrElse { emptyList() }
+        } catch (e: CancellationException) {
+            if (!currentCoroutineContext().isActive) throw e
+            emptyList()
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
 
     fun openPluginSettings(pluginId: String) {

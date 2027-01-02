@@ -42,7 +42,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -85,7 +87,13 @@ internal object Cs3PluginHost {
     }
 
     private val loaded = linkedMapOf<String, Loaded>()
-    private val loadLocks = ConcurrentHashMap<String, Any>()
+    // One global load lock, not per-plugin: loadPluginLocked diffs the
+    // process-global APIHolder.allProviders and sets the global
+    // PluginManager.currentlyLoading, so two different plugins loading
+    // in parallel misattribute each other's providers.
+    private val globalLoadLock = Any()
+    // Serializes install/remove of the same plugin (shared tmp/bak paths).
+    private val installLocks = ConcurrentHashMap<String, Mutex>()
     private val prepareLock = Any()
     private val linkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -112,9 +120,9 @@ internal object Cs3PluginHost {
 
     private fun identity(): Context {
         identityContext?.let { return it }
-        val made = IdentityContext(ctx())
-        identityContext = made
-        return made
+        return synchronized(prepareLock) {
+            identityContext ?: IdentityContext(ctx()).also { identityContext = it }
+        }
     }
 
     fun pluginDir(): File = File(ctx().filesDir, "cs3").apply { mkdirs() }
@@ -331,90 +339,125 @@ internal object Cs3PluginHost {
 
     /** Download, validate, atomically swap (with .bak rollback), load to prove. */
     suspend fun install(id: String, name: String, url: String): List<RawProvider> =
-        withContext(Dispatchers.IO) {
-            prepare()
-            require(url.startsWith("http://") || url.startsWith("https://")) {
-                "Invalid plugin URL"
-            }
-            val dest = pluginFile(id)
-            val tmp = File(dest.parentFile, dest.name + ".tmp")
-            val bak = File(dest.parentFile, dest.name + ".bak")
-            // Auto-retry transient download failures; a genuine
-            // invalid plugin (manifest/dex/class missing) is not
-            // retried.
-            var attempt = 0
-            while (true) {
-                attempt++
-                try {
-                    downloadPlugin(url, tmp, attempt)
-                    // .cs3 = zip: manifest.json + classes.dex are
-                    // both required, pluginClassName non-empty. A
-                    // bad file must not kill the running plugin,
-                    // so validate before swapping.
-                    ZipFile(tmp).use { zip ->
-                        val manifestEntry = zip.getEntry("manifest.json")
-                            ?: error("Invalid plugin file: no manifest.json")
-                        require(zip.getEntry("classes.dex") != null) {
-                            "Invalid plugin file: no classes.dex"
+        installLocks.computeIfAbsent(id) { Mutex() }.withLock {
+            withContext(Dispatchers.IO) {
+                prepare()
+                require(url.startsWith("http://") || url.startsWith("https://")) {
+                    "Invalid plugin URL"
+                }
+                val dest = pluginFile(id)
+                val tmp = File(dest.parentFile, dest.name + ".tmp")
+                val bak = File(dest.parentFile, dest.name + ".bak")
+                // Auto-retry transient download failures; a genuine
+                // invalid plugin (manifest/dex/class missing) is not
+                // retried.
+                var attempt = 0
+                while (true) {
+                    attempt++
+                    try {
+                        downloadPlugin(url, tmp, attempt)
+                        // .cs3 = zip: manifest.json + classes.dex are
+                        // both required, pluginClassName non-empty. A
+                        // bad file must not kill the running plugin,
+                        // so validate before swapping.
+                        ZipFile(tmp).use { zip ->
+                            val manifestEntry = zip.getEntry("manifest.json")
+                                ?: error("Invalid plugin file: no manifest.json")
+                            require(zip.getEntry("classes.dex") != null) {
+                                "Invalid plugin file: no classes.dex"
+                            }
+                            val manifest = JSONObject(
+                                zip.getInputStream(manifestEntry).bufferedReader().readText(),
+                            )
+                            require(manifest.optString("pluginClassName").isNotBlank()) {
+                                "Invalid plugin file: no pluginClassName"
+                            }
                         }
-                        val manifest = JSONObject(
-                            zip.getInputStream(manifestEntry).bufferedReader().readText(),
-                        )
-                        require(manifest.optString("pluginClassName").isNotBlank()) {
-                            "Invalid plugin file: no pluginClassName"
+                        break
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        val retryable = when (t) {
+                            is PluginDownloadException -> t.retryable
+                            is java.util.zip.ZipException -> true
+                            is java.io.IOException -> true
+                            else -> false
+                        }
+                        if (!retryable || attempt >= 3) throw t
+                        tmp.delete()
+                        Thread.sleep(500)
+                    }
+                }
+                // Swap + load under the global load lock so a parallel
+                // providers() call cannot load the old/new file mid-swap
+                // or observe the dest-missing window. Every rename is
+                // checked: an unchecked dest->bak failure used to fall
+                // into the rollback path, which deleted the still-good
+                // old plugin and had no .bak to restore.
+                synchronized(globalLoadLock) {
+                    unload(id)
+                    if (bak.exists()) {
+                        bak.setWritable(true)
+                        require(bak.delete()) { "Save failed: stale backup" }
+                    }
+                    val hadOld = dest.exists()
+                    if (hadOld) {
+                        dest.setWritable(true)
+                        require(dest.renameTo(bak)) {
+                            "Save failed: could not back up current plugin"
                         }
                     }
-                    break
-                } catch (t: Throwable) {
-                    val retryable = when (t) {
-                        is PluginDownloadException -> t.retryable
-                        is java.util.zip.ZipException -> true
-                        is java.io.IOException -> true
-                        else -> false
+                    var swapped = false
+                    try {
+                        require(tmp.renameTo(dest)) { "Save failed" }
+                        swapped = true
+                        // Android 14+: a dynamically loaded dex must be
+                        // read-only, otherwise loading fails.
+                        dest.setReadOnly()
+                        val loadedPlugin = loadPlugin(id, name, url)
+                        bak.setWritable(true)
+                        bak.delete()
+                        rawProviders(loadedPlugin)
+                    } catch (t: Throwable) {
+                        // New plugin did not load: restore the old one.
+                        // Only delete dest when it is the new file; when
+                        // the tmp rename itself failed, dest is absent
+                        // and the old plugin is the .bak.
+                        unload(id)
+                        if (swapped) {
+                            dest.setWritable(true)
+                            dest.delete()
+                        } else {
+                            tmp.delete()
+                        }
+                        if (hadOld && bak.exists()) {
+                            if (bak.renameTo(dest)) {
+                                dest.setReadOnly()
+                            }
+                            // Restore failed: keep the .bak on disk
+                            // rather than deleting the only copy.
+                        }
+                        throw t
                     }
-                    if (!retryable || attempt >= 3) throw t
-                    tmp.delete()
-                    Thread.sleep(500)
                 }
-            }
-            unload(id)
-            bak.delete()
-            val hadOld = dest.exists()
-            if (hadOld) {
-                dest.setWritable(true)
-                dest.renameTo(bak)
-            }
-            try {
-                require(tmp.renameTo(dest)) { "Save failed" }
-                // Android 14+: a dynamically loaded dex must be
-                // read-only, otherwise loading fails.
-                dest.setReadOnly()
-                val loadedPlugin = loadPlugin(id, name, url)
-                bak.delete()
-                rawProviders(loadedPlugin)
-            } catch (t: Throwable) {
-                // New plugin did not load: restore the old one.
-                unload(id)
-                dest.setWritable(true)
-                dest.delete()
-                if (hadOld && bak.exists()) {
-                    bak.renameTo(dest)
-                    dest.setReadOnly()
-                }
-                throw t
             }
         }
 
     suspend fun remove(id: String) {
-        withContext(Dispatchers.IO) {
-            unload(id)
-            val f = pluginFile(id)
-            f.setWritable(true)
-            f.delete()
-            File(f.parentFile, f.name + ".tmp").delete()
-            File(f.parentFile, f.name + ".bak").delete()
-            File(pluginDir(), "native/" + id.replace(Regex("[^A-Za-z0-9._-]"), "_"))
-                .deleteRecursively()
+        installLocks.computeIfAbsent(id) { Mutex() }.withLock {
+            withContext(Dispatchers.IO) {
+                synchronized(globalLoadLock) {
+                    unload(id)
+                    val f = pluginFile(id)
+                    f.setWritable(true)
+                    f.delete()
+                    File(f.parentFile, f.name + ".tmp").delete()
+                    File(f.parentFile, f.name + ".bak").delete()
+                    File(
+                        pluginDir(),
+                        "native/" + id.replace(Regex("[^A-Za-z0-9._-]"), "_"),
+                    ).deleteRecursively()
+                }
+            }
         }
     }
 
@@ -425,23 +468,28 @@ internal object Cs3PluginHost {
     }
 
     private fun unload(id: String) {
-        synchronized(loaded) { loaded.remove(id) }?.let { lp ->
-            runCatching { lp.instance.beforeUnload() }
-            lp.providers.forEach { api ->
-                runCatching { APIHolder.allProviders.remove(api) }
-                runCatching { APIHolder.removePluginMapping(api) }
+        // Same global lock as loading: unloading while another thread
+        // is mid-load of this plugin would unregister providers the
+        // load then re-registers into `loaded` after the remove.
+        synchronized(globalLoadLock) {
+            synchronized(loaded) { loaded.remove(id) }?.let { lp ->
+                runCatching { lp.instance.beforeUnload() }
+                lp.providers.forEach { api ->
+                    runCatching { APIHolder.allProviders.remove(api) }
+                    runCatching { APIHolder.removePluginMapping(api) }
+                }
+                PluginManager.unregister(lp.file.absolutePath)
             }
-            PluginManager.unregister(lp.file.absolutePath)
         }
     }
 
     // ---- plugin loading ----------------------------------------------
 
     private fun loadPlugin(id: String, name: String, url: String?): Loaded {
-        // Load a plugin only once; parallel calls must not create
-        // duplicate providers.
-        val lock = loadLocks.computeIfAbsent(id) { Any() }
-        synchronized(lock) {
+        // Load a plugin only once, and only one plugin at a time:
+        // provider ownership is derived from the global APIHolder
+        // diff, which is only sound when loads never overlap.
+        synchronized(globalLoadLock) {
             synchronized(loaded) { loaded[id]?.let { return it } }
             return loadPluginLocked(id, name, url)
         }
@@ -544,6 +592,19 @@ internal object Cs3PluginHost {
         return lp
     }
 
+    private fun sha256Hex(input: java.io.InputStream): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(32768)
+        input.use { ins ->
+            while (true) {
+                val n = ins.read(buf)
+                if (n < 0) break
+                if (n > 0) digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     private fun extractNativeLibs(id: String, file: File): File? {
         val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: return null
         val outDir = File(
@@ -554,6 +615,7 @@ internal object Cs3PluginHost {
         runCatching {
             ZipFile(file).use { zip ->
                 val entries = zip.entries()
+                val wanted = mutableSetOf<String>()
                 while (entries.hasMoreElements()) {
                     val e = entries.nextElement()
                     if (e.isDirectory) continue
@@ -564,11 +626,29 @@ internal object Cs3PluginHost {
                         parts[1] == abi && parts[2].endsWith(".so")
                     ) {
                         outDir.mkdirs()
+                        wanted.add(parts[2])
                         val out = File(outDir, parts[2])
-                        if (!(out.isFile && e.size > 0 && out.length() == e.size)) {
-                            out.setWritable(true)
+                        // Replace on content hash, not size: an updated
+                        // plugin shipping a same-size .so used to keep
+                        // running the old native library forever.
+                        val upToDate = out.isFile && e.size > 0 &&
+                            out.length() == e.size &&
+                            runCatching {
+                                sha256Hex(out.inputStream()) ==
+                                    sha256Hex(zip.getInputStream(e))
+                            }.getOrDefault(false)
+                        if (!upToDate) {
+                            val tmpOut = File(outDir, parts[2] + ".tmp")
+                            tmpOut.setWritable(true)
+                            tmpOut.delete()
                             zip.getInputStream(e).use { input ->
-                                out.outputStream().use { input.copyTo(it) }
+                                tmpOut.outputStream().use { input.copyTo(it) }
+                            }
+                            out.setWritable(true)
+                            out.delete()
+                            if (!tmpOut.renameTo(out)) {
+                                tmpOut.copyTo(out, overwrite = true)
+                                tmpOut.delete()
                             }
                         }
                         out.setExecutable(true, false)
@@ -576,6 +656,18 @@ internal object Cs3PluginHost {
                         // .so fails; plugin libs stay read-only.
                         out.setReadOnly()
                         found = true
+                    }
+                }
+                // Prune libs the updated plugin no longer ships, so a
+                // renamed/removed .so cannot be loaded by name.
+                if (found) {
+                    outDir.listFiles()?.forEach { existing ->
+                        if (existing.isFile && existing.name.endsWith(".so") &&
+                            existing.name !in wanted
+                        ) {
+                            existing.setWritable(true)
+                            existing.delete()
+                        }
                     }
                 }
             }
@@ -710,11 +802,19 @@ internal object Cs3PluginHost {
                 if (System.currentTimeMillis() > deadline) break
                 val request = if (data == null) MainPageRequest("", "", false)
                 else MainPageRequest(data.name, data.data, data.horizontalImages)
-                val resp = runCatching {
-                    withTimeout(minOf(sectionTimeout, remainingMs())) {
+                // withTimeoutOrNull, not runCatching(withTimeout):
+                // the section timeout yields null, but caller
+                // cancellation must propagate instead of being
+                // swallowed section after section.
+                val resp = try {
+                    withTimeoutOrNull(minOf(sectionTimeout, remainingMs())) {
                         api.getMainPage(page, request)
                     }
-                }.getOrNull()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                }
                 landed(index, data, resp)
                 val delayMs = if (page > 1) api.sequentialMainPageScrollDelay
                 else api.sequentialMainPageDelay
@@ -737,11 +837,17 @@ internal object Cs3PluginHost {
                                         data.name, data.data, data.horizontalImages,
                                     )
                                 }
-                                val resp = runCatching {
-                                    withTimeout(minOf(sectionTimeout, remainingMs())) {
+                                val resp = try {
+                                    withTimeoutOrNull(
+                                        minOf(sectionTimeout, remainingMs()),
+                                    ) {
                                         api.getMainPage(page, request)
                                     }
-                                }.getOrNull()
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Throwable) {
+                                    null
+                                }
                                 landed(index, data, resp)
                             } finally {
                                 gate.release()
@@ -786,6 +892,10 @@ internal object Cs3PluginHost {
         val paged = overridesSearch(api, "search", 3)
         val plain = overridesSearch(api, "search", 2)
         val quick = overridesSearch(api, "quickSearch", 2)
+        // Page 2+ only makes sense through the paged entry point:
+        // falling back to the unpaged search/quickSearch there
+        // returns page 1 again as fake new results.
+        if (page > 1 && !paged) return emptyList()
         val results = withTimeout(budget) {
             // Paged first when implemented (the current entry
             // point); plain next; quick-search-only last. Fall
@@ -794,13 +904,13 @@ internal object Cs3PluginHost {
             // scrape the site twice through base delegation.
             var found: List<SearchResponse>? = null
             if (paged) found = api.search(query, page)?.items
-            if (found.isNullOrEmpty() && plain) {
+            if (page <= 1 && found.isNullOrEmpty() && plain) {
                 found = api.search(query) ?: found
             }
-            if (found.isNullOrEmpty() && quick) {
+            if (page <= 1 && found.isNullOrEmpty() && quick) {
                 found = api.quickSearch(query) ?: found
             }
-            if (found == null && !paged && !plain && !quick) {
+            if (page <= 1 && found == null && !paged && !plain && !quick) {
                 found = api.search(query)
             }
             found
@@ -827,7 +937,7 @@ internal object Cs3PluginHost {
             name = e.name,
             season = e.season,
             episode = e.episode,
-            posterUrl = e.posterUrl,
+            posterUrl = fixUrl(api.mainUrl, e.posterUrl),
             description = e.description,
         )
         val episodes: List<Cs3Episode>
@@ -971,6 +1081,11 @@ internal object Cs3PluginHost {
                 true
             } ?: false
             if (!finished) job.cancel()
+        } catch (e: CancellationException) {
+            // Caller cancelled: the detached extractor job must not
+            // keep running (and emitting) behind its back.
+            job.cancel()
+            throw e
         } finally {
             returned.set(true)
         }

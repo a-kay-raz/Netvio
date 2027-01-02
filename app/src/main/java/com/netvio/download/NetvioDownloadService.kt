@@ -89,6 +89,11 @@ class NetvioDownloadService : Service() {
         }
     }
 
+    internal fun stopServiceNow() {
+        stopForegroundAndReset()
+        stopSelf()
+    }
+
     private fun stopForegroundAndReset() {
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -190,6 +195,7 @@ class NetvioDownloadService : Service() {
         private const val TAG = "DownloadService"
         const val CHANNEL_ID = "netvio_downloads"
         const val NOTIFICATION_ID = 1001
+        const val COMPLETE_NOTIFICATION_ID_BASE = 20000
 
         @Volatile
         private var activeInstance: NetvioDownloadService? = null
@@ -359,15 +365,21 @@ class NetvioDownloadService : Service() {
             manager.notify(NOTIFICATION_ID, notification)
         }
 
-        fun notifyComplete(context: Context, title: String) {
+        fun notifyComplete(context: Context, title: String, downloadId: String = title) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
             val launchIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
+            // Distinct id/request code per download: reusing the
+            // foreground progress id meant stopForeground(REMOVE)
+            // deleted the completion notice immediately, and
+            // concurrent completions overwrote each other.
+            val completeId = COMPLETE_NOTIFICATION_ID_BASE +
+                (downloadId.hashCode() and 0xFFFF)
             val contentPendingIntent = PendingIntent.getActivity(
                 context,
-                0,
+                completeId,
                 launchIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
@@ -381,7 +393,7 @@ class NetvioDownloadService : Service() {
                 .setContentIntent(contentPendingIntent)
                 .build()
 
-            manager.notify(NOTIFICATION_ID, notification)
+            manager.notify(completeId, notification)
         }
 
         fun stop(context: Context) {
@@ -389,6 +401,16 @@ class NetvioDownloadService : Service() {
                 return
             }
             startRequested = false
+            // Stop the live instance directly: startService() from
+            // the background throws on API 26+ and left the service
+            // (and its notification) running. The intent path is
+            // only for a start that has not created the service yet,
+            // where onStartCommand promotes then stops itself.
+            val instance = activeInstance
+            if (instance != null) {
+                instance.stopServiceNow()
+                return
+            }
             val intent = Intent(context, NetvioDownloadService::class.java).apply {
                 action = ACTION_STOP_SERVICE
             }

@@ -345,9 +345,16 @@ object DownloadTokens {
     /** Stream size in gigabytes, or null when the size is missing or unparseable. */
     private fun playbackSizeInGb(stream: StreamItem): Double? {
         val raw = stream.size?.takeIf { it.isNotBlank() } ?: return null
-        val cleaned = raw.replace(",", "").trim().removePrefix("~").trim()
-        val match = Regex("""([0-9]+(?:\.[0-9]+)?)\s*([a-zA-Z]+)?""").find(cleaned) ?: return null
-        val numeric = match.groupValues[1].toDoubleOrNull() ?: return null
+        val cleaned = raw.trim().removePrefix("~").trim()
+        val match = Regex("""([0-9][0-9.,]*)\s*([a-zA-Z]+)?""").find(cleaned) ?: return null
+        // "1,024" = thousands grouping; "1,5" = decimal comma.
+        val token = match.groupValues[1].trim('.', ',')
+        val normalized = when {
+            Regex("""^\d{1,3}(,\d{3})+(\.\d+)?$""").matches(token) -> token.replace(",", "")
+            token.contains(',') && !token.contains('.') -> token.replace(',', '.')
+            else -> token.replace(",", "")
+        }
+        val numeric = normalized.toDoubleOrNull() ?: return null
         val factor = when (match.groupValues[2].uppercase(Locale.US)) {
             "TB" -> 1024.0
             "GB", "" -> 1.0

@@ -118,10 +118,12 @@ fun List<StreamItem>.sortedForGroupedDisplay(): List<StreamItem> =
             val q = item.quality?.lowercase() ?: ""
             when {
                 q.contains("4k") || q.contains("2160") -> 0
-                q.contains("1080") || q.contains("fhd") -> 1
-                q.contains("720") || q.contains("hd") -> 2
-                q.contains("480") || q.contains("sd") -> 3
-                else -> 4
+                // 1440p had no tier and ranked below 480p.
+                q.contains("1440") || q.contains("2k") -> 1
+                q.contains("1080") || q.contains("fhd") -> 2
+                q.contains("720") || q.contains("hd") -> 3
+                q.contains("480") || q.contains("sd") -> 4
+                else -> 5
             }
         }.thenByDescending { it.matchScore >= 0.80 }
          .thenByDescending { it.matchScore }

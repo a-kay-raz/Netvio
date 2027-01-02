@@ -265,7 +265,14 @@ class MpvPlayerController(private val ctx: Context) : MPVLib.EventObserver {
     private var speed = 1.0f
     private var volume = 1.0f
     private var firstFrameSent = false
-    private var loadStartedAtMs = 0L
+    // loadfile-replace/stop makes mpv emit END_FILE for the outgoing
+    // file; that one must not be read as the new file dying.
+    private var suppressNextEndFile = false
+    // A file is actually loaded in mpv (FILE_LOADED seen, no END_FILE
+    // since). Only then will loadfile-replace/stop emit an outgoing
+    // END_FILE worth suppressing; arming the flag with no file loaded
+    // would swallow the new file's real error END_FILE.
+    private var fileActive = false
 
     fun attachSurface(view: View) {
         val mpv = view as? NetvioMpvView
@@ -382,6 +389,13 @@ class MpvPlayerController(private val ctx: Context) : MPVLib.EventObserver {
             _events.tryEmit(PlayerEvent.Error(_error.value!!))
             return
         }
+        // New file: old position/duration/buffered/tracks are stale
+        // until mpv reports the new file's own.
+        _positionMs.value = request.startMs.coerceAtLeast(0L)
+        _durationMs.value = 0L
+        _bufferedMs.value = 0L
+        _tracks.value = emptyList()
+        _cues.value = emptyList()
         if (!initialized) {
             pendingRequest = request
             _playbackState.value = PlayerPlaybackState.LOADING
@@ -389,7 +403,6 @@ class MpvPlayerController(private val ctx: Context) : MPVLib.EventObserver {
         }
         _error.value = null
         firstFrameSent = false
-        loadStartedAtMs = System.currentTimeMillis()
         _playbackState.value = PlayerPlaybackState.LOADING
         _isBuffering.value = true
         val headers = request.headers.toMutableMap()
@@ -403,7 +416,10 @@ class MpvPlayerController(private val ctx: Context) : MPVLib.EventObserver {
             .entries.joinToString(",") {
                 val key = it.key.replace(Regex("[\\r\\n:,]"), "")
                 val value = it.value.replace(Regex("[\\r\\n]"), " ")
-                "$key: $value"
+                // http-header-fields is a comma-separated list: escape
+                // backslashes, then commas inside the value (cookies),
+                // or one header splits into bogus fields.
+                "$key: $value".replace("\\", "\\\\").replace(",", "\\,")
             }
         MPVLib.setPropertyString("http-header-fields", headerFields)
         MPVLib.setPropertyDouble("speed", speed.toDouble())
@@ -413,6 +429,7 @@ class MpvPlayerController(private val ctx: Context) : MPVLib.EventObserver {
         } else {
             MPVLib.setPropertyString("start", "none")
         }
+        if (fileActive) suppressNextEndFile = true
         MPVLib.command("loadfile", request.url, "replace")
         MPVLib.setPropertyBoolean("pause", !request.playWhenReady)
         true
@@ -467,19 +484,31 @@ class MpvPlayerController(private val ctx: Context) : MPVLib.EventObserver {
         if (!initialized) return
         val parts = trackId.split(":")
         if (parts.size < 2) return
-        val id = parts[1].toIntOrNull() ?: return
-        safeMpv {
-            when (parts[0]) {
-                "audio" -> if (id > 0) MPVLib.setPropertyInt("aid", id)
-                "subtitle" -> if (id > 0) MPVLib.setPropertyInt("sid", id)
-                "video" -> if (id > 0) MPVLib.setPropertyInt("vid", id)
-            }
+        val property = when (parts[0]) {
+            "audio" -> "aid"
+            "subtitle" -> "sid"
+            "video" -> "vid"
+            else -> return
         }
+        // "video:auto" (back to Auto after a manual pick) used to die
+        // on toIntOrNull and leave the manual track locked in.
+        if (parts[1].equals("auto", ignoreCase = true)) {
+            safeMpv { MPVLib.setPropertyString(property, "auto") }
+            refreshTracks()
+            return
+        }
+        val id = parts[1].toIntOrNull() ?: return
+        if (id > 0) safeMpv { MPVLib.setPropertyInt(property, id) }
         refreshTracks()
     }
 
     fun selectAudioTrack(trackId: String?) {
-        if (trackId == null) return
+        // Null means Auto: reset aid instead of no-op.
+        if (trackId == null) {
+            if (initialized) safeMpv { MPVLib.setPropertyString("aid", "auto") }
+            refreshTracks()
+            return
+        }
         selectTrack(trackId)
     }
 
@@ -559,6 +588,7 @@ class MpvPlayerController(private val ctx: Context) : MPVLib.EventObserver {
     }
 
     fun stop() {
+        if (fileActive) suppressNextEndFile = true
         if (initialized) safeMpv { MPVLib.command("stop") }
         _playbackState.value = PlayerPlaybackState.IDLE
         _isPlaying.value = false
@@ -637,13 +667,20 @@ class MpvPlayerController(private val ctx: Context) : MPVLib.EventObserver {
                 if (_playbackState.value == PlayerPlaybackState.LOADING) onFileLoaded()
             }
             MPVLib.MpvEvent.MPV_EVENT_END_FILE -> {
-                // Reason is in the node; treat a short-lived
-                // load as an error, a finished file as ended.
-                val pos = _positionMs.value
-                val dur = _durationMs.value
-                if (dur > 0 && pos >= dur - 2000) onEnded()
-                else if (System.currentTimeMillis() - loadStartedAtMs < 15000 && pos == 0L) {
-                    onError("Source did not start")
+                if (suppressNextEndFile) {
+                    // Outgoing file of a loadfile-replace/stop.
+                    suppressNextEndFile = false
+                } else {
+                    fileActive = false
+                    // The file is gone. Near the end that is EOF;
+                    // anything else (dead stream mid-play, load that
+                    // never started) is an error so failover runs.
+                    // The old heuristic left both hanging in READY/
+                    // LOADING with no event at all.
+                    val pos = _positionMs.value
+                    val dur = _durationMs.value
+                    if (dur > 0 && pos >= dur - 2000) onEnded()
+                    else onError("Source did not start")
                 }
             }
         }
@@ -651,6 +688,10 @@ class MpvPlayerController(private val ctx: Context) : MPVLib.EventObserver {
     }
 
     private fun onFileLoaded() {
+        // The new file is in; an outgoing END_FILE would have fired
+        // before this, so a still-armed suppress flag is stale.
+        suppressNextEndFile = false
+        fileActive = true
         _playbackState.value = PlayerPlaybackState.READY
         _isBuffering.value = false
         _isPlaying.value = !(safeMpvValue { MPVLib.getPropertyBoolean("pause") } ?: false)

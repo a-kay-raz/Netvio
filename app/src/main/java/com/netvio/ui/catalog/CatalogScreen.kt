@@ -54,8 +54,12 @@ import com.netvio.ui.theme.TextSecondary
 import com.netvio.ui.theme.TextTertiary
 import com.netvio.ui.theme.WindowWidthClass
 import com.netvio.ui.theme.rememberWindowDimensions
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -84,9 +88,43 @@ class CatalogViewModel(
 
     private var catalogKey: String? = null
     private var currentPage = 0
+    // Generation + job: switching catalogs (or retrying) while a
+    // page fetch is in flight used to let the stale page land in
+    // the new catalog's grid, merged onto its items.
+    private var loadGeneration = 0
+    private var loadJob: Job? = null
+    // Page that came back empty, possibly because a slow CS3
+    // provider outlived the catalog caller cap while its detached
+    // fetch kept running. Retried once when that fetch lands.
+    private var pendingSlowPage: Int? = null
+
+    init {
+        viewModelScope.launch {
+            var first = true
+            com.netvio.core.cs3.Cs3Manager.slowMainPageRevision
+                .collect {
+                    if (first) {
+                        first = false
+                        return@collect
+                    }
+                    val page = pendingSlowPage ?: return@collect
+                    pendingSlowPage = null
+                    if (page > 1) {
+                        _uiState.value = _uiState.value.copy(
+                            isLoadingMore = true,
+                            hasMore = true
+                        )
+                    } else {
+                        _uiState.value = CatalogUiState(isLoading = true)
+                    }
+                    loadPage(page)
+                }
+        }
+    }
 
     fun load(key: String) {
         if (catalogKey == key && (_uiState.value.items.isNotEmpty() || _uiState.value.isLoading)) return
+        pendingSlowPage = null
         catalogKey = key
         currentPage = 0
         _uiState.value = CatalogUiState(isLoading = true)
@@ -94,7 +132,7 @@ class CatalogViewModel(
     }
 
     fun retry() {
-        val key = catalogKey ?: return
+        catalogKey ?: return
         currentPage = 0
         _uiState.value = CatalogUiState(isLoading = true)
         loadPage(1)
@@ -102,7 +140,7 @@ class CatalogViewModel(
 
     fun loadNextPage() {
         val state = _uiState.value
-        val key = catalogKey ?: return
+        catalogKey ?: return
         if (!state.hasMore || state.isLoading || state.isLoadingMore) return
         _uiState.value = state.copy(isLoadingMore = true)
         loadPage(currentPage + 1)
@@ -110,11 +148,19 @@ class CatalogViewModel(
 
     private fun loadPage(page: Int) {
         val key = catalogKey ?: return
-        viewModelScope.launch {
+        val generation = ++loadGeneration
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             val result = try {
                 repository.getCatalogPage(key, page)
+            } catch (e: CancellationException) {
+                if (!currentCoroutineContext().isActive) throw e
+                null
             } catch (_: Exception) {
                 null
+            }
+            if (generation != loadGeneration || key != catalogKey) {
+                return@launch
             }
             val state = _uiState.value
             if (result == null) {
@@ -126,9 +172,19 @@ class CatalogViewModel(
                 return@launch
             }
             val existing = if (page == 1) emptyList() else state.items
-            val seen = existing.map { it.id }.toHashSet()
-            val fresh = result.items.filter { seen.add(it.id) }
+            // Dedupe by type+id: a movie and a series can share a
+            // numeric id, and id-only dedupe dropped one of them
+            // (and collided as a LazyGrid key).
+            val seen = existing.mapTo(HashSet()) { "${it.type.name}|${it.id}" }
+            val fresh = result.items.filter {
+                seen.add("${it.type.name}|${it.id}")
+            }
             val merged = existing + fresh
+            // Empty page may be a slow-provider timeout rather than
+            // the real end; arm the one-shot retry above. A genuine
+            // end is only retried if an unrelated slow fetch lands,
+            // and each retry is bounded by such a landing.
+            pendingSlowPage = if (result.items.isEmpty()) page else null
             currentPage = page
             _uiState.value = state.copy(
                 items = merged,
@@ -288,7 +344,7 @@ fun CatalogScreen(
                     verticalArrangement = Arrangement.spacedBy(Dimens.spacing12),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(uiState.items, key = { it.id }) { item ->
+                    items(uiState.items, key = { "${it.type.name}|${it.id}" }) { item ->
                         PosterCard(
                             id = item.id,
                             posterUrl = item.posterUrl ?: item.backdropUrl,

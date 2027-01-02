@@ -239,7 +239,6 @@ class IntegrationsSettingsViewModel(application: Application) : AndroidViewModel
                 val profile = traktClient.getUserProfile(tokenResp.accessToken).getOrNull()
                 val username = profile?.username?.ifBlank { "Trakt User" } ?: "Trakt User"
                 prefs.setTraktAuth(tokenResp.accessToken, tokenResp.refreshToken, username)
-                prefs.setTraktScrobbleEnabled(true)
                 prefs.clearTraktCodeVerifier()
                 withContext(Dispatchers.IO) {
                     appContext.getSharedPreferences(TRAKT_AUTH_PREFS, Context.MODE_PRIVATE)
@@ -249,7 +248,6 @@ class IntegrationsSettingsViewModel(application: Application) : AndroidViewModel
                 }
                 _traktAccessToken.value = tokenResp.accessToken
                 _traktUsername.value = username
-                _traktScrobbleEnabled.value = true
                 syncManager.syncTraktNow()
             } catch (e: Exception) {
                 _traktAuthError.value = e.message ?: "Unable to verify Trakt authorization code."
@@ -300,7 +298,6 @@ class IntegrationsSettingsViewModel(application: Application) : AndroidViewModel
                 }
 
                 prefs.setSimklAuth(accessToken)
-                prefs.setSimklScrobbleEnabled(true)
                 prefs.clearSimklCodeVerifier()
                 withContext(Dispatchers.IO) {
                     appContext.getSharedPreferences(SIMKL_AUTH_PREFS, Context.MODE_PRIVATE)
@@ -309,7 +306,6 @@ class IntegrationsSettingsViewModel(application: Application) : AndroidViewModel
                         .apply()
                 }
                 _simklAccessToken.value = accessToken
-                _simklScrobbleEnabled.value = true
                 syncManager.syncSimklNow()
             } catch (e: Exception) {
                 _simklAuthError.value = e.message ?: "Unable to verify Simkl authorization code."
@@ -387,20 +383,16 @@ class IntegrationsSettingsViewModel(application: Application) : AndroidViewModel
     fun setTraktAuth(accessToken: String, refreshToken: String, username: String) {
         _traktAccessToken.value = accessToken
         _traktUsername.value = username
-        _traktScrobbleEnabled.value = true
         viewModelScope.launch {
             prefs.setTraktAuth(accessToken, refreshToken, username)
-            prefs.setTraktScrobbleEnabled(true)
             syncManager.syncTraktNow()
         }
     }
 
     fun setSimklAuth(token: String) {
         _simklAccessToken.value = token
-        _simklScrobbleEnabled.value = true
         viewModelScope.launch {
             prefs.setSimklAuth(token)
-            prefs.setSimklScrobbleEnabled(true)
             syncManager.syncSimklNow()
         }
     }
@@ -409,12 +401,10 @@ class IntegrationsSettingsViewModel(application: Application) : AndroidViewModel
         syncManager.notifyTraktDisconnected()
         _traktAccessToken.value = ""
         _traktUsername.value = ""
-        _traktScrobbleEnabled.value = false
         _traktAuthError.value = null
         viewModelScope.launch {
             prefs.clearTraktAuth()
             prefs.clearTraktCodeVerifier()
-            prefs.setTraktScrobbleEnabled(false)
             withContext(Dispatchers.IO) {
                 appContext.getSharedPreferences(TRAKT_AUTH_PREFS, Context.MODE_PRIVATE)
                     .edit()
@@ -427,12 +417,10 @@ class IntegrationsSettingsViewModel(application: Application) : AndroidViewModel
     fun disconnectSimkl() {
         syncManager.notifySimklDisconnected()
         _simklAccessToken.value = ""
-        _simklScrobbleEnabled.value = false
         _simklAuthError.value = null
         viewModelScope.launch {
             prefs.clearSimklAuth()
             prefs.clearSimklCodeVerifier()
-            prefs.setSimklScrobbleEnabled(false)
             withContext(Dispatchers.IO) {
                 appContext.getSharedPreferences(SIMKL_AUTH_PREFS, Context.MODE_PRIVATE)
                     .edit()

@@ -204,11 +204,9 @@ class PreferencesRepository private constructor(private val context: Context) {
         val WIFI_ONLY_DOWNLOADS = booleanPreferencesKey("wifi_only_downloads")
         val CUSTOM_DOWNLOAD_DIR = stringPreferencesKey("custom_download_dir")
         val FIRST_DOWNLOAD_ALERT_DISMISSED = booleanPreferencesKey("first_download_alert_dismissed")
-        val EXTRA_CONTENT_ENABLED = booleanPreferencesKey("extra_content_enabled")
         val CARD_SCALE_MODE = stringPreferencesKey("card_scale_mode")
         val NAVBAR_STYLE = stringPreferencesKey("navbar_style")
         val RECENT_SEARCHES = stringPreferencesKey("recent_searches_csv")
-        val DOH_PROVIDER = stringPreferencesKey("doh_provider")
         val FAVORITE_MEDIA_IDS = stringPreferencesKey("favorite_media_ids")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val HAPTIC_FEEDBACK_ENABLED = booleanPreferencesKey("haptic_feedback_enabled")
@@ -256,7 +254,6 @@ class PreferencesRepository private constructor(private val context: Context) {
         val PLAYBACK_BUFFER_SIZE_MB = intPreferencesKey("playback_buffer_size_mb")
         val HARDWARE_ACCELERATION_ENABLED = booleanPreferencesKey("hardware_acceleration_enabled")
         val PLAYER_DECODER_MODE = stringPreferencesKey("player_decoder_mode")
-        val AUDIO_DECODER_MODE = stringPreferencesKey("audio_decoder_mode")
         val PREFERRED_AUDIO_LANGUAGE = stringPreferencesKey("preferred_audio_language")
         val PREFERRED_SUBTITLE_LANGUAGE = stringPreferencesKey("preferred_subtitle_language")
         val AMOLED_MODE = booleanPreferencesKey("amoled_mode")
@@ -272,7 +269,6 @@ class PreferencesRepository private constructor(private val context: Context) {
         val SETTINGS_AMBIENCE_SOURCE = stringPreferencesKey("settings_ambience_source")
         val GLASS_PERFORMANCE_MODE = booleanPreferencesKey("glass_performance_mode")
         val PROGRESSIVE_TOP_BLUR = booleanPreferencesKey("progressive_top_blur")
-        val PREFERRED_REFRESH_RATE_HZ = intPreferencesKey("preferred_refresh_rate_hz")
         val MEDIA_DETAILS_LAYOUT_STYLE = stringPreferencesKey("media_details_layout_style")
         val EPISODE_LAYOUT_STYLE = stringPreferencesKey("episode_layout_style")
         val LIQUID_GLASS_DEFAULT_V170_MIGRATED = booleanPreferencesKey("liquid_glass_default_v170_migrated")
@@ -333,21 +329,6 @@ class PreferencesRepository private constructor(private val context: Context) {
         val LAST_CACHE_CLEANUP_TIMESTAMP = longPreferencesKey("last_cache_cleanup_timestamp")
         val LAST_CACHE_RECLAIMED_BYTES = longPreferencesKey("last_cache_reclaimed_bytes")
     }
-    val dohProvider: Flow<String> = context.preferencesDataStore.data
-        .catch { exception ->
-            if (exception is IOException) emit(emptyPreferences()) else throw exception
-        }
-        .map { preferences ->
-            preferences[PreferencesKeys.DOH_PROVIDER] ?: "CLOUDFLARE"
-        }
-        .distinctUntilChanged()
-
-    suspend fun setDohProvider(provider: String) {
-        context.preferencesDataStore.edit { preferences ->
-            preferences[PreferencesKeys.DOH_PROVIDER] = provider
-        }
-    }
-
     val p2pStreamsEnabled: Flow<Boolean> = context.preferencesDataStore.data
         .catch { exception ->
             if (exception is IOException) emit(emptyPreferences()) else throw exception
@@ -527,14 +508,6 @@ class PreferencesRepository private constructor(private val context: Context) {
         }
         .map { preferences ->
             preferences[PreferencesKeys.FIRST_DOWNLOAD_ALERT_DISMISSED] ?: false
-        }
-
-    val extraContentEnabled: Flow<Boolean> = context.preferencesDataStore.data
-        .catch { exception ->
-            if (exception is IOException) emit(emptyPreferences()) else throw exception
-        }
-        .map { preferences ->
-            preferences[PreferencesKeys.EXTRA_CONTENT_ENABLED] ?: false
         }
 
     val cardScaleMode: Flow<CardScaleMode> = context.preferencesDataStore.data
@@ -783,8 +756,9 @@ class PreferencesRepository private constructor(private val context: Context) {
     }
 
     /**
-     * Profile-aware recent searches stream.
-     * Falls back to default recent searches if profile-specific recents do not exist yet.
+     * Profile-aware recent searches stream. Strictly per-profile:
+     * the legacy global key is only the default profile's history,
+     * never a fallback for other (e.g. Kids) profiles.
      */
     fun recentSearchesForProfile(profileId: String): Flow<List<String>> = context.preferencesDataStore.data
         .catch { exception ->
@@ -792,7 +766,9 @@ class PreferencesRepository private constructor(private val context: Context) {
         }
         .map { preferences ->
             val profileKey = stringPreferencesKey("recent_searches_csv_$profileId")
-            val raw = preferences[profileKey] ?: preferences[PreferencesKeys.RECENT_SEARCHES] ?: ""
+            val raw = preferences[profileKey]
+                ?: if (profileId == "default_user") preferences[PreferencesKeys.RECENT_SEARCHES] else null
+                ?: ""
             if (raw.isBlank()) emptyList()
             else raw.split("\u001F").filter { it.isNotBlank() }
         }
@@ -802,23 +778,27 @@ class PreferencesRepository private constructor(private val context: Context) {
         if (trimmed.isBlank()) return
         context.preferencesDataStore.edit { preferences ->
             val profileKey = stringPreferencesKey("recent_searches_csv_$profileId")
-            val raw = preferences[profileKey] ?: preferences[PreferencesKeys.RECENT_SEARCHES] ?: ""
+            val raw = preferences[profileKey]
+                ?: if (profileId == "default_user") preferences[PreferencesKeys.RECENT_SEARCHES] else null
+                ?: ""
             val current = raw.split("\u001F").filter { it.isNotBlank() && !it.equals(trimmed, ignoreCase = true) }
             val updated = listOf(trimmed) + current.take(9)
             val joined = updated.joinToString("\u001F")
             preferences[profileKey] = joined
-            preferences[PreferencesKeys.RECENT_SEARCHES] = joined
+            if (profileId == "default_user") preferences[PreferencesKeys.RECENT_SEARCHES] = joined
         }
     }
 
     suspend fun removeRecentSearchForProfile(profileId: String, query: String) {
         context.preferencesDataStore.edit { preferences ->
             val profileKey = stringPreferencesKey("recent_searches_csv_$profileId")
-            val raw = preferences[profileKey] ?: preferences[PreferencesKeys.RECENT_SEARCHES] ?: ""
+            val raw = preferences[profileKey]
+                ?: if (profileId == "default_user") preferences[PreferencesKeys.RECENT_SEARCHES] else null
+                ?: ""
             val current = raw.split("\u001F").filter { it.isNotBlank() && !it.equals(query.trim(), ignoreCase = true) }
             val joined = current.joinToString("\u001F")
             preferences[profileKey] = joined
-            preferences[PreferencesKeys.RECENT_SEARCHES] = joined
+            if (profileId == "default_user") preferences[PreferencesKeys.RECENT_SEARCHES] = joined
         }
     }
 
@@ -826,7 +806,7 @@ class PreferencesRepository private constructor(private val context: Context) {
         context.preferencesDataStore.edit { preferences ->
             val profileKey = stringPreferencesKey("recent_searches_csv_$profileId")
             preferences[profileKey] = ""
-            preferences[PreferencesKeys.RECENT_SEARCHES] = ""
+            if (profileId == "default_user") preferences[PreferencesKeys.RECENT_SEARCHES] = ""
         }
     }
 
@@ -835,7 +815,7 @@ class PreferencesRepository private constructor(private val context: Context) {
             val profileKey = stringPreferencesKey("recent_searches_csv_$profileId")
             val joined = items.joinToString("\u001F")
             preferences[profileKey] = joined
-            preferences[PreferencesKeys.RECENT_SEARCHES] = joined
+            if (profileId == "default_user") preferences[PreferencesKeys.RECENT_SEARCHES] = joined
         }
     }
 
@@ -917,12 +897,6 @@ class PreferencesRepository private constructor(private val context: Context) {
         }
     }
 
-    suspend fun setExtraContentEnabled(enabled: Boolean) {
-        context.preferencesDataStore.edit { preferences ->
-            preferences[PreferencesKeys.EXTRA_CONTENT_ENABLED] = enabled
-        }
-        scheduleSettingsSync()
-    }
 
     // Trakt Preferences
     val traktAccessToken: Flow<String> = safeData.map { it[PreferencesKeys.TRAKT_ACCESS_TOKEN] ?: "" }.distinctUntilChanged()
@@ -1445,21 +1419,6 @@ class PreferencesRepository private constructor(private val context: Context) {
         }
     }
 
-    val preferredRefreshRateHz: Flow<Int> = context.preferencesDataStore.data
-        .catch { exception ->
-            if (exception is IOException) emit(emptyPreferences()) else throw exception
-        }
-        .map { preferences ->
-            (preferences[PreferencesKeys.PREFERRED_REFRESH_RATE_HZ] ?: 0).coerceAtLeast(0)
-        }
-        .distinctUntilChanged()
-
-    suspend fun setPreferredRefreshRateHz(hz: Int) {
-        context.preferencesDataStore.edit { preferences ->
-            preferences[PreferencesKeys.PREFERRED_REFRESH_RATE_HZ] = hz.coerceAtLeast(0)
-        }
-    }
-
     @Volatile
     var cachedMediaDetailsLayoutStyle: MediaDetailsLayoutStyle = MediaDetailsLayoutStyle.MONOGRAPH
         private set
@@ -1703,25 +1662,6 @@ class PreferencesRepository private constructor(private val context: Context) {
             pick = pick
         )
     }.distinctUntilChanged()
-
-    val audioDecoderMode: Flow<String> = context.preferencesDataStore.data
-        .catch { exception ->
-            if (exception is IOException) emit(emptyPreferences()) else throw exception
-        }
-        .map { preferences ->
-            com.netvio.ui.player.AudioDecoderMode.fromPreference(
-                preferences[PreferencesKeys.AUDIO_DECODER_MODE]
-            ).prefValue
-        }
-        .distinctUntilChanged()
-
-    suspend fun setAudioDecoderMode(mode: String) {
-        val normalized = com.netvio.ui.player.AudioDecoderMode.fromPreference(mode).prefValue
-        context.preferencesDataStore.edit { preferences ->
-            preferences[PreferencesKeys.AUDIO_DECODER_MODE] = normalized
-        }
-        scheduleSettingsSync()
-    }
 
     val preferredAudioLanguage: Flow<String> = context.preferencesDataStore.data
         .catch { exception ->
@@ -2410,7 +2350,6 @@ class PreferencesRepository private constructor(private val context: Context) {
         prefs[PreferencesKeys.SUBTITLE_VERTICAL_OFFSET_PCT]?.let { result["subtitle_vertical_offset_pct"] = it.toString() }
         prefs[PreferencesKeys.EXTERNAL_SUBTITLES_ENABLED]?.let { result["external_subtitles_enabled"] = it.toString() }
         prefs[PreferencesKeys.HARDWARE_ACCELERATION_ENABLED]?.let { result["hardware_acceleration_enabled"] = it.toString() }
-        prefs[PreferencesKeys.AUDIO_DECODER_MODE]?.let { result["audio_decoder_mode"] = it }
         prefs[PreferencesKeys.PREFERRED_AUDIO_LANGUAGE]?.let { result["preferred_audio_language"] = it }
         prefs[PreferencesKeys.PREFERRED_SUBTITLE_LANGUAGE]?.let { result["preferred_subtitle_language"] = it }
         prefs[PreferencesKeys.SMART_FAILOVER_ENABLED]?.let { result["smart_failover_enabled"] = it.toString() }
@@ -2424,7 +2363,6 @@ class PreferencesRepository private constructor(private val context: Context) {
         prefs[PreferencesKeys.MAX_CACHE_LIMIT_MB]?.let { result["max_cache_limit_mb"] = it.toString() }
         prefs[PreferencesKeys.CACHE_RETENTION_DAYS]?.let { result["cache_retention_days"] = it.toString() }
         prefs[PreferencesKeys.AUTO_CLEAR_P2P_ON_EXIT]?.let { result["auto_clear_p2p_on_exit"] = it.toString() }
-        prefs[PreferencesKeys.EXTRA_CONTENT_ENABLED]?.let { result["extra_content_enabled"] = it.toString() }
         prefs[PreferencesKeys.REDUCE_MOTION]?.let { result["reduce_motion"] = it.toString() }
         prefs[PreferencesKeys.HAPTIC_FEEDBACK_ENABLED]?.let { result["haptic_feedback_enabled"] = it.toString() }
         prefs[PreferencesKeys.MEDIA_DETAILS_LAYOUT_STYLE]?.let { result["media_details_layout_style"] = it }
@@ -2531,9 +2469,6 @@ class PreferencesRepository private constructor(private val context: Context) {
             }
             settings["external_subtitles_enabled"]?.toBooleanStrictOrNull()?.let { prefs[PreferencesKeys.EXTERNAL_SUBTITLES_ENABLED] = it }
             settings["hardware_acceleration_enabled"]?.toBooleanStrictOrNull()?.let { prefs[PreferencesKeys.HARDWARE_ACCELERATION_ENABLED] = it }
-            settings["audio_decoder_mode"]?.let {
-                prefs[PreferencesKeys.AUDIO_DECODER_MODE] = com.netvio.ui.player.AudioDecoderMode.fromPreference(it).prefValue
-            }
             settings["preferred_audio_language"]?.takeIf { it.isNotBlank() }?.let {
                 prefs[PreferencesKeys.PREFERRED_AUDIO_LANGUAGE] = it.trim().lowercase()
             }
@@ -2561,7 +2496,6 @@ class PreferencesRepository private constructor(private val context: Context) {
             settings["max_cache_limit_mb"]?.toIntOrNull()?.let { prefs[PreferencesKeys.MAX_CACHE_LIMIT_MB] = it.coerceIn(250, 2048) }
             settings["cache_retention_days"]?.toIntOrNull()?.let { prefs[PreferencesKeys.CACHE_RETENTION_DAYS] = it.coerceIn(1, 90) }
             settings["auto_clear_p2p_on_exit"]?.toBooleanStrictOrNull()?.let { prefs[PreferencesKeys.AUTO_CLEAR_P2P_ON_EXIT] = it }
-            settings["extra_content_enabled"]?.toBooleanStrictOrNull()?.let { prefs[PreferencesKeys.EXTRA_CONTENT_ENABLED] = it }
             settings["reduce_motion"]?.toBooleanStrictOrNull()?.let { prefs[PreferencesKeys.REDUCE_MOTION] = it }
             settings["haptic_feedback_enabled"]?.toBooleanStrictOrNull()?.let { prefs[PreferencesKeys.HAPTIC_FEEDBACK_ENABLED] = it }
             settings["media_details_layout_style"]?.let {

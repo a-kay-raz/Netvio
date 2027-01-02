@@ -709,10 +709,10 @@ fun HomeScreen(
                             // 5. Multi-Category Content Rows (Clean horizontal rails; tap header or View more for full CatalogRailScreen)
                             itemsIndexed(
                                 items = contentRowsForTab,
-                                key = { _, row -> "stremio_${selectedStreamingProvider.id}_${row.title}_${row.subtitle.orEmpty()}_${row.eyebrow.orEmpty()}" },
+                                key = { _, row -> "stremio_${selectedStreamingProvider.id}_${row.catalogKey ?: row.title}_${row.subtitle.orEmpty()}_${row.eyebrow.orEmpty()}" },
                                 contentType = { _, _ -> "catalog_row" }
                             ) { index, row ->
-                                val rowKey = "row_${selectedStreamingProvider.id}_${row.title}_${row.subtitle.orEmpty()}"
+                                val rowKey = "row_${selectedStreamingProvider.id}_${row.catalogKey ?: row.title}_${row.subtitle.orEmpty()}"
                                 val stagger = index + 3
                                 val canOpenSubPage = remember(row.title, row.catalogKey, selectedStreamingProvider, onOpenCatalogRail) {
                                     // TMDB/provider rails only: a CS3/addon row titled e.g. "Action"
@@ -732,10 +732,18 @@ fun HomeScreen(
                                         )
                                     )
                                 } else {
-                                    // Nuvio-style View all: only when the catalog
+                                    // Nuvio-style View all: when the catalog
                                     // likely holds more than this preview strip
-                                    // (rows are fetched at a 20-item cap).
+                                    // (TMDB/addon rows are fetched at a
+                                    // 20-item cap). CS3 sections are not
+                                    // capped at 20 and page through
+                                    // getMainPage, so a short first section
+                                    // can still have a page 2: always offer
+                                    // View all for CS3 rows.
                                     val catalogKey = row.catalogKey
+                                    val canViewAllCatalog = catalogKey != null &&
+                                        (row.items.size >= 20 ||
+                                            catalogKey.startsWith("cs3:"))
                                     ContentRow(
                                         row = row,
                                         sectionLabelStyle = sectionLabelStyle,
@@ -744,7 +752,7 @@ fun HomeScreen(
                                         // Exact catalog View-all first (CS3/addon/TMDB catalogKey rows
                                         // at the 20-item preview cap); upstream CatalogRail sub-page
                                         // for provider/keyless TMDB rails.
-                                        onSeeAllClick = if (catalogKey != null && row.items.size >= 20 && onCatalogClick != null) {
+                                        onSeeAllClick = if (canViewAllCatalog && catalogKey != null && onCatalogClick != null) {
                                             val cb = onCatalogClick
                                             ({ cb(catalogKey, row.title, row.subtitle) })
                                         } else if (canOpenSubPage) {
@@ -758,7 +766,7 @@ fun HomeScreen(
                                         } else {
                                             null
                                         },
-                                        scrollStateKey = "${selectedStreamingProvider.id}_${row.title}",
+                                        scrollStateKey = "${selectedStreamingProvider.id}_${row.catalogKey ?: row.title}",
                                         modifier = Modifier
                                             .animateItem(
                                                 fadeInSpec = null,

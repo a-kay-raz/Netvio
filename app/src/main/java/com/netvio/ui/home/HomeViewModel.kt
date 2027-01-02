@@ -146,6 +146,7 @@ class HomeViewModel(
     private var providerCatalogRows: List<CatalogRow> = emptyList()
     private var providerHeroItems: List<MediaItem> = emptyList()
     private var providerLoadJob: Job? = null
+    private var providerLoadGeneration = 0
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val universalTopTen: StateFlow<List<MediaItem>> =
@@ -282,6 +283,12 @@ class HomeViewModel(
     private var lastHeroSeed: Long = 0L
     private val resolvedHeroLogoCache = mutableMapOf<String, String>()
     private var animeLoadJob: kotlinx.coroutines.Job? = null
+    private var animeLoadGeneration = 0
+    // One generation for load + pull-to-refresh: whichever started
+    // last wins, and a superseded fetch can no longer emit rows,
+    // merge addon/CS3 rails, or clear the refreshing flag.
+    private var catalogGeneration = 0
+    private var progressiveLoadJob: kotlinx.coroutines.Job? = null
     private val _isAnimeLoading = MutableStateFlow(false)
     val isAnimeLoading: StateFlow<Boolean> = _isAnimeLoading.asStateFlow()
 
@@ -362,21 +369,25 @@ class HomeViewModel(
     }
 
     private fun loadAnimeCatalogIfNeeded() {
-        if (_isAnimeLoading.value) return
-        animeLoadJob?.cancel()
+        if (animeLoadJob?.isActive == true) return
+        val generation = ++animeLoadGeneration
         animeLoadJob = viewModelScope.launch {
             _isAnimeLoading.value = true
             try {
                 val fetched = repository.getAnimeCatalog()
+                if (generation != animeLoadGeneration) return@launch
                 if (fetched.isNotEmpty()) {
                     animeCatalogRows = deduplicateCatalogRows(fetched)
                     updateSuccessState()
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
                 android.util.Log.w("HomeViewModel", "Failed to load anime catalog: ${e.message}")
             } finally {
-                _isAnimeLoading.value = false
+                if (generation == animeLoadGeneration) {
+                    _isAnimeLoading.value = false
+                }
             }
         }
     }
@@ -406,6 +417,7 @@ class HomeViewModel(
         }
         providerLoadJob?.cancel()
         heroLogoBackfillJob?.cancel()
+        val providerGeneration = ++providerLoadGeneration
 
         if (provider == com.netvio.core.model.StreamingProvider.ALL) {
             viewModelScope.launch { preferencesRepository.setSelectedStreamingProviderId(provider.id) }
@@ -461,6 +473,8 @@ class HomeViewModel(
                                     withTimeoutOrNull(1800L) {
                                         repository.resolveHeroItem(item)
                                     } ?: item
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
                                 } catch (_: Throwable) {
                                     item
                                 }
@@ -481,6 +495,7 @@ class HomeViewModel(
                     .toMap()
                 resolvedHeroLogoCache.putAll(newLogosById)
 
+                if (providerGeneration != providerLoadGeneration) return@launch
                 providerCatalogRows = dedupedRows.map { row ->
                     row.copy(items = row.items.map { item ->
                         val resolved = newLogosById[item.id]
@@ -499,6 +514,11 @@ class HomeViewModel(
                 _isProviderLoading.value = false
                 updateSuccessState()
             } catch (e: kotlinx.coroutines.CancellationException) {
+                // Only the current load owns the loading flag; a
+                // superseded load must not clear its successor's.
+                if (providerGeneration == providerLoadGeneration) {
+                    _isProviderLoading.value = false
+                }
                 throw e
             } catch (e: Exception) {
                 android.util.Log.w("HomeViewModel", "Failed to load provider ${provider.id}: ${e.message}")
@@ -616,7 +636,18 @@ class HomeViewModel(
                         plugins
                             .filter { it.installed }
                             .sortedBy { it.id }
-                            .joinToString(",") { "${it.id}:${it.enabled}" }
+                            .joinToString(",") { plugin ->
+                                // Provider on/off must reload Home too:
+                                // plugin-level enabled alone left a
+                                // disabled provider's rails on screen
+                                // (and a re-enabled one's missing).
+                                val providers = plugin.providers
+                                    .sortedBy { it.name }
+                                    .joinToString("/") {
+                                        "${it.name}=${it.enabled}"
+                                    }
+                                "${plugin.id}:${plugin.enabled}:$providers"
+                            }
                     }
                     .distinctUntilChanged(),
                 com.netvio.core.cs3.Cs3Manager.knownSections
@@ -634,9 +665,18 @@ class HomeViewModel(
                             .sortedBy { it.manifestUrl }
                             .joinToString(",") { "${it.manifestUrl}:${it.enabled}" }
                     }
-                    .distinctUntilChanged()
-            ) { cs3Key, sectionsKey, _, _ ->
-                "$cs3Key|$sectionsKey"
+                    .distinctUntilChanged(),
+                // Adult toggle changes which CS3 sections may serve;
+                // without it in the key Home kept the old rails.
+                com.netvio.core.cs3.Cs3Manager.adultContentEnabled
+            ) { cs3Key, sectionsKey, _, _, adult ->
+                "$cs3Key|$sectionsKey|$adult"
+            }.combine(
+                // A slow CS3 fetch that outlived the home cap has
+                // now filled the manager cache; reload to merge it.
+                com.netvio.core.cs3.Cs3Manager.slowMainPageRevision
+            ) { key, slowRevision ->
+                "$key|$slowRevision"
             }.collect { cs3Key ->
                 if (lastCs3Key != cs3Key) {
                     lastCs3Key = cs3Key
@@ -941,10 +981,20 @@ class HomeViewModel(
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     fun refreshCatalog() {
-        viewModelScope.launch {
+        val generation = ++catalogGeneration
+        val prevJob = loadCatalogJob
+        loadCatalogJob = viewModelScope.launch {
             _isRefreshing.value = true
             try {
+                prevJob?.cancelAndJoin()
                 providerLoadJob?.cancel()
+                providerLoadGeneration++
+                _isProviderLoading.value = false
+                animeLoadJob?.cancel()
+                animeLoadGeneration++
+                _isAnimeLoading.value = false
+                progressiveLoadJob?.cancel()
+                _isProgressiveLoading.value = false
                 animeCatalogRows = emptyList()
                 com.netvio.core.util.TmdbBridge.clearHomeCatalogCache()
                 com.netvio.core.util.TmdbHomeDiscoveryClient.clearAllCaches()
@@ -953,12 +1003,15 @@ class HomeViewModel(
                 val activeProv = _selectedStreamingProvider.value
                 fetchCatalog(
                     isPullToRefresh = true,
-                    emitUiState = activeProv == com.netvio.core.model.StreamingProvider.ALL
+                    emitUiState = activeProv == com.netvio.core.model.StreamingProvider.ALL,
+                    generation = generation
                 )
+                if (generation != catalogGeneration) return@launch
                 if (activeProv != com.netvio.core.model.StreamingProvider.ALL) {
                     val refreshedRows = com.netvio.core.util.TmdbHomeDiscoveryClient.fetchProviderHomeRows(
                         provider = activeProv
                     )
+                    if (generation != catalogGeneration) return@launch
                     if (refreshedRows.isNotEmpty()) {
                         providerCatalogRows = deduplicateCatalogRows(refreshedRows).map { r ->
                             r.copy(items = r.items.map { hydrateCachedLogo(it) })
@@ -983,7 +1036,9 @@ class HomeViewModel(
                     loadAnimeCatalogIfNeeded()
                 }
             } finally {
-                _isRefreshing.value = false
+                if (generation == catalogGeneration) {
+                    _isRefreshing.value = false
+                }
             }
         }
     }
@@ -1006,12 +1061,14 @@ class HomeViewModel(
 
     fun loadCatalog() {
         heroLogoBackfillJob?.cancel()
+        val generation = ++catalogGeneration
         val prevJob = loadCatalogJob
         loadCatalogJob = viewModelScope.launch {
             prevJob?.cancelAndJoin()
             fetchCatalog(
                 isPullToRefresh = false,
-                emitUiState = _selectedStreamingProvider.value == com.netvio.core.model.StreamingProvider.ALL
+                emitUiState = _selectedStreamingProvider.value == com.netvio.core.model.StreamingProvider.ALL,
+                generation = generation
             )
         }
     }
@@ -1025,11 +1082,15 @@ class HomeViewModel(
         if (_isProgressiveLoading.value || !hasMoreRails ||
             _selectedStreamingProvider.value != com.netvio.core.model.StreamingProvider.ALL
         ) return
-        viewModelScope.launch {
+        val generation = catalogGeneration
+        progressiveLoadJob = viewModelScope.launch {
             _isProgressiveLoading.value = true
             try {
                 val limit = 4
                 val newRails = repository.getProgressiveHomeRails(progressiveOffset, limit)
+                // A refresh/load superseded this batch: appending it
+                // would resurrect pre-refresh rails at a reset offset.
+                if (generation != catalogGeneration) return@launch
                 if (newRails.isNotEmpty()) {
                     progressiveOffset += limit
                     rawCatalogRows = deduplicateCatalogRows(rawCatalogRows + newRails)
@@ -1037,17 +1098,22 @@ class HomeViewModel(
                 } else {
                     hasMoreRails = false
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.w("HomeViewModel", "Failed to load progressive rails: ${e.message}")
             } finally {
-                _isProgressiveLoading.value = false
+                if (generation == catalogGeneration) {
+                    _isProgressiveLoading.value = false
+                }
             }
         }
     }
 
     private suspend fun fetchCatalog(
         isPullToRefresh: Boolean,
-        emitUiState: Boolean = true
+        emitUiState: Boolean = true,
+        generation: Int = catalogGeneration
     ) {
         warmupJob?.cancel()
         if (!isPullToRefresh && rawCatalogRows.isEmpty()) {
@@ -1072,7 +1138,10 @@ class HomeViewModel(
                     val key = row.catalogKey ?: return@filter true
                     preferences[key]?.onHome ?: defaultOnHome(key)
                 }
-                if (visibleDiskRows.isNotEmpty()) {
+                if (visibleDiskRows.isNotEmpty() &&
+                    generation == catalogGeneration &&
+                    coroutineContext.isActive
+                ) {
                     processAndEmitRows(visibleDiskRows, emitUiState = emitUiState)
                     if (!coroutineContext.isActive) return
                 }
@@ -1091,11 +1160,33 @@ class HomeViewModel(
                 attempts++
                 rows = repository.getHomeCatalog()
             }
-            if (!coroutineContext.isActive) return
+            if (!coroutineContext.isActive || generation != catalogGeneration) return
 
             if (rows.isEmpty()) {
+                // TMDB empty is not home empty: enabled addon/CS3
+                // rails may still fill it.
+                val rails = if (emitUiState) {
+                    repository.getStremioHomeAddonRails()
+                } else {
+                    emptyList()
+                }
+                if (!coroutineContext.isActive ||
+                    generation != catalogGeneration
+                ) {
+                    return
+                }
+                if (rails.isNotEmpty()) {
+                    processAndEmitRows(rails, emitUiState = emitUiState)
+                    return
+                }
+                // Genuinely empty (every catalog hidden/removed, or
+                // no sources): clear the stale rows instead of
+                // keeping removed/hidden rails on screen forever.
                 android.util.Log.w("HomeViewModel", "No content available for current provider after $attempts attempts")
-                if (rawCatalogRows.isEmpty()) {
+                rawCatalogRows = emptyList()
+                rawHeroItems = emptyList()
+                rawHeroItemsByTab = emptyMap()
+                if (emitUiState) {
                     _uiState.value = HomeUiState.Error(
                         error = UserError.NoSources,
                         message = "No sources yet"
@@ -1105,15 +1196,47 @@ class HomeViewModel(
             }
 
             processAndEmitRows(rows, emitUiState = emitUiState)
-            if (!coroutineContext.isActive) return
+            if (!coroutineContext.isActive || generation != catalogGeneration) return
             // Persist the fresh catalog so the next cold start paints instantly.
             withContext(Dispatchers.IO) { HomeCatalogDiskCache.save(getApplication(), rows) }
 
+            // Initial addon/CS3 rails wiring: getHomeCatalog returns
+            // TMDB rows only, and getStremioHomeAddonRails was never
+            // called, so enabled CS3/addon sections only appeared
+            // after scrolling far enough to trigger progressive
+            // rails. Fetch them now (already painted; the repository
+            // caps this and CS3 fetches continue detached in
+            // Cs3Manager past the cap, filling its cache) and merge
+            // by catalogKey.
+            if (emitUiState) {
+                val rails = repository.getStremioHomeAddonRails()
+                if (rails.isNotEmpty() &&
+                    coroutineContext.isActive &&
+                    generation == catalogGeneration &&
+                    _selectedStreamingProvider.value ==
+                    com.netvio.core.model.StreamingProvider.ALL
+                ) {
+                    rawCatalogRows = deduplicateCatalogRows(rawCatalogRows + rails)
+                    computedTabs = computeHomeTabs(rawCatalogRows)
+                    if (_selectedTab.value !in computedTabs) {
+                        _selectedTab.value = HomeFilterTab.ALL
+                    }
+                    updateSuccessState()
+                }
+            }
+
             } catch (e: Throwable) {
                 if (e is kotlinx.coroutines.CancellationException) {
-                    throw e
+                    if (!coroutineContext.isActive) throw e
+                    // Internal timeout from a repository call while
+                    // this load is still current: fall through to the
+                    // error state instead of dying silently in Loading.
                 }
-                if (!coroutineContext.isActive) return
+                if (!coroutineContext.isActive ||
+                    generation != catalogGeneration
+                ) {
+                    return
+                }
                 android.util.Log.w("HomeViewModel", "Failed to load catalog", e)
                 if (rawCatalogRows.isEmpty()) {
                     _uiState.value = HomeUiState.Error(
@@ -1248,22 +1371,25 @@ class HomeViewModel(
         // When a streaming provider feed is active (emitUiState=false) its tabs/selection
         // stay untouched; refreshCatalog recomputes them after the provider refetch.
         if (emitUiState) {
-            computedTabs = computeHomeTabs(enrichedRows)
+            computedTabs = computeHomeTabs(rawCatalogRows)
             if (_selectedTab.value !in computedTabs) {
                 _selectedTab.value = HomeFilterTab.ALL
             }
         }
 
-        val rowsMap = computedTabs.associateWith { tab -> filterRowsForTab(tab, enrichedRows) }
+        // Emit the deduped rows everywhere: catalogRows/filteredRows
+        // used to carry the pre-dedupe list while rawCatalogRows (and
+        // every later updateSuccessState) carried the deduped one.
+        val rowsMap = computedTabs.associateWith { tab -> filterRowsForTab(tab, rawCatalogRows) }
         val heroMap = buildHeroMap(computedTabs, rowsMap, heroItems)
         rawHeroItemsByTab = heroMap
-        val filtered = rowsMap[_selectedTab.value] ?: filterRowsForTab(_selectedTab.value, enrichedRows)
+        val filtered = rowsMap[_selectedTab.value] ?: filterRowsForTab(_selectedTab.value, rawCatalogRows)
 
         if (!coroutineContext.isActive) return
         // 6. Emit Success IMMEDIATELY so the home feed appears instantaneously
         if (emitUiState) _uiState.value = HomeUiState.Success(
             heroItems = heroItems,
-            catalogRows = enrichedRows,
+            catalogRows = rawCatalogRows,
             availableTabs = computedTabs,
             filteredRows = filtered,
             rowsByTab = rowsMap,
@@ -1331,6 +1457,8 @@ class HomeViewModel(
                                 withTimeoutOrNull(2500L) {
                                     repository.resolveHeroItem(item)
                                 } ?: item
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
                             } catch (_: Throwable) {
                                 item
                             }
@@ -1375,6 +1503,8 @@ class HomeViewModel(
                         isTv = isTv,
                         providerName = "tmdb"
                     )
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (_: Throwable) {
                 }
                 delay(150L)
@@ -1405,12 +1535,22 @@ internal fun classifyCatalogItem(item: MediaItem, rowTitle: String): HomeFilterT
 internal const val MAX_HERO_EPISODE_COUNT = 100
 
 internal fun deduplicateHomeRowHeaders(rows: List<CatalogRow>): List<CatalogRow> {
-    val seenTitleSubtitle = mutableSetOf<String>()
+    val seen = mutableSetOf<String>()
     return rows.mapNotNull { row ->
-        val normTitle = row.title.trim().lowercase(java.util.Locale.US)
-        val normSubtitle = row.subtitle?.trim()?.lowercase(java.util.Locale.US).orEmpty()
-        val key = "$normTitle|$normSubtitle"
-        if (!seenTitleSubtitle.add(key)) {
+        // Catalog identity first: the same catalog fetched twice
+        // (initial rails + progressive batch, disk + fresh) dedupes
+        // even after a custom rename, and two different catalogs
+        // that share a title/subtitle (e.g. two CS3 sections both
+        // called "Latest" from one provider) both survive. Keyless
+        // rows fall back to title|subtitle.
+        val key = row.catalogKey?.takeIf { it.isNotBlank() }?.let { "key:$it" }
+            ?: run {
+                val normTitle = row.title.trim().lowercase(java.util.Locale.US)
+                val normSubtitle =
+                    row.subtitle?.trim()?.lowercase(java.util.Locale.US).orEmpty()
+                "title:$normTitle|$normSubtitle"
+            }
+        if (!seen.add(key)) {
             null
         } else {
             val distinctItems = deduplicateRowItems(row.items)

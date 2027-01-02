@@ -131,9 +131,14 @@ fun LinkSelectionSheet(
     // started (and set isAnyLoading). Without this the sheet shows "No streams
     // found" for that window, even though nothing has been searched yet.
     var isResolvingImdb by remember { mutableStateOf(true) }
+    // Token of the request this sheet issued. The repository state is a
+    // process-wide singleton: without this check the sheet renders the
+    // previous title's streams until its own load replaces them.
+    var expectedToken by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(detail.id, s, e) {
         isResolvingImdb = true
+        expectedToken = null
         val detailImdb = detail.imdbId
         val resolvedImdb = if (!detailImdb.isNullOrBlank() && detailImdb.startsWith("tt")) {
             detailImdb
@@ -146,6 +151,15 @@ fun LinkSelectionSheet(
             }
         }
         isResolvingImdb = false
+        expectedToken = StreamsRepository.requestToken(
+            type = mediaType,
+            videoId = detail.id,
+            season = s,
+            episode = e,
+            title = detail.title,
+            year = detail.year,
+            imdbId = resolvedImdb ?: detail.imdbId
+        )
         StreamsRepository.load(
             type = mediaType,
             videoId = detail.id,
@@ -158,7 +172,12 @@ fun LinkSelectionSheet(
         )
     }
 
-    val streamsUiState by StreamsRepository.uiState.collectAsState()
+    val rawStreamsUiState by StreamsRepository.uiState.collectAsState()
+    val streamsUiState = if (expectedToken != null && rawStreamsUiState.requestToken == expectedToken) {
+        rawStreamsUiState
+    } else {
+        com.netvio.core.streams.StreamsUiState(isAnyLoading = true)
+    }
 
     // Grouped by addon (group key is addonName/addonId), each group sorted best-first.
     // Only playable streams are offered: a direct URL, or a torrent magnet/hash.
@@ -197,6 +216,15 @@ fun LinkSelectionSheet(
 
 
     val onRetry = {
+        expectedToken = StreamsRepository.requestToken(
+            type = mediaType,
+            videoId = detail.id,
+            season = s,
+            episode = e,
+            title = detail.title,
+            year = detail.year,
+            imdbId = detail.imdbId
+        )
         StreamsRepository.load(
             type = mediaType,
             videoId = detail.id,

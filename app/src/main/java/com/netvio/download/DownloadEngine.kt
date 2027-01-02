@@ -216,6 +216,20 @@ class DownloadEngine(private val context: Context) {
             return id.replace(Regex("[^a-zA-Z0-9._-]"), "_")
         }
 
+        /**
+         * Identity of the source a partial download belongs to. Query
+         * strings are excluded (signed URLs rotate them on resume),
+         * but scheme/host/path + quality must match: re-downloading
+         * the same media from a different source/quality must never
+         * append to (or reuse segments from) the old partial.
+         */
+        internal fun downloadIdentity(url: String, qualityLabel: String): String {
+            val noQuery = url.substringBefore('?').substringBefore('#').trim().lowercase()
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest("$noQuery|${qualityLabel.trim().lowercase()}".toByteArray(Charsets.UTF_8))
+            return digest.joinToString("") { "%02x".format(it) }
+        }
+
         fun resolveTreeUriToPath(uri: android.net.Uri): String {
             return try {
                 val docId = android.provider.DocumentsContract.getTreeDocumentId(uri)
@@ -616,14 +630,20 @@ class DownloadEngine(private val context: Context) {
         onCompleted: (finalFilePath: String, totalBytes: Long) -> Unit,
         onError: (errorMessage: String) -> Unit
     ) {
-        val existing = activeJobs[item.id]
-        if (existing != null && existing.isActive) {
-            return
-        }
-        activeJobs[item.id]?.cancel()
-
-        val job = scope.launch {
-            try {
+        // Atomic claim: a still-cancelling previous job (pause ->
+        // immediate resume) is joined first, so two writers never
+        // share the same .part file, and the old job's finally can
+        // never evict the new job's registry entry.
+        val selfRef = java.util.concurrent.atomic.AtomicReference<Job?>()
+        synchronized(activeJobs) {
+            val existing = activeJobs[item.id]
+            if (existing != null && existing.isActive && !existing.isCancelled) {
+                return
+            }
+            val previous = existing?.takeIf { it.isActive }
+            val job = scope.launch {
+                previous?.join()
+                try {
                 val (extractedUrl, extractedHeaders) = com.netvio.core.network.PlayerPlaybackNetworking.extractUrlAndInlineHeaders(
                     item.streamUrl,
                     item.headers
@@ -665,16 +685,17 @@ class DownloadEngine(private val context: Context) {
                     isHls -> downloadHlsStream(effectiveItem, cleanUrl, onProgress, onCompleted, onError)
                     else -> downloadDirectFile(effectiveItem, cleanUrl, onProgress, onCompleted, onError)
                 }
-            } catch (e: CancellationException) {
-                // User paused or canceled
-            } catch (e: Exception) {
-                onError(e.localizedMessage ?: "Download failed: connection interrupted")
-            } finally {
-                activeJobs.remove(item.id)
+                } catch (e: CancellationException) {
+                    // User paused or canceled
+                } catch (e: Exception) {
+                    onError(e.localizedMessage ?: "Download failed: connection interrupted")
+                } finally {
+                    selfRef.get()?.let { activeJobs.remove(item.id, it) }
+                }
             }
+            selfRef.set(job)
+            activeJobs[item.id] = job
         }
-
-        activeJobs[item.id] = job
     }
 
     private suspend fun downloadDirectFile(
@@ -708,6 +729,20 @@ class DownloadEngine(private val context: Context) {
                 }
             }
             val finalFile = File(dir, "$safeFilename-$safeId.$ext")
+
+            // Part-file identity: a partial from a different source or
+            // quality (same media id) must not be range-appended.
+            val partMetaFile = File(dir, "$safeId.part.meta")
+            val identity = downloadIdentity(cleanUrl, item.qualityLabel)
+            val storedIdentity = runCatching { partMetaFile.readText().trim() }.getOrNull()
+            if (!storedIdentity.isNullOrBlank() && storedIdentity != identity) {
+                runCatching { partFile.delete() }
+                runCatching { finalFile.delete() }
+                dir.listFiles()?.forEach { f ->
+                    if (f.name.startsWith("$safeId.seg.")) runCatching { f.delete() }
+                }
+            }
+            runCatching { partMetaFile.writeText(identity) }
 
             var currentUrl = cleanUrl
             var retryCount = 0
@@ -1628,6 +1663,18 @@ class DownloadEngine(private val context: Context) {
             return@withContext
         }
 
+        // Segment identity: segments/init/keys from a different
+        // playlist or quality must never be reused by name.
+        val hlsIdentityFile = File(itemDir, ".netvio_hls_identity")
+        val hlsIdentity = downloadIdentity(cleanUrl, item.qualityLabel)
+        val storedHlsIdentity = runCatching { hlsIdentityFile.readText().trim() }.getOrNull()
+        if (!storedHlsIdentity.isNullOrBlank() && storedHlsIdentity != hlsIdentity) {
+            itemDir.listFiles()?.forEach { child ->
+                runCatching { if (child.isDirectory) child.deleteRecursively() else child.delete() }
+            }
+        }
+        runCatching { hlsIdentityFile.writeText(hlsIdentity) }
+
         // 3. Parse and rewrite video + audio media playlists
         val videoParsed = parseHlsMediaPlaylist(subPlaylistText, mediaPlaylistUrl)
         if (videoParsed.segments.isEmpty()) {
@@ -1804,7 +1851,12 @@ class DownloadEngine(private val context: Context) {
                                                         "Segment byte-range mismatch: expected ${byteRange.start}, got ${segRange.start}"
                                                     )
                                                 }
-                                                body.byteStream().copyTo(fos)
+                                                val copiedSeg = body.byteStream().copyTo(fos)
+                                                if (copiedSeg != byteRange.length) {
+                                                    throw java.io.IOException(
+                                                        "Truncated segment: got $copiedSeg of ${byteRange.length} bytes"
+                                                    )
+                                                }
                                             } else {
                                                 val copied = copyByteRangeFromStream(
                                                     input = body.byteStream(),
@@ -1819,7 +1871,13 @@ class DownloadEngine(private val context: Context) {
                                                 }
                                             }
                                         } else {
-                                            body.byteStream().copyTo(fos)
+                                            val expectedSegBytes = body.contentLength()
+                                            val copiedSeg = body.byteStream().copyTo(fos)
+                                            if (expectedSegBytes > 0L && copiedSeg != expectedSegBytes) {
+                                                throw java.io.IOException(
+                                                    "Truncated segment: got $copiedSeg of $expectedSegBytes bytes"
+                                                )
+                                            }
                                         }
                                     }
                                     val validPart = partSeg.length() > 0L &&
@@ -2067,7 +2125,10 @@ class DownloadEngine(private val context: Context) {
                                 if (rangeInfo?.start != null && rangeInfo.start != byteRange.start) {
                                     throw IOException("HLS $label byte-range mismatch: expected ${byteRange.start}, got ${rangeInfo.start}")
                                 }
-                                body.byteStream().copyTo(fos)
+                                val copiedAsset = body.byteStream().copyTo(fos)
+                                if (copiedAsset != byteRange.length) {
+                                    throw IOException("Truncated HLS $label: got $copiedAsset of ${byteRange.length} bytes")
+                                }
                             } else {
                                 val copied = copyByteRangeFromStream(body.byteStream(), fos, byteRange.start, byteRange.length)
                                 if (copied != byteRange.length) {
@@ -2075,7 +2136,11 @@ class DownloadEngine(private val context: Context) {
                                 }
                             }
                         } else {
-                            body.byteStream().copyTo(fos)
+                            val expectedAssetBytes = body.contentLength()
+                            val copiedAsset = body.byteStream().copyTo(fos)
+                            if (expectedAssetBytes > 0L && copiedAsset != expectedAssetBytes) {
+                                throw IOException("Truncated HLS $label: got $copiedAsset of $expectedAssetBytes bytes")
+                            }
                         }
                     }
                     val valid = partFile.length() > 0L && (byteRange == null || partFile.length() == byteRange.length)
@@ -2309,13 +2374,13 @@ class DownloadEngine(private val context: Context) {
     }
 
     fun pauseDownload(id: String) {
+        // Keep the entry until the job finishes unwinding: a resume
+        // in between joins it instead of racing its file writes.
         activeJobs[id]?.cancel()
-        activeJobs.remove(id)
     }
 
     fun removeDownload(id: String, streamUrl: String? = null) {
         activeJobs[id]?.cancel()
-        activeJobs.remove(id)
 
         try {
             val dir = getDownloadDirectory()
@@ -2403,7 +2468,9 @@ class DownloadEngine(private val context: Context) {
                 client.newCall(req.build()).execute().use { resp ->
                     if (resp.isSuccessful) {
                         val body = resp.body?.string() ?: ""
-                        return currentUrl to body
+                        // Relative segment/variant URIs resolve against
+                        // the post-redirect URL, not the request URL.
+                        return resp.request.url.toString() to body
                     }
                     val code = resp.code
                     lastHttpError = code to resp.message

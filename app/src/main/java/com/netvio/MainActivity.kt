@@ -419,7 +419,6 @@ class MainActivity : AppCompatActivity() {
                             onSuccess = { tokenResp ->
                                 if (tokenResp.accessToken.isNotBlank()) {
                                     prefs.setSimklAuth(tokenResp.accessToken)
-                                    prefs.setSimklScrobbleEnabled(true)
                                     prefs.clearSimklCodeVerifier()
                                     applicationContext.getSharedPreferences("simkl_auth_prefs", Context.MODE_PRIVATE).edit().clear().commit()
                                     com.netvio.data.sync.MediaSyncManager.getInstance(applicationContext).syncSimklNow()
@@ -468,7 +467,6 @@ class MainActivity : AppCompatActivity() {
                                     val profile = com.netvio.core.sync.trakt.TraktClient.getInstance().getUserProfile(tokenResp.accessToken).getOrNull()
                                     val username = profile?.username?.ifBlank { "Trakt User" } ?: "Trakt User"
                                     prefs.setTraktAuth(tokenResp.accessToken, tokenResp.refreshToken, username)
-                                    prefs.setTraktScrobbleEnabled(true)
                                     prefs.clearTraktCodeVerifier()
                                     applicationContext.getSharedPreferences("trakt_auth_prefs", Context.MODE_PRIVATE).edit().clear().commit()
                                     com.netvio.data.sync.MediaSyncManager.getInstance(applicationContext).syncTraktNow()

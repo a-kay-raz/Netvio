@@ -715,7 +715,7 @@ fun AppNavHost(
                         )
                     },
                     onContinueWatchingClick = { item ->
-                        val isTv = item.mediaType != "LIVE_TV" && (item.mediaType == "TV_SERIES" || item.mediaType == "ANIME" || (item.mediaType == null && item.seasonNumber != null && item.seasonNumber > 0 && item.episodeNumber != null))
+                        val isTv = item.mediaType != "LIVE_TV" && (item.mediaType == "TV_SERIES" || item.mediaType == "ANIME" || (item.mediaType == null && item.seasonNumber != null && item.seasonNumber >= 0 && item.episodeNumber != null))
                         val typeStr = if (isTv) (item.mediaType ?: "TV_SERIES") else (item.mediaType ?: "MOVIE")
                         val epData = item.episodeData ?: if (isTv) "${item.mediaId}:${item.seasonNumber ?: 1}:${item.episodeNumber ?: 1}" else item.mediaId
                         val season = if (isTv) (item.seasonNumber ?: 1) else 0
@@ -740,7 +740,7 @@ fun AppNavHost(
                             item.type == com.netvio.core.model.MediaType.ANIME ||
                             history?.mediaType == "TV_SERIES" ||
                             history?.mediaType == "ANIME" ||
-                            (history?.seasonNumber != null && history.seasonNumber > 0))
+                            (history?.seasonNumber != null && history.seasonNumber >= 0 && history.episodeNumber != null))
                         val typeStr = if (isTv) (history?.mediaType ?: item.type.name) else "MOVIE"
                         val epData = history?.episodeData ?: if (isTv) "${item.id}:${history?.seasonNumber ?: 1}:${history?.episodeNumber ?: 1}" else item.id
                         val season = if (isTv) (history?.seasonNumber ?: 1) else 0
@@ -938,8 +938,9 @@ fun AppNavHost(
                     onPlayMedia = { detail, episode, streamKey ->
                         val prov = detail.provider ?: provider ?: "tmdb"
                         val firstEp = detail.episodes.firstOrNull()
+                        // Season 0 (specials) first in the episode list must
+                        // not demote the whole series to a movie.
                         val isTv = detail.type != com.netvio.core.model.MediaType.LIVE_TV &&
-                            (firstEp == null || firstEp.seasonNumber > 0) &&
                             (detail.type == com.netvio.core.model.MediaType.TV_SERIES || detail.type == com.netvio.core.model.MediaType.ANIME)
                         val season = if (isTv) (episode?.seasonNumber ?: 1) else -1
                         val epNum = if (isTv) (episode?.episodeNumber ?: 1) else -1
@@ -1014,7 +1015,7 @@ fun AppNavHost(
                 val episodeTitle = if (isTv) rawEpTitle?.takeIf { it.isNotBlank() } else null
                 val rawSeason = backStackEntry.arguments?.getInt("season") ?: 0
                 val rawEpisode = backStackEntry.arguments?.getInt("episode") ?: 0
-                val season = if (isTv && rawSeason > 0) rawSeason else null
+                val season = if (isTv && rawSeason >= 0) rawSeason else null
                 val episode = if (isTv && rawEpisode > 0) rawEpisode else null
                 // Pre-selected stream key from the long-press stream picker, if any.
                 // Navigation already percent-decodes query args once, matching the
