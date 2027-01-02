@@ -179,6 +179,7 @@ fun PlayerGestureOverlay(
     }
 
     // Tap coordination state
+    val currentControlsVisible by rememberUpdatedState(controlsVisible)
     val currentAspectMode by rememberUpdatedState(currentAspectRatioMode)
     val currentOnSingleTap by rememberUpdatedState(onSingleTap)
     val currentOnDoubleTapSeek by rememberUpdatedState(onDoubleTapSeek)

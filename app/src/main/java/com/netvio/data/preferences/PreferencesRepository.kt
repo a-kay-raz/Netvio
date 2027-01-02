@@ -766,8 +766,8 @@ class PreferencesRepository private constructor(private val context: Context) {
         }
         .map { preferences ->
             val profileKey = stringPreferencesKey("recent_searches_csv_$profileId")
-            val raw = preferences[profileKey]
-                ?: if (profileId == "default_user") preferences[PreferencesKeys.RECENT_SEARCHES] else null
+            val raw = (preferences[profileKey]
+                ?: if (profileId == "default_user") preferences[PreferencesKeys.RECENT_SEARCHES] else null)
                 ?: ""
             if (raw.isBlank()) emptyList()
             else raw.split("\u001F").filter { it.isNotBlank() }
@@ -778,8 +778,8 @@ class PreferencesRepository private constructor(private val context: Context) {
         if (trimmed.isBlank()) return
         context.preferencesDataStore.edit { preferences ->
             val profileKey = stringPreferencesKey("recent_searches_csv_$profileId")
-            val raw = preferences[profileKey]
-                ?: if (profileId == "default_user") preferences[PreferencesKeys.RECENT_SEARCHES] else null
+            val raw = (preferences[profileKey]
+                ?: if (profileId == "default_user") preferences[PreferencesKeys.RECENT_SEARCHES] else null)
                 ?: ""
             val current = raw.split("\u001F").filter { it.isNotBlank() && !it.equals(trimmed, ignoreCase = true) }
             val updated = listOf(trimmed) + current.take(9)
@@ -792,8 +792,8 @@ class PreferencesRepository private constructor(private val context: Context) {
     suspend fun removeRecentSearchForProfile(profileId: String, query: String) {
         context.preferencesDataStore.edit { preferences ->
             val profileKey = stringPreferencesKey("recent_searches_csv_$profileId")
-            val raw = preferences[profileKey]
-                ?: if (profileId == "default_user") preferences[PreferencesKeys.RECENT_SEARCHES] else null
+            val raw = (preferences[profileKey]
+                ?: if (profileId == "default_user") preferences[PreferencesKeys.RECENT_SEARCHES] else null)
                 ?: ""
             val current = raw.split("\u001F").filter { it.isNotBlank() && !it.equals(query.trim(), ignoreCase = true) }
             val joined = current.joinToString("\u001F")
